@@ -147,8 +147,8 @@ pageTrust sources facts cited answered = case (trustOf cited, trustOf answered) 
   where
     trustOf = trustOfUrl (factsThirdParties facts) (contextRepos (factsContext facts))
 
--- | A fact at a delivered commit is observed only when a time the team
--- cannot set shows the commit was there when the report was posted.
+-- | A fact at a delivered commit is observed only when more than the
+-- commit's own date shows that it was there by the report's last change.
 standingAt :: Target -> Standing
 standingAt target = if targetBeforeReport target then Observed else Stated
 

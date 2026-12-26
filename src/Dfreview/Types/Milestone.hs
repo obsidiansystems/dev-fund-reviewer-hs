@@ -163,9 +163,9 @@ data Target = Target
   -- ^ No version the report names fixes the code, so this is the head of
   -- the default branch at the report, or the last commit dated before it.
   , targetBeforeReport :: Bool
-  -- ^ A time the team cannot set (a push, a check suite, a merge) shows the
-  -- commit was there when the report was posted. Without it, nothing at
-  -- this commit carries a Met.
+  -- ^ The commit's full hash in the report, or a time the team cannot set (a
+  -- push, a check suite, a merge), shows the commit was there by the report's
+  -- last change. Without either, nothing at this commit carries a Met.
   , targetAlsoNamed :: [NamedCommit]
   -- ^ The commits of the other versions the report names for the repository,
   -- and none when no version it names fixes the code.

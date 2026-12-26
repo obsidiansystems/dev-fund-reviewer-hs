@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), branchAt, chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, headAtReport, noSuchRef, publishedVersions, pushShows, pushedHead, pushesTo, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), ShownBy (..), branchAt, chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, headAtReport, noSuchRef, publishedVersions, pushShows, pushedHead, pushesTo, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..), readAnswer)
 import Dfreview.StandIn (Call (..), answering, answeringPages, asking, recorded)
@@ -245,18 +245,28 @@ spec = do
         `shouldBe` "The delivery report names tag v1.4.0, but the commit there was made after the report."
 
   describe "citedTarget" $ do
-    it "leaves the check unverified when another citation could not be looked up, though GitHub shows the chosen one" $
-      checkStatus (snd (citedTarget Map.empty "acme/sdk" unread (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) True))
-        `shouldBe` Unverified
+    it "leaves the check unverified and names the other citation when that one could not be looked up, whether or not GitHub shows the chosen one" $ do
+      let said shownBy = outcome (snd (citedTarget Map.empty "acme/sdk" unread (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) shownBy))
+          other = " The delivery report also names tag v1.4.0, which could not be looked up in acme/sdk, so a later version may be the delivered one: GitHub answered 502: Bad Gateway"
+      said (Just GitHubRecords)
+        `shouldBe` (Unverified, "tag v1.2.0 of acme/sdk is commit bbb, and GitHub's own records show it was there by the report's last change." <> other)
+      said Nothing
+        `shouldBe` (Unverified, "tag v1.2.0 of acme/sdk is commit bbb, but only the commit's own date, which anyone can set, shows it was there by the report's last change." <> other)
 
     it "gives the commit of a tag, and says a commit once that the report names by its hash" $ do
       let inWords cited = (targetHow target, checkDetail refCheck)
             where
-              (target, refCheck) = citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) True
+              (target, refCheck) = citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) (Just GitHubRecords)
       inWords (CitedRef "v1.2.0" "tag v1.2.0")
-        `shouldBe` ("tag v1.2.0 named in the delivery report", "tag v1.2.0 of acme/sdk is commit 0123456789ab, and GitHub's own records show it was there when the report was posted.")
+        `shouldBe` ("tag v1.2.0 named in the delivery report", "tag v1.2.0 of acme/sdk is commit 0123456789ab, and GitHub's own records show it was there by the report's last change.")
       inWords (CitedRef "0123456" "commit 0123456")
-        `shouldBe` ("named in the delivery report", "The delivery report names commit 0123456789ab of acme/sdk, and GitHub's own records show it was there when the report was posted.")
+        `shouldBe` ("named in the delivery report", "The delivery report names commit 0123456789ab of acme/sdk, and GitHub's own records show it was there by the report's last change.")
+
+    it "says that only the commit's own date shows it, and leaves the check unverified, when GitHub's records do not" $ do
+      let said cited = outcome (snd (citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) Nothing))
+          byDate = ", but only the commit's own date, which anyone can set, shows it was there by the report's last change."
+      said (CitedRef "v1.2.0" "tag v1.2.0") `shouldBe` (Unverified, "tag v1.2.0 of acme/sdk is commit 0123456789ab" <> byDate)
+      said (CitedRef "0123456" "commit 0123456") `shouldBe` (Unverified, "The delivery report names commit 0123456789ab of acme/sdk" <> byDate)
 
   describe "unreadTarget" $ do
     it "says the delivered version is not known when a citation could not be looked up" $
@@ -345,7 +355,8 @@ spec = do
     it "passes on the commit's full hash in the report, and asks GitHub for no check suite or push" $ do
       let said = ReportComment{reportId = 1, reportAuthor = "grantee-one", reportCreatedAt = at "2026-01-02T12:00:00Z", reportEditedAt = Nothing, reportUrl = "", reportBody = "Built from " <> suiteSha <> "."}
       ((target, refCheck), paths) <- linking (widget (commitAt "2026-01-02T00:00:00Z")) [said] "2026-01-02T12:00:00Z"
-      (targetBeforeReport target, checkStatus refCheck) `shouldBe` (True, Pass)
+      (targetBeforeReport target, outcome refCheck)
+        `shouldBe` (True, (Pass, "release v1.2.0 of acme/widget is commit " <> T.take 12 suiteSha <> ", and the report holds its full hash, so it was there by the report's last change."))
       paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0"]
 
     it "guesses the head the last push before the report left when the release's commit is later or GitHub has no such tag, and guesses none when GitHub answers 500" $ do

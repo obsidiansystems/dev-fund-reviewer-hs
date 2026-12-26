@@ -3,7 +3,7 @@
 -- on the branch, whatever branch or tag the link itself names, and so is
 -- the section of a Markdown file that a link names. Only what this
 -- commit lacks is looked up on the link's branch too, as it stood when the
--- report was posted. There is one check for each address, however often the
+-- report cited it. There is one check for each address, however often the
 -- report cites it. Links past the read limit, and links left when the time
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked, except for
@@ -201,7 +201,7 @@ wholeRepository c
 
 -- | A path of a delivered repository, looked up in the delivered commit. One
 -- that is not there is a finding, unless the link's own branch had it when
--- the report was posted, as the team may have added it after the delivered
+-- the report cited it, as the team may have added it after the delivered
 -- commit, or GitHub did not say what the branch held then.
 pathCheck :: CheckInput -> Cited -> Target -> Place -> [FilePath] -> IO [Check]
 pathCheck input cited target place files
@@ -219,7 +219,7 @@ pathCheck input cited target place files
     link = citedLink cited
 
 -- | What to add to the words for a path or section that the delivered commit
--- lacks: that the link's own branch had it when the report was posted, or
+-- lacks: that the link's own branch had it when the report cited it, or
 -- why that is not known. The action looks for it at the commit the branch
 -- held then. 'Nothing' when the branch did not have it, which is so where it
 -- held the delivered commit.
@@ -238,7 +238,7 @@ heldAtReport input cited target place hadIt
     branch = placeRef place
     shownAt sha there = if there then Just (", but " <> onBranch <> ", at commit " <> T.take 12 sha) else Nothing
     notKnown why = Just ("; whether " <> onBranch <> " could not be read: " <> why)
-    onBranch = (if branch == "HEAD" then "the default branch" else branch) <> " had it when the report was posted"
+    onBranch = (if branch == "HEAD" then "the default branch" else branch) <> " had it when the report cited it"
 
 -- | The check of a link that names a section which a delivered Markdown file
 -- does not have in the delivered commit. It is no finding, since the file
@@ -291,7 +291,7 @@ pullCheck input cited repo number = do
 pullVerdict :: UTCTime -> Text -> PullState -> Maybe UTCTime -> (Status, Text)
 pullVerdict posted said state closedAt = case state of
   PullMerged
-    | Just merged <- closedAt, merged > posted -> (Pass, "the pull request is merged, on " <> day merged <> ", after the report was posted")
+    | Just merged <- closedAt, merged > posted -> (Pass, "the pull request is merged, on " <> day merged <> ", after the report cited it")
     | otherwise -> (Pass, "the pull request is merged")
   PullOpen -> (Unverified, "not merged yet")
   PullClosed
@@ -299,8 +299,8 @@ pullVerdict posted said state closedAt = case state of
     | otherwise -> case closedAt of
         Nothing -> (Unverified, "closed without merging; GitHub gives no time for the close")
         Just closed
-          | closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report was posted.")
-          | otherwise -> (Unverified, "closed without merging on " <> day closed <> ", after the report was posted")
+          | closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report's last change.")
+          | otherwise -> (Unverified, "closed without merging on " <> day closed <> ", after the report cited it")
 
 -- | What code reads of a cited pull request beside its status: that it was
 -- closed without being merged, or merged only after the day of the report.
@@ -337,7 +337,7 @@ issueState posted open closedAt
   | otherwise = case closedAt of
       Nothing -> "the issue is closed; GitHub gives no time for the close"
       Just closed
-        | closed > posted -> "the issue was closed on " <> day closed <> ", after the report was posted"
+        | closed > posted -> "the issue was closed on " <> day closed <> ", after the report cited it"
         | otherwise -> "the issue was closed on " <> day closed
 
 -- | A comment the report cites, with who posted it and when.

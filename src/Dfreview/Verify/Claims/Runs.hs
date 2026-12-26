@@ -103,7 +103,7 @@ noLog :: Text -> Text
 noLog runId = "run " <> runId <> " has no log"
 
 -- | A run can carry a Met only when it passed, counted tests or built the
--- code, and its commit was there when the report was posted.
+-- code, and its commit was there by the report's last change.
 runStanding :: Facts -> RunRecord -> Standing
 runStanding facts record = case recordStatus record of
   Fail -> Failed
@@ -152,9 +152,8 @@ observingRule rule =
   rule `elem` ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
 
 -- | A check can carry a Met only when it passed, when every delivered
--- commit it read is one the report names and was there when the report
--- was posted, and when its rule observes the work rather than a report or
--- a CI.
+-- commit it read is one the report names and was there by the report's last
+-- change, and when its rule observes the work rather than a report or a CI.
 -- A link check observes the work only in the delivered code, on a page
 -- that only a known third party can write, or in a pull request that such
 -- a party merged by the day of the report.
