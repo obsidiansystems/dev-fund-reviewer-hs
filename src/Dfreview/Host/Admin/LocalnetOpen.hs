@@ -11,9 +11,9 @@ import Control.Monad (forM_)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Data.Time (addUTCTime, getCurrentTime)
+import Data.Time (getCurrentTime)
 import Dfreview.Config (Root (..))
-import Dfreview.Config.Limits (Limits (..), TestLimits (..), loadLimits)
+import Dfreview.Config.Limits (Limits (..), TestLimits (..), loadLimits, minutesAfter)
 import Dfreview.Sandbox.Docker (Phase (..), hostCommands, phaseName)
 import Dfreview.Sandbox.Images (findImages, loadImages)
 import Dfreview.Sandbox.Localnet.Tree (pinsDir, treeProblem)
@@ -49,7 +49,7 @@ open root@(Root repository) minutes version = do
           , sessionDir = sessions </> sessionDirName tag
           , sessionLogDir = temporary </> T.unpack session
           , sessionLimits = limits{testMinutesPerStep = minutes + 1, testMinutesPerReview = whole, testMinutesForVerdicts = 0}
-          , sessionDeadline = addUTCTime (fromIntegral (60 * whole)) now
+          , sessionDeadline = minutesAfter whole now
           , sessionImages = images
           , sessionHostGroups = groups
           , sessionRepository = repository
@@ -63,7 +63,8 @@ open root@(Root repository) minutes version = do
   -- the run passes when its minutes are over, not when it never started or ended early
   forM_ [recordDetail record | record <- records, recordStatus record /= Pass] (fail . T.unpack)
   where
-    -- the minutes asked for, after the 20 that a LocalNet may take to start
+    -- the minutes asked for, after the 20 that a LocalNet may take to start;
+    -- no verdicts follow, so the session may last until its deadline
     whole = minutes + 20
     waiting =
       PlannedRun

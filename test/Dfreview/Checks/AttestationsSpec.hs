@@ -36,6 +36,11 @@ spec = do
         "We fixed [the bug](https://github.com/acme/tool/issues/7) from @alice."
         [Link "https://github.com/acme/tool/issues/7" "the bug" 1]
         `shouldBe` []
+    it "ignores an attestation that names no account" $
+      findAttestations
+        "The auditors sent an [attestation](https://github.com/acme/tool/issues/7#issuecomment-99)."
+        [Link "https://github.com/acme/tool/issues/7#issuecomment-99" "attestation" 1]
+        `shouldBe` []
     it "ignores a link that is not a comment or item" $
       findAttestations
         "An attestation from @alice is [here](https://example.com/letter)."

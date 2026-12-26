@@ -31,7 +31,7 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), describeError, getComment, getComments, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
-import Dfreview.Regex (Regex, allCaptures, filledGroups, matches, regex, regexI)
+import Dfreview.Regex (Regex, capture, filledGroups, matches, regex, regexI)
 import Dfreview.Text (isAre, mentioned, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), NamedCommit (..), ReportComment (..), Target (..))
@@ -78,10 +78,7 @@ attestationWords =
     "\\b(attest\\w*|testimon\\w*|endors\\w*|confirm\\w*|feedback from|letters? of support|LOIs?)\\b"
 
 namedLogin :: Text -> Maybe Text
-namedLogin context =
-  case allCaptures loginRe context of
-    ((login : _) : _) -> Just login
-    _ -> Nothing
+namedLogin = capture loginRe
 
 loginRe :: Regex
 loginRe = regex "(?<![\\w./@])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)"

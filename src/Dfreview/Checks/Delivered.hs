@@ -47,7 +47,7 @@ import Data.Char (isAlpha)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (sortOn)
-import Data.Maybe (catMaybes, isJust, isNothing, listToMaybe)
+import Data.Maybe (catMaybes, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -57,7 +57,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, ghGetUntil, logUnread)
 import Dfreview.Http (escapedPart)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
-import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
+import Dfreview.Regex (Regex, allCaptures, capture, matches, regex, regexI)
 import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (NamedCommit (..), ReportComment (..), Target (..))
@@ -116,9 +116,7 @@ pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
     commitOf = map commitCitation (firstGroup commitSha)
     treeOf = map commitCitation (firstGroup treeSha)
     versionOf = map tagCitation (firstGroup treeTag)
-    firstGroup pattern = case allCaptures pattern path of
-      ((value : _) : _) -> [value]
-      _ -> []
+    firstGroup pattern = maybeToList (capture pattern path)
 
 releaseTag :: Regex
 releaseTag = regex "^[^/]+/[^/]+/releases/(?:tag|download)/([^/#?]+)"
