@@ -105,7 +105,7 @@ The bot agrees with the grader on a criterion when:
 
 - the criterion needs a quality judgement and the bot gave a heads-up; or
 - the criterion could not have been checked and the bot said "Can't verify"; or
-- in any other case, the bot gave the same verdict as the grader.
+- the criterion needs no quality judgement and the bot gave the same "Met", "Partly met" or "Not met" as the grader.
 
 A criterion for which the bot gave no verdict never counts as agreement.
 
