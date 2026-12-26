@@ -34,10 +34,10 @@ import Dfreview.Spec.Process (isProcess)
 import Dfreview.Text (lineRange, sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), commentWithId)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
-import Dfreview.Verify.Claims.Common (lineLimit)
+import Dfreview.Verify.Claims.Common (lineLimit, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- The claim ----------------------------------------------------------
@@ -137,9 +137,14 @@ absentScript state repo template args = case (template, args) of
     (Just clean, Just paths)
       | T.unpack clean `elem` paths -> Nothing
       | otherwise -> Just (clean <> " is not a file of " <> repo <> " at the delivered commit")
-    (_, Nothing) -> Just (repo <> " is not a delivered repository that this review read")
+    (_, Nothing) -> Just (notRead repo)
     (Nothing, _) -> Just "give the path of a shell script in the repository"
   _ -> Nothing
+
+-- | Why a run of a repository is refused that is not a delivered one, or
+-- whose files this review could not read.
+notRead :: Text -> Text
+notRead repo = repo <> " is not a delivered repository that this review read"
 
 -- | What becomes of a run the model asks for, as the description of
 -- @request_run@ and its answer say it.
@@ -242,20 +247,28 @@ requestRunTool =
     ["repo", "template", "args", "localnet", "env", "step"]
     False
     ( \state input -> do
-        let step = either (const Nothing) Just (jsonField input "step")
-        text <- maybe (pure Nothing) (stepText state (textField input "repo")) step
-        pure (either ((,) state . failure) id (queue state input step text))
+        let asked = textField input "repo"
+            step = either (const Nothing) Just (jsonField input "step")
+        case targetOf (agentFacts state) asked of
+          Nothing -> pure (state, failure (notRead asked))
+          Just target -> do
+            let repo = targetRepo target
+            text <- maybe (pure Nothing) (stepText state repo) step
+            pure (either ((,) state . failure) id (queue state repo input step text))
     )
   where
-    queue state input step text = do
+    queue state repo input step text = do
       let name = textField input "template"
           args = T.words (textField input "args")
-          repo = textField input "repo"
-          localnet = textField input "localnet" == "true"
           runs = agentQueued state
       template <- maybe (Left ("unknown template " <> name)) Right (templateOf name)
       _ <- templateCommand template args
       maybe (Right ()) Left (absentScript state repo template args)
+      localnet <- case T.toLower (textField input "localnet") of
+        "true" -> Right True
+        "false" -> Right False
+        "" -> Right False
+        word -> Left ("localnet is true, false or empty, not " <> word)
       variables <- mapM pairOf (T.words (textField input "env"))
       _ <- localnetExports variables
       unless (localnet || null variables) $ Left "only a run on LocalNet sets variables: give localnet true"
