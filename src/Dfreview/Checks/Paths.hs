@@ -11,8 +11,10 @@ module Dfreview.Checks.Paths
   , isCodePath
   , containerFile
   , testPath
+  , libraryName
   , examplePath
   , mayBeServed
+  , mayBeBuilt
   ) where
 
 import Data.Char (isUpper)
@@ -20,9 +22,9 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Workspace (skipFolders)
-import System.FilePath (takeExtension)
+import System.FilePath (splitDirectories, takeExtension)
 
 -- | The repository paths a piece of report text names in code spans. A span
 -- that holds a command contributes the path-shaped words of that command.
@@ -73,6 +75,17 @@ mayBeServed path =
   T.all (/= '/') path
     && not (T.any isUpper (T.take 1 path))
     && extensionOf path `elem` documentExtensions
+
+-- | Whether a path is, or lies in, a folder that a build or an install
+-- writes. A tree rarely holds such a file, so one without it leaves it
+-- unverified.
+mayBeBuilt :: Text -> Bool
+mayBeBuilt = any (`elem` builtFolders) . splitDirectories . T.unpack . T.toLower
+
+-- | The folders that a build or an install writes: @out@, and those that a
+-- search of the delivered code skips.
+builtFolders :: [FilePath]
+builtFolders = "out" : skipFolders
 
 -- | The endings of a document: a page of Markdown or plain text.
 -- reStructuredText and AsciiDoc count as plain text.
@@ -229,3 +242,8 @@ containerFile = regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?d
 -- | The path of a test: a file in a tests folder, or one named as a test.
 testPath :: Regex
 testPath = regexI "(?:\\b|_)tests?/|__tests__/|\\.test\\.|_test\\.|\\.spec\\.|\\btest_[\\w.-]*\\.py"
+
+-- | The name of a library that reads as a script's, such as @Node.js@. A
+-- name in lower case is taken for a script's own.
+libraryName :: Regex
+libraryName = regex "^[A-Z][^/]*\\.(?i:js)$"

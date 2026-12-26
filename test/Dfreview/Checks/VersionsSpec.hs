@@ -2,19 +2,50 @@
 -- promises.
 module Dfreview.Checks.VersionsSpec (spec) where
 
+import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
+import Dfreview.Checks.Input (CheckInput (..), reportText)
+import Dfreview.Checks.TestInput (checking, outcome)
+import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, registryVerdict, unclaimedPromises)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..))
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
   describe "claimedPackages" claimedSpec
+  describe "registryVerdict" $ do
+    it "fails a version that was never published where the report says which registry it means, and leaves it unverified elsewhere" $ do
+      let said report = map (\c -> (outcome c, checkCode c)) <$> mapM (\claim -> claimed claim [report] (Right [])) (claimedPackages report)
+      mapM said ["Published to npm: `acme-sdk@0.1.0`.", "Published to npm (0.1.0): `@acme/sdk`.", "It uses `@acme/sdk@0.1.0`.", "Released at https://crates.io/crates/acme/0.1.0", "The SDK is `acme-sdk@0.1.0`."]
+        `shouldReturn` [ [((Fail, "The delivery report names npm acme-sdk@0.1.0, which was never published."), Just Absent)]
+                       , [((Fail, "The delivery report gives 0.1.0 for the npm packages it lists, and npm @acme/sdk@0.1.0 was never published."), Just Absent)]
+                       , [((Fail, "The delivery report names npm @acme/sdk@0.1.0, which was never published."), Just Absent)]
+                       , [((Fail, "The delivery report names crate acme@0.1.0, which was never published."), Just Absent)]
+                       , [((Unverified, "npm acme-sdk@0.1.0 was never published, and this check could not tell whether the delivery report means npm or another registry."), Nothing)]
+                       ]
+    it "takes a package with no scope for npm's where the report links its page on npm or a paragraph that claims it names npm, and not where that paragraph names a crate too" $ do
+      let status report = checkStatus <$> claimed (npm "acme-sdk" "0.1.0") [report] (Right [])
+      mapM status ["The crate's twin is `acme-sdk@0.1.0`.\n\nSee https://www.npmjs.com/package/acme-sdk.", "The NPM packages:\n- `acme-sdk@0.1.0`", "The SDK is `acme-sdk@0.1.0`.\n\nGet `acme-sdk@0.1.0` from npmjs.com."]
+        `shouldReturn` [Fail, Fail, Fail]
+      mapM status ["The app is on npm.\n\nThe SDK is `acme-sdk@0.1.0`.", "On npm and crates.io: `acme-sdk@0.1.0`.", "The npm package and the crate are `acme-sdk@0.1.0`.", "Cargo installs `acme-sdk@0.1.0`, and npm the app."]
+        `shouldReturn` [Unverified, Unverified, Unverified, Unverified]
+    it "makes a version published after the day of the report a minor finding, which links the version's page on its registry" $ do
+      late <- claimed (npm "@acme/sdk" "1.0.0") ["It uses `@acme/sdk@1.0.0`."] (Right [Published "1.0.0" (onDay 2026 1 6)])
+      outcome late `shouldBe` (Fail, "npm @acme/sdk@1.0.0 was published 2026-01-06, after the delivery report.")
+      (checkSeverity late, checkUrl late) `shouldBe` (Minor, Just "https://www.npmjs.com/package/@acme/sdk/v/1.0.0")
+    it "passes a version published later on the day of the report, and leaves one unverified while the registry could not be read or that day is not known" $ do
+      let status report answer = outcome <$> claimed (npm "@acme/sdk" "1.0.0") report answer
+          sameDay = Right [Published "1.0.0" (UTCTime (fromGregorian 2026 1 5) 82800)]
+      sequence [status ["It uses `@acme/sdk@1.0.0`."] sameDay, status ["It uses `@acme/sdk@1.0.0`."] (Left "the registry answered 503"), status [] sameDay]
+        `shouldReturn` [ (Pass, "@acme/sdk 1.0.0 was published 2026-01-05, by the day of the delivery report.")
+                       , (Unverified, "the npm registry could not be read for @acme/sdk: the registry answered 503")
+                       , (Unverified, "the day of the delivery report is not known, so whether the version was out by then is not known")
+                       ]
   describe "neverPublished" $
     it "says what the report wrote of a version npm never had: the version it gives the npm packages it lists, or the package at that version" $
       map (neverPublished (listedPackages "Two libraries are published to npm (0.4.0), both built on `@acme/base`:\n  - `@acme/core`\n  - `@acme/react`\n\nIt also uses `@acme/tool@1.2.3`.")) [PackageVersion Npm "@acme/base" "0.4.0", PackageVersion Npm "@acme/tool" "1.2.3"]
@@ -99,6 +130,8 @@ spec = do
         `shouldBe` ("PyPI package acme-tool@0.4.1", Just "https://pypi.org/project/acme-tool/0.4.1/", Just "acme-tool")
   where
     npm = PackageVersion Npm
+    -- the check of a version that these comments of 5 January claim, when its registry gives this answer
+    claimed claim report answer = fst <$> checking (\input -> pure (registryVerdict input{inputRules = Map.singleton "MS-VERSION" versionRule} (reportText (inputContext input)) claim answer)) report [] (const (404, Null))
     criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionRaw = Nothing, criterionLine = 1}
     onDay year month dayOfMonth = UTCTime (fromGregorian year month dayOfMonth) 0
     -- the verdict on a promise, in a report of 31 July
