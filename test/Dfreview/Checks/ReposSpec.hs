@@ -159,6 +159,19 @@ spec = do
       let proposal = proposing "The token is not listed in the Aggregator Adapters yet."
       deliveredRepos upstreamOwners proposal noIssue ["https://github.com/aggregator/aggregator-adapters"] [] `shouldBe` []
 
+    it "takes the repository behind a site on GitHub Pages, when no linked one is the delivery and its owner or the title ties it to the grant" $ do
+      let site = ["https://acme.github.io/acme-devkit/start", "https://Acme.github.io/acme-devkit#cli"]
+          devkit = titled "Acme DevKit #18 Milestone 1: The CLI"
+      deliveredRepos upstreamOwners noProposal noIssue site ["acme"] `shouldBe` ["acme/acme-devkit"]
+      deliveredRepos upstreamOwners noProposal devkit ("https://github.com/aggregator/adapters" : site) [] `shouldBe` ["acme/acme-devkit"]
+      deliveredRepos upstreamOwners noProposal devkit ("https://github.com/acme/sdk/tree/v1.0.0" : site) [] `shouldBe` ["acme/sdk"]
+      deliveredRepos upstreamOwners noProposal noIssue site [] `shouldBe` []
+
+    it "takes no repository from the site of an account or of an upstream organization" $ do
+      let proposal = proposing "Built on https://github.com/digital-asset/daml."
+      deliveredRepos upstreamOwners noProposal noIssue ["https://acme.github.io", "https://acme.github.io/"] ["acme"] `shouldBe` []
+      deliveredRepos upstreamOwners proposal noIssue ["https://digital-asset.github.io/daml/start"] [] `shouldBe` []
+
     it "does not take a repository as delivered because the report links one of its issues" $ do
       let links' = ["https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/other/tool/issues/7", "https://github.com/other/tool/pull/9"]
       deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk"]

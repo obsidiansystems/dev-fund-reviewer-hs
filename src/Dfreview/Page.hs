@@ -1,10 +1,11 @@
 -- | Reading a web page as the text a person sees on it.
 --
 -- The checks job and the verify job open the same page, so they must read
--- the same words. Markup is parsed with @tagsoup@: script, style and title
--- content is dropped, block boundaries become line breaks, entities are
--- decoded, and whitespace is collapsed. A page that is not text, or that did
--- not answer with a success status, is an error in words.
+-- the same words. Markup is parsed with @tagsoup@: script and style content
+-- is dropped, block boundaries become line breaks, entities are decoded, and
+-- whitespace is collapsed. The title is kept, since a page that a script
+-- builds, such as a video's, may hold no other words. A page that is not
+-- text, or that did not answer with a success status, is an error in words.
 module Dfreview.Page (pageText, answeredPage, htmlToText) where
 
 import Data.Char (toLower)
@@ -63,9 +64,9 @@ statusWords status
   | status >= 500 = "the page failed with status " <> T.pack (show status)
   | otherwise = "the page answered with status " <> T.pack (show status)
 
--- | The text a reader sees of an HTML page: no tags, no script or style or
--- title content, each block on its own line, entities decoded, whitespace
--- collapsed.
+-- | The text a reader sees of an HTML page, its title included: no tags, no
+-- script or style content, each block on its own line, entities decoded,
+-- whitespace collapsed.
 htmlToText :: Text -> Text
 htmlToText =
   T.intercalate "\n"
@@ -100,9 +101,9 @@ renderTags = go Nothing
 
 -- | Elements whose content a reader does not see. The head is not one of
 -- them, since a page may leave its closing tag out: of what stands in it,
--- only these hold text.
+-- only these and the title hold text.
 skippedTags :: [String]
-skippedTags = ["script", "style", "title", "template"]
+skippedTags = ["script", "style", "template"]
 
 -- | Elements that start or end a line of the page's text.
 blockTags :: [String]
@@ -146,6 +147,7 @@ blockTags =
   , "tfoot"
   , "th"
   , "thead"
+  , "title"
   , "tr"
   , "ul"
   ]

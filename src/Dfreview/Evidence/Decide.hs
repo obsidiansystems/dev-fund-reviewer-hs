@@ -33,7 +33,7 @@ import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaOf, criteriaTexts, mappingsOf)
-import Dfreview.Spec.Process (isProcess)
+import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (isAre, upTo)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence
@@ -46,6 +46,7 @@ import Dfreview.Types.Evidence
   , MapStatus (..)
   , Mapping (..)
   , missingItems
+  , needsEvidence
   , noReportFound
   )
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), contextRepos)
@@ -105,17 +106,21 @@ missingReport checklist =
 
 -- | The evidence state of each criterion, from the model's map. A
 -- criterion that only says how the Fund decides needs no evidence,
--- whatever the map says; without a finished map every other criterion is
--- undecided. A criterion has no evidence when the code checks show that
--- all it cites is gone, and its reason names the first link or path that
--- is gone and counts the rest.
+-- whatever the map says, nor does one that only asks for the deliverables
+-- when the milestone lists them; without a finished map every other
+-- criterion is undecided. A criterion has no evidence when the code checks
+-- show that all it cites is gone, and its reason names the first link or
+-- path that is gone and counts the rest.
 criterionStates :: Facts -> [CriterionEvidence]
-criterionStates facts = map stateOf (criteriaOf facts)
+criterionStates facts = map stateOf criteria
   where
+    criteria = criteriaOf facts
     mappings = mappingsOf facts
     claims = claimsOf facts
     stateOf criterion
       | isProcess (criterionText criterion) = state Process (Just "it says how the Fund decides, not what is delivered") criterion
+      | restatesDeliverables criteria criterion =
+          state Restated (Just "it only asks for the deliverables, and each of them is checked on its own") criterion
       | otherwise = case factsMap facts of
           Nothing -> state Undecided (Just "the evidence map was not made in this run") criterion
           Just evidenceMap
@@ -163,8 +168,8 @@ checkedItem facts item
       | blocks && not (null blockingStates) && all (== PrivateEvidence) blockingStates = result CantVerify (Just why) False
       | otherwise = result Missing (Just why) blocks
     -- The states of the criteria whose own words make the item block, less
-    -- those that say how the Fund decides. An item that blocks on every
-    -- milestone blocks for no criterion in particular.
+    -- those that need no evidence. An item that blocks on every milestone
+    -- blocks for no criterion in particular.
     blockingStates =
       [ criterionEvidenceState evidence
       | itemBlocks item /= CondAlways
@@ -172,7 +177,7 @@ checkedItem facts item
       , condition (itemBlocks item) (alone criterion)
       , evidence <- factsCriteria facts
       , criterionEvidenceItem evidence == criterionId criterion
-      , criterionEvidenceState evidence /= Process
+      , needsEvidence (criterionEvidenceState evidence)
       ]
     -- the milestone as if the criterion were its only one
     alone criterion = facts{factsContext = context{contextSpec = (contextSpec context){specCriteria = [criterion]}}}

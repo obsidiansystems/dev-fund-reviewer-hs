@@ -37,7 +37,7 @@ import Dfreview.Spec.Reference (numKey)
 import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), needsEvidence)
 import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
@@ -144,8 +144,7 @@ minorVersion :: Regex
 minorVersion = regex ("^" <> treeVersion <> "(?!\\.)")
 
 -- | The evidence states of the criteria: any with none, or any the map
--- left undecided. A criterion that says how the Fund decides is not
--- counted.
+-- left undecided. A criterion that needs no evidence is not counted.
 evidenceMap :: Facts -> Answer
 evidenceMap facts
   | null stated = CannotTell
@@ -153,7 +152,7 @@ evidenceMap facts
   | not (null undecided) = CannotTell
   | otherwise = Yes "an answer for each criterion"
   where
-    stated = [one | one <- criteriaStates facts, criterionEvidenceState one /= Process]
+    stated = [one | one <- criteriaStates facts, needsEvidence (criterionEvidenceState one)]
     missing = criteriaIn [NoEvidence] facts
     undecided = criteriaIn [Undecided] facts
     count = T.pack . show . length

@@ -66,14 +66,13 @@ verifyRelease sources facts input repo tag present = case targetOf facts repo of
       Right releases ->
         let matching = filter ((== tag) . releaseTag) releases
             exists = not (null matching)
-            whole = targetRepo target <> "@" <> T.take 12 (targetSha target)
             report = contextReportTime (factsContext facts)
          in if present /= exists
               then
                 Left
                   ( if present
-                      then "GitHub lists no release and no tag named " <> tag <> " of " <> whole
-                      else "GitHub lists a release or a tag named " <> tag <> " of " <> whole <> ": cite it with present true"
+                      then "GitHub lists no release and no tag named " <> tag <> " of " <> targetRepo target
+                      else "GitHub lists a release or a tag named " <> tag <> " of " <> targetRepo target <> ": cite it with present true"
                   )
               else
                 let late = any (\release -> releaseIsRelease release && maybe False (\at -> maybe False (\reported -> day at > day reported) report) (releaseAt release)) matching
@@ -85,7 +84,7 @@ verifyRelease sources facts input repo tag present = case targetOf facts repo of
                     summary =
                       tag
                         <> (if present then " is a release or a tag of " else " is not a release or a tag of ")
-                        <> whole
+                        <> targetRepo target
                         <> case published of
                           [] -> ""
                           days -> ", published " <> T.intercalate ", " days

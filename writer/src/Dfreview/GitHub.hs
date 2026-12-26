@@ -14,6 +14,7 @@ module Dfreview.GitHub
     -- * Requests
   , ghGet
   , ghGetAll
+  , ghGetUntil
   , ghPost
   , ghPatch
   , ghGraphql
@@ -52,6 +53,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.Json (enumOptions)
+import Dfreview.Regex (Regex, capture, regex)
 import Dfreview.Text (failureLine, firstLine, plural)
 import GHC.Generics (Generic)
 import Network.HTTP.Client qualified as Client
@@ -202,12 +204,13 @@ httpRetrying gh waits req = retrying report waits (statusCode . Client.responseS
 -- of the waits as 'retrying' says. A write is given none: GitHub may have
 -- carried out a try whose answer failed.
 request :: FromJSON a => GitHub -> [Int] -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
-request gh waits method path body = requestUrl gh waits method ("https://api.github.com/" <> T.dropWhile (== '/') path) body
+request gh waits method path body = (>>= answerValue) <$> answerTo gh waits method path body
 
-requestUrl :: FromJSON a => GitHub -> [Int] -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
-requestUrl gh waits method url body = do
-  outcome <- try $ do
-    initial <- Client.parseRequest (T.unpack url)
+-- | The answer to such a request, whatever its status.
+answerTo :: GitHub -> [Int] -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError (Client.Response BL.ByteString))
+answerTo gh waits method path body =
+  fmap (either (Left . ghException) Right) . try $ do
+    initial <- Client.parseRequest ("https://api.github.com/" <> T.unpack (T.dropWhile (== '/') path))
     let req =
           initial
             { Client.method = method
@@ -221,9 +224,10 @@ requestUrl gh waits method url body = do
             , Client.responseTimeout = Client.responseTimeoutMicro 30_000_000
             }
     httpRetrying gh waits req
-  pure $ case outcome of
-    Left err -> Left (ghException err)
-    Right response -> readAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
+
+-- | The value that an answer gives, or its error.
+answerValue :: FromJSON a => Client.Response BL.ByteString -> Either GhError a
+answerValue response = readAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
 
 -- | What an answer with this status and body gives: its value, or the error.
 readAnswer :: FromJSON a => Int -> BL.ByteString -> Either GhError a
@@ -267,6 +271,28 @@ ghGetAll gh maxPages path = go 1 []
             Right entries
               | length entries < 100 -> pure (Right (acc <> entries))
               | otherwise -> go (page + 1) (acc <> entries)
+
+-- | A list that GitHub pages by a cursor, such as its record of pushes: its
+-- pages from the first to the one on which the function finds what the
+-- caller needs, or to the last, and at most this many of them.
+ghGetUntil :: FromJSON a => GitHub -> Int -> ([a] -> Bool) -> Text -> IO (Either GhError [a])
+ghGetUntil gh maxPages enough = go 1 []
+  where
+    go page acc path = do
+      answer <- answerTo gh readWaits "GET" path Nothing
+      case answer >>= \response -> (,nextPage response) <$> answerValue response of
+        Left err -> pure (Left err)
+        Right (entries, Just next) | page < maxPages, not (enough entries) -> go (page + 1) (acc <> entries) next
+        Right (entries, _) -> pure (Right (acc <> entries))
+
+-- | The path of the page after the one that an answer gives, from the
+-- answer's @Link@ header.
+nextPage :: Client.Response body -> Maybe Text
+nextPage response = capture nextLink . TE.decodeUtf8Lenient =<< lookup "Link" (Client.responseHeaders response)
+
+-- | @<https:\/\/api.github.com\/repositories\/7\/activity?after=Y3Vy>; rel="next"@
+nextLink :: Regex
+nextLink = regex "<https://api\\.github\\.com/([^<>]*)>; rel=\"next\""
 
 -- | POST a JSON body to a REST path and read the JSON answer.
 ghPost :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)

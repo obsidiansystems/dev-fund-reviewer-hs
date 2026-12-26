@@ -81,10 +81,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isSuffixOf "npm install --ignore-scripts --no-audit --no-fund"
       plannedTest run `shouldBe` ""
 
-    it "runs go test with downloads and go test's own time limit switched off" $ do
+    it "runs go test with a line for each test, and with downloads, checksum lookups and go test's own time limit switched off" $ do
       [run] <- pure (planned [("go.mod", "module example.com/x\n\ngo 1.26\n")])
       plannedFetch run `shouldSatisfy` T.isSuffixOf "export PATH=/opt/toolchains/go126/bin:$PATH GOTOOLCHAIN=auto GOWORK=off && go mod download"
-      plannedTest run `shouldSatisfy` T.isSuffixOf "export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off && go test ./..."
+      plannedTest run `shouldSatisfy` T.isSuffixOf "export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off GOSUMDB=off && go test -v ./..."
 
     it "downloads a Python project's declared requirements as wheels, and installs them offline" $ do
       [run] <- pure (planned [("pyproject.toml", "[project]\ndependencies = [\"pydantic>=2\"]\n[project.optional-dependencies]\ntest = [\"pytest\"]\n")])

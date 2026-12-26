@@ -4,7 +4,7 @@
 -- editing the report, within the daily run limit. A review that read no
 -- report says whether a report by an account not linked to the grant is
 -- on the issue.
-module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle, itemWhy, askWords) where
+module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle, undecidedTitle, itemWhy, askWords) where
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -17,7 +17,7 @@ import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
 import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound, undecidedItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -33,7 +33,8 @@ evidenceSection issue review = case reviewEvidence review of
       criteria = specCriteria (contextSpec (checksContext checks))
       unlinked = checksUnlinked checks
       unmapped = leftToReview review evidence
-      heading = ["### Evidence check: " <> stateWord completeness unlinked (isJust unmapped)]
+      undecided = isJust unmapped || not (null (undecidedItems completeness))
+      heading = ["### Evidence check: " <> stateWord completeness unlinked undecided]
       body
         | completenessNoReport completeness = noReportLines review <> [""]
         | otherwise =
@@ -44,10 +45,12 @@ evidenceSection issue review = case reviewEvidence review of
               <> [""]
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
+              <> undecidedLines issue completeness
 
 -- | The heading's word: what the evidence check found. A review that read
 -- no report says whether only accounts not linked to the grant posted one.
--- With nothing missing, criteria left undecided make it partly checked.
+-- With nothing missing, criteria or items left undecided make it partly
+-- checked.
 stateWord :: Completeness -> [Text] -> Bool -> Text
 stateWord completeness unlinked undecided
   | noReport && not (null unlinked) = "report not linked to the grant"
@@ -125,15 +128,29 @@ cantVerifyLines issue completeness
 -- | The missing items that do not stop the review, in a fold: each with
 -- its title, why it is missing, and the ask.
 alsoAsked :: Int -> Completeness -> [Text]
-alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (missingLine issue) others)
-  where
-    others = alsoAskedItems completeness
+alsoAsked issue = notStopping alsoAskedTitle . map (missingLine issue) . alsoAskedItems
 
 -- | The title of the fold of missing items that do not stop the review,
 -- before its count. The grader's sheet shows it before such an item's
 -- line ("Dfreview.Eval.Sheet.Reveal").
 alsoAskedTitle :: Text
 alsoAskedTitle = "Reviewers have also asked for these on this kind of milestone"
+
+-- | The items that code could not decide, in a fold: each with its title
+-- and the ask.
+undecidedLines :: Int -> Completeness -> [Text]
+undecidedLines issue completeness =
+  notStopping undecidedTitle [itemStart issue item <> askWords item | item <- undecidedItems completeness]
+
+-- | The title of the fold of items that code could not decide, before its
+-- count, which the grader's sheet shows as it shows 'alsoAskedTitle'.
+undecidedTitle :: Text
+undecidedTitle = "The evidence check did not decide these"
+
+-- | A fold of items that do not stop the review, with their count in its
+-- title.
+notStopping :: Text -> [Text] -> [Text]
+notStopping title items = folded (counted title items <> ". They do not stop the review.") items
 
 -- | An item's line without its ask: its id, its title and why the report
 -- does not give it.

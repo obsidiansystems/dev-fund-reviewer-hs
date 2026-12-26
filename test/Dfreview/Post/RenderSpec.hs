@@ -421,6 +421,13 @@ spec = do
       comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
       comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version. State the Daml SDK, Canton and toolchain versions."
 
+    it "lists the items that could stop the review and that code could not decide in a fold of their own, each with what to add" $ do
+      let version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Name a release, a tag or a full commit for each repository."}
+          comment = withEvidence [version] []
+      comment `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n"
+      comment `shouldSatisfy` T.isInfixOf "The evidence check did not decide these (1). They do not stop the review."
+      comment `shouldSatisfy` T.isInfixOf "` **The delivered version.** Name a release, a tag or a full commit for each repository."
+
     it "cuts why an item is missing at 400 characters, in the fold too" $ do
       let long blocks = CheckedItem{checkedId = "EC-07", checkedTitle = "Docs agree with the delivery", checkedState = Missing, checkedBlocks = blocks, checkedWhy = Just (T.replicate 401 "a"), checkedAsk = "Make the names match"}
       [withEvidence [long blocks] [] | blocks <- [True, False]] `shouldSatisfy` all (T.isInfixOf ("** " <> T.replicate 399 "a" <> "…."))
@@ -558,7 +565,7 @@ spec = do
         `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
-      let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True at))
+      let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True True at))
           guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)
       guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch at the delivery report's last change on 2026-01-01, a guess) · Started by"
 

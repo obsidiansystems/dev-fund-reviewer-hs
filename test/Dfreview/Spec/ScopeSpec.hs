@@ -4,9 +4,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Plan (planOf)
-import Dfreview.Spec.Process (isProcess)
+import Dfreview.Spec.Process (isProcess, onlyDeliverables, restatesDeliverables)
 import Dfreview.Spec.Scope
 import Dfreview.Spec.Sections (layoutOf)
+import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import Test.Hspec
 
 -- | The scope a sentence gives in a proposal with three milestones.
@@ -61,6 +62,23 @@ spec = describe "Dfreview.Spec.Scope" $ do
     isProcess "Each milestone will be reviewed and accepted by the committee." `shouldBe` True
     isProcess "The committee reviews the published SDK." `shouldBe` False
     isProcess "Each milestone is reviewed by an independent auditor." `shouldBe` False
+
+  it "tells a criterion that only asks for the deliverables from one that asks for more" $ do
+    onlyDeliverables "All deliverables completed as specified for each milestone." `shouldBe` True
+    onlyDeliverables "**Deliverables are completed as specified**" `shouldBe` True
+    onlyDeliverables "The deliverables completed as specified for the milestone." `shouldBe` True
+    onlyDeliverables "Deliverables completed as specified for this milestone" `shouldBe` True
+    onlyDeliverables "Deliverables completed as specified, with runnable artifacts." `shouldBe` False
+    onlyDeliverables "Documentation deliverables completed as specified." `shouldBe` False
+    onlyDeliverables "alignment with stated value metrics." `shouldBe` True
+    onlyDeliverables "Alignment with the stated value metrics" `shouldBe` True
+    onlyDeliverables "Alignment with stated value metrics: 500 users a month." `shouldBe` False
+
+  it "says that a criterion repeats the deliverables when it only asks for them and the milestone lists some" $ do
+    let wallet = Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "A wallet for every user.", criterionRaw = Nothing, criterionLine = 1}
+        completed = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "Deliverables completed as specified.", criterionRaw = Nothing, criterionLine = 2}
+    map (restatesDeliverables [wallet, completed]) [wallet, completed] `shouldBe` [False, True]
+    restatesDeliverables [completed] completed `shouldBe` False
 
 threeMilestones :: Text
 threeMilestones =

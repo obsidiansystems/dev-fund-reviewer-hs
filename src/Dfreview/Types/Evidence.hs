@@ -10,10 +10,12 @@ module Dfreview.Types.Evidence
   , ItemState (..)
   , CheckedItem (..)
   , CriterionState (..)
+  , needsEvidence
   , CriterionEvidence (..)
   , Completeness (..)
   , missingItems
   , alsoAskedItems
+  , undecidedItems
   , noReportFound
   ) where
 
@@ -104,10 +106,17 @@ data CriterionState
   | -- | The criterion only says how the Fund decides, so nothing is
     -- delivered for it.
     Process
+  | -- | The criterion only asks for the milestone's deliverables, and each
+    -- of them has a state of its own.
+    Restated
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CriterionState where toJSON = genericToJSON (enumOptions "" '_')
 instance FromJSON CriterionState where parseJSON = genericParseJSON (enumOptions "" '_')
+
+-- | Whether a criterion in this state asks for evidence of its own.
+needsEvidence :: CriterionState -> Bool
+needsEvidence state = state /= Process && state /= Restated
 
 data CriterionEvidence = CriterionEvidence
   { criterionEvidenceItem :: Text
@@ -139,6 +148,12 @@ missingItems c = [item | item <- completenessItems c, checkedState item == Missi
 -- | The missing items that do not stop the review.
 alsoAskedItems :: Completeness -> [CheckedItem]
 alsoAskedItems c = [item | item <- completenessItems c, checkedState item == Missing, not (checkedBlocks item)]
+
+-- | The items that would stop the review if they were missing, and that code
+-- left undecided. EC-G2 is left out: it waits for the evidence map, and the
+-- comment says so itself.
+undecidedItems :: Completeness -> [CheckedItem]
+undecidedItems c = [item | item <- completenessItems c, checkedState item == NotDecided, checkedBlocks item, checkedId item /= "EC-G2"]
 
 -- | What the evidence check says of an issue on which nobody posted a
 -- delivery report.

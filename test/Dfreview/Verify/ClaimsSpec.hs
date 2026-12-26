@@ -225,7 +225,7 @@ spec = do
       refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "ready to merge" False)
     it "checks a present tag against GitHub alone, whatever its words" $ do
       verifyClaim sources facts (ReleaseAtDate "acme/widget" "ready to merge" True)
-        `shouldReturn` Left ("GitHub lists no release and no tag named ready to merge of acme/widget@" <> T.take 12 sha)
+        `shouldReturn` Left "GitHub lists no release and no tag named ready to merge of acme/widget"
     it "refuses a repository that was not delivered" $ do
       refused =<< verifyClaim sources facts (ReleaseAtDate "other/project" "v1.0.0" True)
     it "refuses a repository whose releases could not be read" $ do
@@ -690,9 +690,9 @@ summaries =
   , -- the words are one line, so a line break in the name is a space there
     (NameAtRef "acme/widget" "error\nhandling" False, "the bot's search finds no error handling in the text files at acme/widget@aaaaaaaaaaaa")
   , (PackageAtDate Crates "widget" "v0.1.0", "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05")
-  , (ReleaseAtDate "acme/widget" "v1.0.0" True, "v1.0.0 is a release or a tag of acme/widget@aaaaaaaaaaaa, published 2026-09-01")
-  , (ReleaseAtDate "acme/widget" "nightly" True, "nightly is a release or a tag of acme/widget@aaaaaaaaaaaa")
-  , (ReleaseAtDate "acme/widget" "v9.9.9" False, "v9.9.9 is not a release or a tag of acme/widget@aaaaaaaaaaaa")
+  , (ReleaseAtDate "acme/widget" "v1.0.0" True, "v1.0.0 is a release or a tag of acme/widget, published 2026-09-01")
+  , (ReleaseAtDate "acme/widget" "nightly" True, "nightly is a release or a tag of acme/widget")
+  , (ReleaseAtDate "acme/widget" "v9.9.9" False, "v9.9.9 is not a release or a tag of acme/widget")
   , (RunResult "a2", "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed")
   , (RunLines "a1" 1 2, "lines 1 to 2 of the log of run a1")
   , (UrlText "https://example.org/page" "uses the Widget daily", "the page holds the quoted words: https://example.org/page")
