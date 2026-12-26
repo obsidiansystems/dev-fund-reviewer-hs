@@ -6,7 +6,8 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Gates.Board (BoardMove (..), BoardRead (..))
-import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide, entryMove, stayMoves)
+import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), commentSigns, decide, entryMove, onlyCommand, stayMoves)
+import Dfreview.GitHub (Comment (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -91,8 +92,18 @@ spec = do
           result = decide settings facts
        in do
             gateLevel result `shouldBe` GateFlag
-            "someone-else moved the milestone to Ready for Vote on 2026-11-01 and is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
-            "No champion has commented since the delivery report's last change." `T.isInfixOf` gateSummary result `shouldBe` True
+            "someone-else moved the milestone to Ready for Vote on 2026-11-01. The champion is champion." `T.isInfixOf` gateSummary result `shouldBe` True
+            "No champion has commented on the delivery since the report's last change." `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "names the champion after a move whose account the board does not give, and does not say that someone else made it" $ do
+      let facts = factsWith{champBoard = Just readableBoard{boardStatus = Just "Ready for Vote", boardMoves = [unnamedMove]}}
+       in gateSummary (decide settings facts)
+            `shouldBe` "The board shows Ready for Vote. Someone the bot cannot name moved the milestone to Ready for Vote on 2026-11-01. The champion is champion. No champion has commented on the delivery since the report's last change."
+
+    it "passes when a champion moved it on after a move whose account the board does not give" $ do
+      let onward = move "2026-11-04T10:00:00Z" "Ready for Vote" "Milestone Approved" "champion"
+          facts = factsWith{champBoard = Just readableBoard{boardStatus = Just "Milestone Approved", boardMoves = [unnamedMove, onward]}}
+       in gateLevel (decide settings facts) `shouldBe` GatePass
 
     it "passes on a champion's comment even when someone else moved the milestone" $ do
       let facts =
@@ -122,8 +133,11 @@ spec = do
               }
        in gateLevel (decide settings facts) `shouldBe` GatePass
 
-    it "is unknown when no champion is known" $ do
-      gateLevel (decide settings factsWith{champChampions = []}) `shouldBe` GateUnknown
+    it "is unknown when no champion is known, and says so" $ do
+      let result = decide settings factsWith{champChampions = []}
+       in do
+            gateLevel result `shouldBe` GateUnknown
+            gateSummary result `shouldBe` "The bot could not tell which account is the champion's."
 
     it "is unknown when there is no delivery report and no board move" $ do
       let result = decide settings factsWith{champLatestReport = Nothing, champBoard = Just unreadableBoard}
@@ -168,6 +182,19 @@ spec = do
        in do
             gateLevel result `shouldBe` GateFlag
             "No sign that the champion (champion) reviewed the delivery report since its last change on 2026-11-04." `T.isInfixOf` gateSummary result `shouldBe` True
+
+  describe "commentSigns" $
+    it "takes the comments of people that are more than a command, by whom and when" $ do
+      let posted = at "2026-11-05T09:00:00Z"
+          comment author body =
+            Comment{commentId = 1, commentAuthor = author, commentBody = body, commentCreatedAt = posted, commentUpdatedAt = posted, commentUrl = "", commentNodeId = ""}
+      commentSigns [comment "some-app[bot]" "The evidence holds.", comment "champion" "/verify", comment "grantee" "The evidence holds."]
+        `shouldBe` [("grantee", posted)]
+
+  describe "onlyCommand" $
+    it "holds for a command alone or with logins after it, and not for a mark on the bot's report, a comment that says more or an empty one" $ do
+      map onlyCommand ["/verify", "/verify @acme-dev\r\n", "/vote"] `shouldBe` [True, True, True]
+      map onlyCommand ["/wrong A2 The log is linked in the report.", "/verify\n\nThe evidence holds.", "The evidence holds.", ""] `shouldBe` replicate 4 False
 
   describe "entryMove" $ do
     let columns = ["Ready for Vote", "Milestone Approved"]
@@ -240,6 +267,10 @@ unreadableBoard =
 move :: Text -> Text -> Text -> Text -> BoardMove
 move at_ from to by =
   BoardMove{boardMoveAt = at at_, boardMoveBy = Just by, boardMoveFrom = Just from, boardMoveTo = to}
+
+-- | A move into the endorsed column whose account the board does not give.
+unnamedMove :: BoardMove
+unnamedMove = (move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" ""){boardMoveBy = Nothing}
 
 at :: Text -> UTCTime
 at stamp = parseTimeOrError True defaultTimeLocale "%FT%TZ" (T.unpack stamp)

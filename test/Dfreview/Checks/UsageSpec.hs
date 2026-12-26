@@ -2,7 +2,9 @@
 module Dfreview.Checks.UsageSpec (spec) where
 
 import Data.Text qualified as T
-import Dfreview.Checks.Usage (countOf, sentencesCounting, usageSentences)
+import Dfreview.Checks.TestInput (inputOnDisk)
+import Dfreview.Checks.Usage (countOf, sentencesCounting, usageChecks, usageSentences)
+import Dfreview.Types.Check (Check (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -12,6 +14,12 @@ spec = do
     it "keeps the sentences that count a noun given to countOf, with the number before it or after it as a label, and a short one only with a label" $
       sentencesCounting (countOf "accounts|parties") "It has 1,200 active accounts. Parties: 40. It has 5 accounts. It has 1,200 active wallets."
         `shouldBe` ["It has 1,200 active accounts.", "Parties: 40."]
+
+  describe "usageChecks" $
+    it "names the line of a claim once, and quotes the claim as a reader sees it" $ do
+      input <- inputOnDisk ["Our numbers.\n\n- Registered users: **34,328**."] []
+      [(checkSubject c, checkDetail c) | c <- usageChecks input]
+        `shouldBe` [("Claim on line 3 of the delivery report", "The report states \"Registered users: 34,328\". It is listed for a person to check; usage is not assessed.")]
 
 usageSentencesSpec :: Spec
 usageSentencesSpec = do

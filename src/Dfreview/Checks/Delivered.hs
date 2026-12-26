@@ -709,7 +709,7 @@ guessedTarget rules repo cited resolved = \case
         how =
           if pushed
             then "head of the default branch at " <> lastChange
-            else "last commit its committer dated before " <> lastChange
+            else "last commit dated before " <> lastChange
      in ( guess sha how pushed
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
@@ -738,7 +738,7 @@ guessedTarget rules repo cited resolved = \case
 whyGuessed :: Text -> [CitedRef] -> [ResolvedRef] -> Text
 whyGuessed repo cited resolved
   | null cited =
-      reportNames ("no tag or commit that " <> repo <> " had by the time of the report, so the delivered version is not fixed.")
+      reportNames ("no tag or commit that " <> repo <> " had by the time of the report, so the delivered version is not known.")
   | null resolved =
       reportNames (namedOnce cited <> ", which " <> repo <> " does not have.")
   | otherwise =

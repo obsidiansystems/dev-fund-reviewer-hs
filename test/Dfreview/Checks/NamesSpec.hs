@@ -228,7 +228,7 @@ settingNamesSpec = do
     settingNames "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
       `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
   it "leaves out names a toolchain reads by itself" $
-    settingNames "Run `RUST_LOG=debug cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
+    settingNames "Run `RUST_LOG=debug CARGO_TARGET_DIR=/tmp/target cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
   it "leaves out the folder cargo gives a build script, which a README names in prose" $
     settingNames "A build script writes the bindings into `OUT_DIR`, and the crate includes them from there.\n" `shouldBe` []
 

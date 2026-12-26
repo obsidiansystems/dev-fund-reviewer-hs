@@ -75,7 +75,7 @@ specification =
   Milestone.Spec
     { specSource = FromProposal
     , specMilestone = Just "1"
-    , specCriteria = [criterion "A1" "The tool runs.", criterion "A2" "Errors are explained."]
+    , specCriteria = [criterion "A1" "The tool runs;", criterion "A2" "Errors are explained."]
     , specNotJudged = ["D9"]
     , specProposal = Nothing
     , specChampionLines = []
@@ -327,11 +327,16 @@ spec = do
       let bare = (verdict "A1" CannotVerify "The review did not reach this criterion."){verdictClaims = []}
       renderComment (review Open [bare]) (rechecked [bare]) `shouldSatisfy` T.isInfixOf "**Can't verify**. The review did not reach this criterion.\n"
 
-    it "says of a criterion with no verdict that the review did not reach it" $
-      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "**No verdict**. The review did not reach this criterion.\n"
+    it "says of a criterion with no verdict only that" $
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "** The tool runs: **No verdict**.\n"
 
     it "writes a heads-up line with what the review checked and what it found" $
-      body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+      body `shouldSatisfy` T.isInfixOf "Errors are explained: **Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+
+    it "says under the criteria what a heads-up is, when there is one" $ do
+      let said = T.isInfixOf "\n\nA heads-up gives no verdict: the criterion needs a person's quality call.\n"
+      body `shouldSatisfy` said
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` (not . said)
 
     describe "when the assess job made no assessment" $ do
       let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
@@ -352,14 +357,14 @@ spec = do
         T.count "**No verdict**" (comment evidence) `shouldBe` 2
         comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
 
-      it "says that the daily pass does not repeat the review and that `/verify` does" $
-        afterwards Open [] [report "Delivered."] `shouldBe` [" The daily pass starts no new review while the report is unchanged; `/verify` does."]
+      it "says that a new review starts when the report changes or on `/verify`" $
+        afterwards Open [] [report "Delivered."] `shouldBe` [" The bot starts a new review when the report changes, or on `/verify`."]
 
-      it "says that the daily pass skips a closed issue, and who can start a review there" $ do
+      it "says who can start a new review on a closed issue" $ do
         afterwards Closed [] [report "Delivered."]
-          `shouldBe` [" The daily pass skips closed issues; a listed reviewer can start a review with `/verify`."]
+          `shouldBe` [" A listed reviewer can start a new review with `/verify`."]
         afterwards Closed ["champ-one"] [report "Delivered."]
-          `shouldBe` [" The daily pass skips closed issues; a listed reviewer or the milestone's champion can start a review with `/verify`."]
+          `shouldBe` [" A listed reviewer or the milestone's champion can start a new review with `/verify`."]
 
       it "says nothing of another review when no report was read" $
         [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[""], [""]]
@@ -461,6 +466,9 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 failed"
       body `shouldSatisfy` T.isInfixOf "1 skipped"
       body `shouldSatisfy` T.isInfixOf "1 more passed but only printed that they skipped their work"
+
+    it "says above the runs whose they are and what exit 0 means" $
+      body `shouldSatisfy` T.isInfixOf "### Runs\n\nThe review's own runs in its test environment. Exit 0 means that a command reported no error.\n\n- `"
 
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "

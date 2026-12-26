@@ -17,11 +17,11 @@ module Dfreview.Eval.Score
   , summarizeWithM1
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Eval.Composition (Composition)
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Outcome (Acceptable (..), Outcome, acceptable, agrees, botOutcome, outcomeName, verdictFor, verdictOutcome)
@@ -30,6 +30,7 @@ import Dfreview.Eval.Score.M1 (M1Totals)
 import Dfreview.Eval.Sheet (Problem (..), SheetCriterion (..), Step1 (..))
 import Dfreview.Json (recordOptions)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..))
+import Dfreview.Types.Claim (Reason (..), VerifiedClaim (..), reasonOf)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import GHC.Generics (Generic)
@@ -73,11 +74,12 @@ scoreMilestone sheet rec =
     , milestoneScoreCriteria = criteria
     , milestoneScoreCaught = if step1Stratum sheet == Just SentBack then Just (not (null caughtLines)) else Nothing
     , milestoneScoreCaughtBy = caughtLines
-    , milestoneScoreFlagged = if step1Stratum sheet == Just Accepted then Just (flaggedAny verdicts evidence) else Nothing
+    , milestoneScoreFlagged = if step1Stratum sheet == Just Accepted then Just (flaggedAny claims verdicts evidence) else Nothing
     , milestoneScoreError = recordError rec
     }
   where
     verdicts = maybe [] assessmentVerdicts (recordAssessment rec)
+    claims = maybe [] assessmentClaims (recordAssessment rec)
     evidence = recordEvidence rec
     criteria =
       [ let expected = acceptable c
@@ -95,27 +97,28 @@ scoreMilestone sheet rec =
         <> ["cannot_verify" | acceptableCannotVerify ok]
         <> maybe [] (\v -> [outcomeName (verdictOutcome v)]) (acceptableVerdict ok)
     caughtLines =
-      nub
+      nubOrd
         [ line
         | p <- fromMaybe [] (step1Problems sheet)
-        , Just line <- [caughtBy p (map sheetCriterionId (step1Criteria sheet)) verdicts evidence]
+        , Just line <- [caughtBy p (map sheetCriterionId (step1Criteria sheet)) claims verdicts evidence]
         ]
 
 -- | Whether a Can't verify verdict gives a reason that lies in the
 -- delivery (a private repository, a login wall, nothing found) rather
--- than in the bot's own limits.
-blamesDelivery :: ItemVerdict -> Bool
-blamesDelivery v =
-  verdictVerdict v == CannotVerify
-    && any (`T.isInfixOf` verdictReason v) ["PRIVATE_REPOSITORY", "LOGIN_OR_BOT_WALL", "NOT_FOUND_AFTER_SEARCH"]
+-- than in the bot's own limits. The reason is that of a claim it cites,
+-- since the verdict's own sentence is written for a reader.
+blamesDelivery :: [VerifiedClaim] -> ItemVerdict -> Bool
+blamesDelivery claims v = verdictVerdict v == CannotVerify && any (`elem` reasons) [PrivateRepository, LoginOrBotWall, NotFoundAfterSearch]
+  where
+    reasons = [reason | claim <- claims, claimId claim `elem` verdictClaims v, Just reason <- [reasonOf claim]]
 
 -- | How the bot raised one problem of a sent-back milestone, or 'Nothing'
 -- when it did not: the catch rule of eval/METHOD.md section 7. The match
 -- is on the target, one of the sheet's criteria or else a checklist item,
 -- not on the words.
-caughtBy :: Problem -> [Text] -> [ItemVerdict] -> Maybe EvidenceArtifact -> Maybe Text
-caughtBy p criterionIds verdicts evidence
-  | target `elem` criterionIds = verdictCatch <> evidenceCriterionCatch
+caughtBy :: Problem -> [Text] -> [VerifiedClaim] -> [ItemVerdict] -> Maybe EvidenceArtifact -> Maybe Text
+caughtBy p criterionIds claims verdicts evidence
+  | target `elem` criterionIds = verdictCatch <|> evidenceCriterionCatch
   | otherwise = checklistCatch
   where
     target = problemTarget p
@@ -123,7 +126,7 @@ caughtBy p criterionIds verdicts evidence
       Just v
         | verdictVerdict v == NotMet -> Just ("Not met on " <> target)
         | verdictVerdict v == Partly -> Just ("Partly met on " <> target)
-        | blamesDelivery v -> Just ("Can't verify on " <> target)
+        | blamesDelivery claims v -> Just ("Can't verify on " <> target)
       _ -> Nothing
     completeness = evidenceCompleteness <$> evidence
     evidenceCriterionCatch =
@@ -141,8 +144,8 @@ caughtBy p criterionIds verdicts evidence
 -- verdict against the delivery, a criterion without evidence, or a
 -- missing checklist item. A missing item counts whether or not it would
 -- stop the review, as it does for a catch.
-flaggedAny :: [ItemVerdict] -> Maybe EvidenceArtifact -> Bool
-flaggedAny verdicts evidence =
+flaggedAny :: [VerifiedClaim] -> [ItemVerdict] -> Maybe EvidenceArtifact -> Bool
+flaggedAny claims verdicts evidence =
   any againstDelivery verdicts
     || case evidenceCompleteness <$> evidence of
       Nothing -> False
@@ -150,7 +153,7 @@ flaggedAny verdicts evidence =
         any (\e -> criterionEvidenceState e `elem` [NoEvidence, NotDelivered]) (completenessCriteria c)
           || any (\i -> checkedState i == Missing) (completenessItems c)
   where
-    againstDelivery v = verdictVerdict v `elem` [NotMet, Partly] || blamesDelivery v
+    againstDelivery v = verdictVerdict v == NotMet || verdictVerdict v == Partly || blamesDelivery claims v
 
 -- | The figures of a stratum: its milestones, its criteria and how many
 -- agree, and the catch and flag counts.
