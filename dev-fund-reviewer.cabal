@@ -79,6 +79,7 @@ library
     Dfreview.Checks.Files
     Dfreview.Checks.Hidden
     Dfreview.Checks.Input
+    Dfreview.Checks.License
     Dfreview.Checks.Links
     Dfreview.Checks.Names
     Dfreview.Checks.OnChain
@@ -363,6 +364,7 @@ test-suite spec
     Dfreview.Checks.DeliveredSpec
     Dfreview.Checks.FilesSpec
     Dfreview.Checks.HiddenSpec
+    Dfreview.Checks.LicenseSpec
     Dfreview.Checks.LinksSpec
     Dfreview.Checks.NamesSpec
     Dfreview.Checks.OnChainSpec

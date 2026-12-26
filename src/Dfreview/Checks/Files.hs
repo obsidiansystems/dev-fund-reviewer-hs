@@ -1,9 +1,8 @@
--- | MS-FILES, MS-LICENSE and MS-CI: the repository paths the delivery report
--- names, a license file and the project's own CI, at each delivered commit.
--- The three are reported together. A named document that no tree holds is
--- asked for at the deployments the report links, and a name that may be no
--- path is never missing.
-module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, askedNote, servedChecks, licenseChecks) where
+-- | MS-FILES: the repository paths the delivery report names, at each
+-- delivered commit. MS-LICENSE and MS-CI are reported together with it. A
+-- named document that no tree holds is asked for at the deployments the
+-- report links, and a name that may be no path is never missing.
+module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, askedNote, servedChecks) where
 
 import Control.Monad (forM)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
@@ -16,8 +15,9 @@ import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
-import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText, unreadRepos)
-import Dfreview.Checks.Paths (candidatePaths, libraryName, licenseFile, looseNames, mayBeBuilt, mayBeServed, pathInFiles)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, unreadRepos)
+import Dfreview.Checks.License (licenseChecks)
+import Dfreview.Checks.Paths (candidatePaths, libraryName, looseNames, mayBeBuilt, mayBeServed, pathInFiles)
 import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
@@ -27,9 +27,8 @@ import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Page (answeredPage)
 import Dfreview.Regex (Regex, firstMatch, matches, regex)
 import Dfreview.Text (day, isAre, mentioned, plural, sentenceList, wasWere)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime)
-import Dfreview.Verify.Claims.Common (treeUrl)
 import Network.URI (URI (..), escapeURIString, isAllowedInURI, nullURI, parseURI, relativeTo)
 
 -- | The file, license and CI checks of the delivery. While a named path is
@@ -49,6 +48,7 @@ fileChecks input = do
       (asked, total) = servedAt (reportText context) served
   now <- getCurrentTime
   answers <- mapM (\url -> servedAnswer (map fst trees) url <$> httpGet (inputHttp input) url) asked
+  license <- licenseChecks input
   ci <- ciChecks input
   pure $
     -- the folders and patterns first, as the check names eight paths at most
@@ -56,7 +56,7 @@ fileChecks input = do
       -- at a guessed commit they are marked, as another commit may hold the names
       <> map (markGuess trees) (looseChecks rules nowhere <> servedChecks rules served (map Left (askedNote now asked total) <> answers))
       <> laterChecks rules trees added
-      <> licenseChecks rules archives
+      <> license
       <> ci
   where
     rules = inputRules input
@@ -297,32 +297,3 @@ holding trees paths = [tree | tree@(_, files) <- readable, any (pathInFiles file
 -- | Whether one of these trees holds a path of the report.
 heldBy :: [(Target, Maybe [FilePath])] -> Text -> Bool
 heldBy trees path = not (null (holding trees [path]))
-
--- | The root license file of each delivered tree; unverified for a tree
--- that could not be read.
-licenseChecks :: Rules -> [(Target, Maybe [FilePath])] -> [Check]
-licenseChecks rules trees = concatMap one trees
-  where
-    one (target, Nothing) =
-      [check rules "MS-LICENSE" Unverified (targetRepo target) ("The delivered code of " <> targetRepo target <> " at " <> T.take 12 (targetSha target) <> " could not be read.")]
-    one (target, Just files) =
-      let repo = targetRepo target
-          short = T.take 12 (targetSha target)
-       in case licenseFile files of
-            Just file ->
-              [ (check rules "MS-LICENSE" Pass repo (T.pack file <> " is in " <> repo <> " at " <> short <> "."))
-                  { checkUrl = Just (fileUrl target file Nothing)
-                  }
-              ]
-            Nothing ->
-              [ ( check
-                    rules
-                    "MS-LICENSE"
-                    Fail
-                    repo
-                    (repo <> " has no license file at the delivered commit " <> short <> ".")
-                )
-                  { checkSeverity = Minor
-                  , checkUrl = Just (treeUrl repo (targetSha target))
-                  }
-              ]
