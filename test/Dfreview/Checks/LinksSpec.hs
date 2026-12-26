@@ -212,7 +212,7 @@ spec = do
       (_, paths) <- atHead (\call -> (200, if callPath call == "/repos/acme/tool" then object ["default_branch" .= ("trunk" :: Text)] else recorded "[]"))
       paths `shouldBe` ["/repos/acme/tool", "/repos/acme/tool/activity?ref=refs%2Fheads%2Ftrunk&per_page=100"]
       (checks, _) <- atHead (const (500, Null))
-      map outcome checks `shouldBe` [(Unverified, "the path is not in acme/tool at 0123456789ab; whether HEAD had it when the report was posted could not be read: GitHub answered 500")]
+      map outcome checks `shouldBe` [(Unverified, "the path is not in acme/tool at 0123456789ab; whether the default branch had it when the report was posted could not be read: GitHub answered 500")]
     it "asks GitHub nothing for such a path whose link names a whole commit hash" $ do
       (checks, paths) <- checksWith [] (const (200, toJSON [push pushedSha 4])) ["https://github.com/acme/tool/blob/" <> pushedSha <> "/audit.pdf"]
       (map checkStatus checks, paths) `shouldBe` ([Fail], [])
@@ -229,13 +229,29 @@ spec = do
         $ \(status, pushes, expected) -> do
           (checks, paths) <- checksWith [] (const (status, pushes)) ["https://github.com/acme/tool/blob/main/audit.pdf"]
           (status, pushes, map outcome checks, length paths) `shouldBe` (status, pushes, [expected], 1)
-    it "leaves a link unverified when the delivered README, or the Markdown file it names, has no such section, and asks GitHub nothing for it" $
-      forM_ ["https://github.com/acme/tool", "https://github.com/acme/tool/tree/main", "https://github.com/acme/tool/blob/main/README.md"] $ \page -> do
-        let sections = checksWith [("README.md", "# Tool\n\n## Quick start\n")] (const (200, Null)) . map (page <>)
-        (missing, paths) <- sections ["#upgrade"]
-        (page, [(checkStatus c, checkCode c, checkDetail c) | c <- missing], paths) `shouldBe` (page, [(Unverified, Nothing, "the section is not in README.md of acme/tool at 0123456789ab")], [])
-        (others, _) <- sections ["#quick-start", "#readme", ""]
+    it "leaves a link unverified when the delivered README, or the Markdown file it names, has no such section, and looks the section up in that file on the link's own branch, as the last push before the report left it" $
+      forM_ [("", "the default branch"), ("/tree/main", "main"), ("/blob/main/README.md", "main")] $ \(page, branch) -> do
+        let sections onBranch = fmap fst . checksWith [("README.md", "# Tool\n\n## Quick start\n")] (answer onBranch) . map (("https://github.com/acme/tool" <> page) <>)
+            answer onBranch call = case callPath call of
+              "/repos/acme/tool" -> (200, object ["default_branch" .= ("main" :: Text)])
+              "/repos/acme/tool/activity?ref=refs%2Fheads%2Fmain&per_page=100" -> (200, toJSON [push pushedSha 4])
+              path | path == "/acme/tool/" <> pushedSha <> "/README.md" -> onBranch
+              _ -> (404, Null)
+            lacking = "the section is not in README.md of acme/tool at 0123456789ab"
+        forM_
+          [ ((200, String "## Upgrade"), lacking <> ", but " <> branch <> " had it when the report was posted, at commit aaaabbbbcccc")
+          , ((200, String "## Quick start"), lacking)
+          , ((404, Null), lacking)
+          , ((500, Null), lacking <> "; whether " <> branch <> " had it when the report was posted could not be read: GitHub answered 500")
+          ]
+          $ \(onBranch, expected) -> do
+            missing <- sections onBranch ["#upgrade"]
+            (page, [(checkStatus c, checkCode c, checkDetail c) | c <- missing]) `shouldBe` (page, [(Unverified, Nothing, expected)])
+        others <- sections (404, Null) ["#quick-start", "#readme", ""]
         (page, map checkStatus others) `shouldBe` (page, [Pass, Pass, Pass])
+    it "asks GitHub nothing for a section whose link names a whole commit hash" $ do
+      (checks, paths) <- checksWith [("README.md", "# Tool")] (const (200, String "## Upgrade")) ["https://github.com/acme/tool/blob/" <> pushedSha <> "/README.md#upgrade"]
+      (map outcome checks, paths) `shouldBe` ([(Unverified, "the section is not in README.md of acme/tool at 0123456789ab")], [])
     it "passes a link to a section where the file could not be read, is no Markdown or is not in a delivered commit" $ do
       let pages = ["acme/tool/blob/main/guide.md", "acme/tool/blob/main/notes.txt", "acme/tool", "acme/cli"]
       (checks, _) <- checksWith [("guide.md", "\0"), ("notes.txt", "Notes")] (const (200, Null)) ["https://github.com/" <> page <> "#upgrade" | page <- pages]
