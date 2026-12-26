@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Plan.Node
   , managerOf
   , nodeMajor
   , npmFetch
+  , layoutSetting
   , buildExited
   ) where
 
@@ -96,7 +97,7 @@ nodePlan files = do
     emptyPlan
       { langEnv = nodeToolchain (nodeMajor fields)
       , langSources = if manager == Npm || manager == Pnpm then ["npm"] else ["npm", "yarn"]
-      , langFetch = shims manager <> [install manager files]
+      , langFetch = shims manager <> [keepLayout, install manager files]
       , langSetup = shimsOnPath manager <> offlineSetup manager files <> [setupDone]
       , langTest = ownCommands manager hasBuild hasTest
       , langCommand = toolOf manager <> (if hasTest then " test" else " run build")
@@ -115,14 +116,61 @@ shimsOnPath = \case
   Npm -> []
   _ -> ["export PATH=/w/shims:$PATH"]
 
+-- | Write the layout settings of the project's held @.npmrc@ in its place
+-- for the install of phase 1. Without them the install can fail, or lay out
+-- @node_modules@ so that the project does not build. Phase 2 puts the whole
+-- file back.
+keepLayout :: Text
+keepLayout = "if [ -f /w/held/.npmrc ]; then grep -E '" <> layoutSetting <> "' /w/held/.npmrc > .npmrc || true; fi"
+
+-- | A line of a @.npmrc@ that says how npm or pnpm lays out
+-- @node_modules@ or resolves peer dependencies and workspace packages. No
+-- such setting names a registry, a credential, a proxy, a script or a path.
+layoutSetting :: Text
+layoutSetting = "^[[:space:]]*(" <> T.intercalate "|" settings <> ")[[:space:]]*$"
+  where
+    settings =
+      [ "(" <> T.intercalate "|" switches <> ")" <> is "true|false"
+      , "link-workspace-packages" <> is "true|false|deep"
+      , "node-linker" <> is "isolated|hoisted|pnp"
+      , "install-strategy" <> is "hoisted|nested|shallow|linked"
+      , "resolution-mode" <> is "highest|time-based|lowest-direct"
+      , "(public-)?hoist-pattern\\[\\]" <> is "[A-Za-z0-9@/*._!-]+"
+      ]
+    is values = "[[:space:]]*=[[:space:]]*(" <> values <> ")"
+    switches =
+      [ "auto-install-peers"
+      , "dedupe-direct-deps"
+      , "dedupe-injected-deps"
+      , "dedupe-peer-dependents"
+      , "exclude-links-from-lockfile"
+      , "hoist"
+      , "hoist-workspace-packages"
+      , "inject-workspace-packages"
+      , "install-links"
+      , "legacy-peer-deps"
+      , "prefer-workspace-packages"
+      , "resolve-peers-from-workspace-root"
+      , "shamefully-hoist"
+      , "shared-workspace-lockfile"
+      , "strict-peer-dependencies"
+      , "strict-peer-deps"
+      , "symlink"
+      ]
+
 -- | The install of phase 1. It follows the lock file exactly when there is
--- one, and it never runs a package's install scripts: those would be code
--- from the internet running while the network is reachable.
+-- one. When @npm ci@ fails, as it does on a lock file out of step with
+-- @package.json@, @npm install@ runs and brings the lock file up to date, so
+-- that the run still builds and tests the delivered code. It never runs a
+-- package's install scripts: those would be code from the internet running
+-- while the network is reachable.
 install :: Manager -> ProjectFiles -> Text
 install manager files = case manager of
   Npm ->
     let locked = hasFile "package-lock.json" files || hasFile "npm-shrinkwrap.json" files
-     in npmFetch (if locked then "ci" else "install")
+     in if locked
+          then "{ " <> npmFetch "ci" <> " || { echo '[dfreview] npm ci failed, so npm install runs'; " <> npmFetch "install" <> "; }; }"
+          else npmFetch "install"
   Pnpm ->
     T.unwords (["corepack pnpm install"] <> ["--frozen-lockfile" | hasFile "pnpm-lock.yaml" files] <> ["--ignore-scripts", "--ignore-pnpmfile"])
   Yarn major ->

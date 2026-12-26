@@ -9,11 +9,12 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Common (LangPlan (..))
 import Dfreview.Sandbox.Plan.Daml (damlPackages)
-import Dfreview.Sandbox.Plan.Node (nodeMajor, npmFetch)
+import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
@@ -60,15 +61,24 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isSuffixOf (toolchain <> " && rustup toolchain install --no-self-update --profile minimal 1.80.0 --component clippy && cargo fetch")
       plannedTest run `shouldBe` inRepository <> toolchain <> " && cargo test --offline --workspace -- --show-output"
 
-    it "runs npm's install without scripts, then the scripts, the build and the tests offline" $ do
+    it "runs npm ci without scripts, npm install when that fails, then the scripts, the build and the tests offline" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"jest\"}}"), ("package-lock.json", "{}")])
-      plannedFetch run `shouldSatisfy` T.isSuffixOf "npm ci --ignore-scripts --no-audit --no-fund"
+      plannedFetch run `shouldSatisfy` T.isSuffixOf " /w/held/.npmrc > .npmrc || true; fi && { npm ci --ignore-scripts --no-audit --no-fund || { echo '[dfreview] npm ci failed, so npm install runs'; npm install --ignore-scripts --no-audit --no-fund; }; }"
       plannedTest run
         `shouldBe` inRepository
           <> "export PATH=/opt/toolchains/node22/bin:$PATH npm_config_nodedir=/opt/toolchains/node22"
           <> " && npm rebuild && npm run --if-present prepare && echo '[dfreview] setup done'"
           <> " && { npm run build; echo '[dfreview] build exited' $?; } && npm test"
       plannedSources run `shouldBe` ["source", "npm"]
+
+    it "installs with the settings of the project's .npmrc that lay out node_modules, and with no line that moves a download or runs code" $ do
+      [run] <- pure (planned [("package.json", "{}")])
+      plannedFetch run `shouldSatisfy` T.isInfixOf ("; then grep -E '" <> layoutSetting <> "' ")
+      plannedFetch run `shouldSatisfy` T.isSuffixOf " > .npmrc || true; fi && npm install --ignore-scripts --no-audit --no-fund"
+      let kept = matches (regex layoutSetting)
+      filter (not . kept) ["shamefully-hoist=true", "public-hoist-pattern[]=*eslint*", "legacy-peer-deps = true", "node-linker=hoisted\r", "link-workspace-packages=deep", "install-strategy=nested", "resolution-mode=highest"] `shouldBe` []
+      filter kept ["registry=https://npm.example.com/", "@acme:registry=https://npm.example.com/", "//npm.example.com/:_authToken=x", "script-shell=./x.sh", "shamefully-hoist=true registry=https://npm.example.com/", "public-hoist-pattern[]=$(id)"]
+        `shouldBe` []
 
     it "uses pnpm when the repository has pnpm's lock file" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"test\": \"vitest\"}}"), ("pnpm-lock.yaml", "")])

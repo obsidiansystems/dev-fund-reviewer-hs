@@ -56,13 +56,15 @@ data PhaseOutcome = PhaseOutcome
   }
   deriving stock (Eq, Show)
 
--- | The lines a run's harness printed, docker's hint to its help and those
--- of 'mavenPointer', which never count as a failure.
+-- | The lines a run's harness printed, docker's hint to its help, npm's
+-- pointer to its own log and those of 'mavenPointer', which never count as a
+-- failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
     || T.isInfixOf "'docker run --help'" line
+    || T.isPrefixOf "npm error A complete log of this run" line
     || matches mavenPointer line
     || T.all isSpace line
 

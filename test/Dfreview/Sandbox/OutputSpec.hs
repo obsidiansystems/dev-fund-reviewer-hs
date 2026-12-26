@@ -94,9 +94,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "gives no counts when no runner printed a summary" $
     testCounts "hello world" `shouldBe` Nothing
 
-  it "quotes the last error line of a failed log" $ do
+  it "quotes the last error line of a failed log, and not npm's pointer to its own log" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
+    failLine "npm error code EUSAGE\nnpm error A complete log of this run can be found in: /w/home/.npm/_logs/debug-0.log"
+      `shouldBe` "npm error code EUSAGE"
 
   it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
     let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure

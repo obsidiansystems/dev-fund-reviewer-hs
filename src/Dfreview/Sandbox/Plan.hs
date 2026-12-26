@@ -55,7 +55,8 @@ import Dfreview.Types.Sandbox qualified as Sandbox
 -- package manager where to download from, or make it run code of the
 -- repository. Phase 1 moves them aside, so that downloads go only where
 -- the plan sends them and no code of the repository runs while the network
--- is reachable. Phase 2 puts them back.
+-- is reachable. Phase 2 puts them back. Of an @.npmrc@ the install gets its
+-- layout settings ("Dfreview.Sandbox.Plan.Node").
 heldFiles :: [Text]
 heldFiles =
   [ ".cargo/config"
