@@ -2,7 +2,7 @@
 -- issues of each stratum in the order of @sha256("\<seed\>:\<issue
 -- number\>")@, and the first issues of each stratum as many as the sizes
 -- give. Pure: the same frame, ledger and seed give the same draw
--- (eval/METHOD.md sections 4 and 6).
+-- (eval/METHOD.md sections 3 to 5).
 module Dfreview.Eval.Draw
   ( -- * The draw
     rank
@@ -143,7 +143,7 @@ draw = drawWithPlan defaultPlan
 -- refused: the draw is taken only from a published beacon value.
 drawWithPlan :: Plan -> Text -> Frame -> Ledger -> Either Text HeldOut
 drawWithPlan plan seed frame ledger
-  | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 6)"
+  | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 4)"
   | otherwise = do
       let p = pool plan frame ledger
       z <- sizes plan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}

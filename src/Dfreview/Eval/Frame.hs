@@ -78,7 +78,7 @@ instance FromJSON FrameLabel where
     other -> fail ("unknown label " <> T.unpack other)
 
 -- | How sure the board research is of the label. Only high-confidence
--- labels are drawn (eval/METHOD.md section 2).
+-- labels are drawn (eval/METHOD.md section 3).
 data Confidence = High | Medium
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 

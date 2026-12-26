@@ -1,5 +1,5 @@
 -- | An issue and its comments as they read at a cutoff, for a review of a
--- past delivery (eval/METHOD.md section 7). GitHub returns today's text,
+-- past delivery (eval/METHOD.md section 6). GitHub returns today's text,
 -- so a body or comment edited after the cutoff is read at its last
 -- revision by then, from GraphQL's @userContentEdits@, and the title is
 -- the one the issue had then. A text whose revision cannot be read is
