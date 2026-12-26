@@ -9,7 +9,6 @@ module Dfreview.Post.Escape
   ( plain
   , prose
   , codeOf
-  , escapedRun
   , defuseLinks
   , oneLine
   ) where
@@ -146,9 +145,3 @@ defuseLinks = urlMark . safeAt . safePath . safeRef . safeHash
     safeHash = R.replaceAll (R.regex "#(?=\\d)") hashMark
     safeRef = R.replaceAll (R.regexI "\\b(GH)-(?=\\d)") "$1-\x200b"
     safePath = R.replaceAll (R.regexI "/(issues|pull|discussions)/(?=\\d)") "/$1\x200b/"
-
--- | Everything a submission wrote, escaped, with mentions, issue numbers
--- and bare addresses broken too. The renderer uses this through 'plain';
--- it is the same text with the links GitHub makes on its own defused.
-escapedRun :: Text -> Text
-escapedRun = safeText . oneLine

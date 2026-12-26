@@ -10,7 +10,6 @@ module Dfreview.Spec.Page
   , pageOf
   , lineAt
   , lineCount
-  , lastContentLine
   , Line (..)
   , Item (..)
   , classify
@@ -85,11 +84,6 @@ lineAt page n = fromMaybe "" (pageLines page V.!? (n - 1))
 -- | How many lines the page has.
 lineCount :: Page -> Int
 lineCount = V.length . pageLines
-
--- | The number of the last line that holds more than blanks, or 0 when
--- every line is blank.
-lastContentLine :: Page -> Int
-lastContentLine page = maybe 0 (+ 1) (V.findIndexR (not . T.null . T.strip) (pageLines page))
 
 -- | What a line is, as the reader of criteria tells lines apart.
 data Line

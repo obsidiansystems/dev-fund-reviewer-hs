@@ -8,7 +8,6 @@
 module Dfreview.People.Org
   ( sameOrg
   , splitOrgs
-  , orgKeyOf
   ) where
 
 import Data.Char (isAlphaNum)
@@ -43,12 +42,6 @@ orgWordsOf text = dropLegal (filter (not . T.null) (T.split (not . isWordChar) f
       let words1 = dropWhileEnd' (`Set.member` legalForms) words0
        in if Set.member (T.concat words1) noOrgNames then [] else words1
     folded = T.map plainLetter (readAs (T.toLower text))
-
--- | Words that are neither a legal form nor a placeholder, as one text
--- without the spaces: @"bit dynamics"@, @"bitdynamics gmbh"@ and
--- @"bit-dynamics"@ all give @"bitdynamics"@.
-orgKeyOf :: Text -> Text
-orgKeyOf = T.concat . orgWordsOf
 
 -- | Drops from the end while the last word is a legal form, so that
 -- @Acme Holding Co Ltd@ loses both.
