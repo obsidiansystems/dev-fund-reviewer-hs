@@ -239,7 +239,8 @@ requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    ( "Build, test or run the delivered code in the test environment. Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
+    ( "Build, test or run the delivered code in the test environment. The review runs each delivered repository's own build and tests by itself, so ask for the other steps the team describes. "
+        <> "Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
         <> runNote
         <> ". The templates:\n"
         <> describeTemplates
