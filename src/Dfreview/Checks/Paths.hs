@@ -12,6 +12,7 @@ module Dfreview.Checks.Paths
   , containerFile
   , testPath
   , libraryName
+  , sharedEnding
   , examplePath
   , mayBeServed
   , mayBeBuilt
@@ -30,7 +31,7 @@ import System.FilePath (splitDirectories, takeExtension)
 -- that holds a command contributes the path-shaped words of that command.
 -- Paths that only look like paths (a domain, a package scope, a line with
 -- @..@, a pattern with @*@ or @?@, a place on a server or a machine such as
--- @\/api\/v1\/@) are left out.
+-- @\/api\/v1\/@, the ending of many files' names) are left out.
 candidatePaths :: [Text] -> [Text]
 candidatePaths = nubOrd . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
 
@@ -104,7 +105,12 @@ isKnownFile :: Text -> Bool
 isKnownFile path =
   let ext = extensionOf path
       name = T.takeWhileEnd (/= '/') path
-   in ext `elem` knownExtensions && T.length name > T.length ext + 1
+   in ext `elem` knownExtensions && T.length name > T.length ext + 1 && not (matches sharedEnding name)
+
+-- | A name that is only the ending of many files' names, as @_test.go@,
+-- @.spec.ts@ and @.d.ts@ are.
+sharedEnding :: Regex
+sharedEnding = regexI "^(?:_test|\\.(?:test|spec|d))\\.\\w+$"
 
 -- | The endings of the files a report may name.
 knownExtensions :: [Text]

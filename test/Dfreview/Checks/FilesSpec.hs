@@ -41,6 +41,9 @@ spec = do
     it "drops the brackets, quotes, comma and full stop around a path, and no dot that starts it" $
       candidatePaths ["(src/Main.hs).", "\"docs/guide.md\",", "(.github/workflows/ci.yml)"]
         `shouldBe` ["src/Main.hs", "docs/guide.md", ".github/workflows/ci.yml"]
+    it "drops a name that is only the ending of many files' names, and no file whose name is short or starts with a dot" $
+      candidatePaths [".md", "_test.go", ".test.ts", ".spec.ts", ".d.ts", "mint_test.go", "test.ts", ".golangci.yml"]
+        `shouldBe` ["mint_test.go", "test.ts", ".golangci.yml"]
     it "drops a path that leads out of the repository, and a file under .well-known" $
       candidatePaths ["../src/Main.hs", ".well-known/security.txt"] `shouldBe` []
   describe "mayBeBuilt" $
