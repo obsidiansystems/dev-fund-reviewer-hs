@@ -10,7 +10,7 @@ For each milestone you first record your own verdicts, on a sheet that shows not
 - A Linux machine on x86-64 with Nix, to make the sheets and the score with the bot's program. It builds only there (`flake.nix`). If you have none, ask the teams for one that only you can log in to, since nobody else may see your step 1 before the reveal.
 - Write access to the Fund's repository, or somebody from outside both teams who has it and starts the runs for you, such as Foundation staff.
 
-The runs use the teams' model key and Obsidian's test host, so you need no key and no test host of your own.
+The runs use the teams' model key and Obsidian's test host, so they need no key and no test host of yours. For your own verdicts you may have to run a milestone's steps yourself, some of them on a LocalNet, since the logs of the bot's runs stay closed to you until the reveal.
 
 ## What you get
 
@@ -30,10 +30,10 @@ Before the bot runs on a milestone, the ledger must list it, so that the draw ne
 
 ## 1. Build the bot
 
-Use the bot's repository at the commit that the runs use, `REVIEWER_SHA` in the Fund's `.github/workflows/dfreview-review.yml`:
+Use the repository and the commit that the runs use, `REVIEWER_REPOSITORY` and `REVIEWER_SHA` in the Fund's `.github/workflows/dfreview-review.yml`:
 
 ```
-git clone <the bot's repository> bot
+git clone https://github.com/<repository> bot
 cd bot
 git checkout <commit>
 nix --extra-experimental-features 'nix-command flakes' build
@@ -49,7 +49,7 @@ The examples use issue 554. The run needs a cutoff: the time of the issue's firs
 grep '"number": 554,' eval/labels.json
 ```
 
-The cutoff is the `at` inside `delivery` on the line that `grep` prints, here `2026-07-23T00:24:53Z`. For an issue that `eval/labels.json` does not list, take the time from GitHub. Copy the address of the first delivery comment. The number after `#issuecomment-` is the comment's id. Then:
+The cutoff is the `at` inside `delivery` on the line that `grep` prints, here `2026-07-23T00:24:53Z`. For an issue that `eval/labels.json` does not list, take the time from GitHub. Copy the address of the first delivery comment, which is the grantee's first comment that reports the milestone as delivered. The number after `#issuecomment-` is the comment's id. Then:
 
 ```
 curl -s https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/comments/<id> | grep -o '"created_at": *"[^"]*"'
@@ -63,14 +63,14 @@ You, or somebody from outside both teams whom you name, start the run in the Fun
 
 The run posts nothing and may take up to 120 minutes (`config/limits.json`). It does not count when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
 
-When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. Without a `dfreview-final` the review failed, so start it again. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
+When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. The milestone then does not count as one with LocalNet steps. Without a `dfreview-final` the review failed, so start it again. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
 
 ```
 mkdir -p runs/554
 for name in start checks evidence sandbox assess final; do unzip dfreview-$name.zip -d runs/554 && rm dfreview-$name.zip; done
 ```
 
-The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order. But first run `grep -c '"model": ""' runs/554/verdicts.json`. If it prints `1`, the model gave no verdicts, for example because the key had reached its spending limit, and the run has to be started again.
+The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files before the reveal. Steps 3 and 5 show you what you need, in the right order. But first run `grep -c '"model": ""' runs/554/verdicts.json`. If it prints `1`, the model gave no verdicts, for example because the key had reached its spending limit, and the run has to be started again.
 
 ### On a machine of your own
 
@@ -91,15 +91,16 @@ mkdir -p sheets/554
 result/bin/dfreview eval sheet blind --run runs/554 --out sheets/554/step1.json
 ```
 
-Open `sheets/554/step1.json`. Judge the delivery as the bot was shown it: the issue up to the cutoff, and the links of its report. Add these fields to each entry of `criteria`:
+Open `sheets/554/step1.json`. Judge the delivery as it stood at the cutoff, from the issue up to then and the links of its report. Read the code at the tag or commit that the report names, or else the default branch as it was at the cutoff. The page `https://github.com/<owner>/<repository>/activity` lists the pushes to it with their times. The date of a commit does not say when it reached the branch. A link to `main` shows today's code. If the report was edited after the cutoff, GitHub keeps its earlier text under `edited` at the head of the comment. Add these fields to each entry of `criteria`:
 
-- `verdict`: `met`, `partly`, `not_met`, or `cannot_verify` when even you cannot decide it from what was there at the cutoff;
-- `checkable`: `true` when the bot could have checked it from public sources, the delivered code, or its test environment with LocalNet, and `false` otherwise;
+- `verdict`: `met` when all that the criterion asks for was delivered as written, `partly` when some of it was and some is missing or different, `not_met` when none of it was, and `cannot_verify` when even you cannot decide it from what was there at the cutoff. The report's own word is no proof. A part that you could not check is not missing. When the rest was delivered, the verdict is then `cannot_verify`, not `partly`;
+- `checkable`: `true` when the bot could have checked it from public sources, the delivered code, or its test environment with LocalNet, and `false` otherwise. `sandbox/README.md`, under "A run that needs a node", says what that LocalNet holds;
 - `why`: when `checkable` is `false`, why a bot could not check it;
 - `qualityCall`: `true` when deciding it needs a person's quality call, such as how clear the docs are. A missing document needs none.
-- With `cannot_verify`, only a "Can't verify" from the bot where `checkable` is `false`, or a heads-up where `qualityCall` is `true`, can agree with you.
 
-`note` is for your own words. If the bot's list misses a criterion of the milestone, copy an entry, give it the id `X1`, `X2` and so on, the `kind` `added` and the criterion's `text`, and fill it in like the others. An entry without `id`, `kind`, `text` or `note` stops the reveal.
+A heads-up is what the bot gives in place of a verdict where a criterion needs a person's quality call. With `cannot_verify`, only a "Can't verify" from the bot where `checkable` is `false`, or a heads-up where `qualityCall` is `true`, can agree with you. Do not change a mark for that.
+
+`note` is for your own words. The criteria of a milestone are the items of its section in the approved proposal, and the proposal's acceptance criteria that name it or hold for every milestone. One that names only other milestones is judged with those. Any other is for the whole grant and is judged with the last milestone. When a criterion says that the committee confirms something, judge whether that is so. If the bot's list misses a criterion, copy an entry, give it the id `X1`, `X2` and so on, the `kind` `added` and the criterion's `text`, and fill it in like the others. An entry without `id`, `kind`, `text` or `note` stops the reveal.
 
 A criterion from `test/fixtures/eval-run/checks.json`, as step 1 gives it, and as you fill it in:
 
@@ -110,10 +111,10 @@ A criterion from `test/fixtures/eval-run/checks.json`, as step 1 gives it, and a
 
 Your marks decide when the bot agrees with you (`eval/METHOD.md`, section 7). It agrees when the criterion needs a quality call and it gave a heads-up, or when the criterion could not have been checked and it said "Can't verify", or when the criterion needs no quality call and it gave the same "Met", "Partly met" or "Not met" as you.
 
-When `stratum` is `sent-back`, list in `problems` the problems that the reviewers raised. Read their comments after the delivery comment. The `target` of a problem is the id of a criterion, or of an item of the evidence checklist (`criteria/evidence-checklist.json`). From `test/Dfreview/Eval/ScoreSpec.hs`:
+When `stratum` is `sent-back`, finish your verdicts first. Then read the comments below the delivery comment, and list in `problems` the problems that the reviewers raised before the milestone was accepted. `eval/METHOD.md`, section 3, says who is a reviewer. The `target` of a problem is the id of a criterion, or of an item of the evidence checklist (`criteria/evidence-checklist.json`). For example:
 
 ```
-"problems": [{"target": "EC-08", "note": "no release link"}]
+"problems": [{"target": "EC-G1", "note": "no release link"}]
 ```
 
 Last, write your GitHub login in `grader` and the time you finish in `recordedAt`. Keep step 1 to yourself. Its `salt` keeps anyone from reading your verdicts from the hash you publish.
@@ -144,14 +145,14 @@ Open `sheets/554/step2.json`. Each entry of `lines` is one line of the bot's rep
 
 A line without a judgment counts in the total, and not as correct. You may write in `note`. Change nothing else: the scorer refuses a step 2 whose lines changed.
 
-For a verdict line, judge its reason and its sources. You need not hold its verdict to your step 1: the scorer does that.
+For a verdict line, judge its reason and its sources. If it names a run, such as `a1`, the run's log is `runs/554/logs/a1.log`. You need not hold its verdict to your step 1: the scorer does that.
 
 One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs`):
 
 - A verdict: `{"id": "verdict:A1", "item": "A1", "kind": "verdict", "note": "", "text": "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."}`. Open the source. If the README at the delivered commit shows the command, the line is `correct`.
 - A heads-up, of the kind `verdict` too: `"text": "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."`. It is `correct` if the bot checked what it says it checked and found what it says it found.
 - A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check the first verdict.`, is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a private repository, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
-- An evidence item: `{"id": "evidence:EC-01", "item": "EC-01", "kind": "evidence", "note": "", "text": "Release link: missing. The report does not link the release. Add a link to the release."}`. It is `correct` if the report, up to the cutoff, links no release, and `wrong` if it does.
+- An evidence item: `{"id": "evidence:EC-01", "item": "EC-01", "kind": "evidence", "note": "", "text": "Release link: missing. The report does not link the release. Add a link to the release."}`. It is `correct` if the report, up to the cutoff, links no release, and `wrong` if it does. For a real item, its entry in `criteria/evidence-checklist.json` says what the report should contain and what does not count as missing.
 - An evidence item that the bot did not decide: `{"id": "evidence:EC-G1", "item": "EC-G1", "kind": "evidence", "note": "", "text": "The evidence check did not decide these. The delivered version: not decided. Name a release."}`. It is `correct` if the report, up to the cutoff, names no release, and `wrong` if it does.
 - A gate: `{"id": "gate:G1", "item": "G1", "kind": "gate", "note": "", "text": "**Gate one**: Pass. The committee accepted the proposal."}`. It is `correct` if the committee accepted the proposal. A run with a cutoff runs no gates, so only the review of this grant's own milestone has gate lines.
 - A code check: `{"id": "check:b882bf", "kind": "check", "note": "", "text": "Passed checks. **acme/widget.** LICENSE is in acme/widget at a1b2c3d4e5f6. MS-LICENSE, a tool rule"}`. It is `correct` if the repository has that file at that commit.
@@ -170,13 +171,13 @@ What it prints:
 
 - The first four lines are the held-out evaluation's figures: agreement per criterion, and the sent-back milestones caught. They are not the Milestone 1 score.
 - `Milestone 1: <correct> of <total> correct`, and whether that meets the 85.0% bar. The total is every line of the milestones that count. A verdict line is correct when you judged it `correct` or `not_useful` and its verdict agrees with your step 1. Any other line is correct when you judged it `correct` or `not_useful`. A criterion that the bot gave no verdict counts as one wrong verdict line. The bar is met when `correct * 100 >= total * 85`.
-- `measurement: ...: enough for the Milestone 1 row`, or `not enough`, with each reason under it: the own milestone missing, too few milestones of other grants or with LocalNet steps, milestones that do not count and why, milestones without step 2, no draw yet.
+- `measurement: ...: enough for the Milestone 1 row`, or `not enough`, with each reason under it: the own milestone missing, too few milestones of other grants or with LocalNet steps, milestones that do not count and why, milestones without step 2, no draw yet. The teams make the draw (`eval/METHOD.md`, sections 3 to 5), and you can grade before it. When it is made, score again with `DFREVIEW_ROOT` set to the folder of a newer checkout, since the program reads `eval/heldout.json` as it was at the commit you built.
 
 `summary.json` holds the same. Under `m1` it also gives the verdict lines alone and the other lines alone; `barsDiverge` is `true` when the three readings disagree on the bar.
 
 ## This grant's own milestone
 
-This is issue 1141, Milestone 1 of pull request 912. It is graded from the review that the bot posted on the issue, not from a measurement run. That review has no cutoff: judge the delivery as it stood when the bot reviewed it. Do not read the review before you finish step 1. Find the run that wrote it:
+This is issue 1141, Milestone 1 of pull request 912. It is graded from the review that the bot posted on the issue, not from a measurement run. That review has no cutoff: judge the delivery as it stood when the bot reviewed it. Do not read the review before you finish step 1. It stands on the issue's page, so until then read the report alone, at `https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/comments/<id>`. The id is the number at the end of the address under `delivery` in step 1. Find the run that wrote the review:
 
 ```
 curl -s 'https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/1141/comments?per_page=100' | grep -o 'lastRun\\":[0-9]*'
