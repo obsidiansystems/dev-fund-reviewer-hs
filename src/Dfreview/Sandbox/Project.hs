@@ -8,6 +8,7 @@ module Dfreview.Sandbox.Project
   , filesOf
   , hasFile
   , wantedFiles
+  , damlFiles
   ) where
 
 import Data.Map.Strict (Map)
@@ -81,3 +82,7 @@ filesFound = ProjectFiles . Map.fromList . mapMaybe pick
   where
     pick (path, Just text) = Just (path, text)
     pick (_, Nothing) = Nothing
+
+-- | The build files of a Daml package or project.
+damlFiles :: [FilePath]
+damlFiles = ["daml.yaml", "multi-package.yaml"]

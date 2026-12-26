@@ -13,7 +13,7 @@ import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Common (LangPlan (..))
-import Dfreview.Sandbox.Plan.Daml (damlPackages)
+import Dfreview.Sandbox.Plan.Daml (damlPackages, packageFiles)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -111,14 +111,29 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
       plannedSources run `shouldBe` ["source"]
 
+    it "uses the newest Daml SDK of the image for a project that pins none, and does not run it when the image has none" $ do
+      let unpinned images = planRepo images target (filesWith [("daml.yaml", "name: demo\n")])
+      map plannedTest (unpinned ["3.4.11", "3.6.3"])
+        `shouldBe` [inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 DPM_SDK_VERSION=3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"]
+      map plannedSkip (unpinned []) `shouldBe` [Just "the test environment's image has no Daml SDK"]
+
     it "installs another Daml SDK 3 in phase 1" $ do
       [run] <- pure (planned [("daml.yaml", "sdk-version: 3.7.1\n")])
       plannedFetch run `shouldSatisfy` T.isSuffixOf "export DPM_HOME=/w/dpm PATH=/opt/dpm/3.6.3/bin:$PATH && dpm install 3.7.1"
       plannedSources run `shouldBe` ["source", "daml"]
 
+    it "installs the SDK that each package of a multi-package project pins in its own folder, and does not run the project when one pins SDK 2 or a version that it cannot read" $ do
+      let project sdk = [("multi-package.yaml", "packages:\n  - ./main\n  - ./test\n"), ("main/daml.yaml", "sdk-version: 3.6.3\n"), ("test/daml.yaml", "sdk-version: " <> sdk <> "\n")]
+      packageFiles (filesWith (project "3.4.11")) `shouldBe` ["main/daml.yaml", "test/daml.yaml"]
+      [run] <- pure (planned (project "3.4.11"))
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "export DPM_HOME=/w/dpm PATH=/opt/dpm/3.6.3/bin:$PATH && dpm install 3.6.3 && dpm install 3.4.11"
+      map plannedSkip (planned (project "2.10.0")) `shouldBe` [Just "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"]
+      map plannedSkip (planned (project "$(id)")) `shouldBe` [Just "the project pins a Daml SDK version that the review could not read"]
+
     it "does not run a project that pins Daml SDK 2, and says why" $ do
       [run] <- pure (planned [("daml.yaml", "sdk-version: 2.10.0\n")])
       plannedSkip run `shouldBe` Just "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
+      map plannedSkip (planned [("multi-package.yaml", "sdk-version: 2.10.0\n")]) `shouldBe` [plannedSkip run]
 
     it "tests each package of a multi-package Daml project in its own folder" $ do
       [run] <- pure (planned [("multi-package.yaml", "packages:\n  - ./main\n  - ./test\n")])

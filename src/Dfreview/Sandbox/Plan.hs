@@ -43,7 +43,7 @@ import Dfreview.Sandbox.Plan.Node (nodePlan)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
+import Dfreview.Sandbox.Project (ProjectFiles, damlFiles, filesOf, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
 import Dfreview.Types.Claim (PackageVersion)
@@ -120,7 +120,7 @@ testCommand plan own =
 ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
 ownPlans imageSdks target files =
   take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
-    <> [(" (Daml)", damlPlan imageSdks files) | hasAny ["daml.yaml", "multi-package.yaml"]]
+    <> [(" (Daml)", damlPlan imageSdks files) | hasAny damlFiles]
     <> take 1 (concat [gradle, maven, sbt])
   where
     hasAny = any (`hasFile` files)
@@ -189,7 +189,7 @@ planFor imageSdks target files template args = case template of
   RepoScript -> Right repositoryPlan
   where
     rust = needs ["Cargo.toml"] (rustPlan files)
-    daml = needs ["daml.yaml", "multi-package.yaml"] (damlPlan imageSdks files)
+    daml = needs damlFiles (damlPlan imageSdks files)
     missing path = Left ("the repository has no readable " <> path <> " at the delivered commit")
     needs paths plan
       | not (any (`hasFile` files) paths) = missing (T.intercalate " or " (map T.pack paths))

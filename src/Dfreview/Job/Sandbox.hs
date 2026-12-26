@@ -8,7 +8,6 @@ module Dfreview.Job.Sandbox
   ) where
 
 import Crypto.PubKey.Ed25519 qualified as Ed
-import Data.Either (fromRight, lefts)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -25,6 +24,7 @@ import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (planAll, rerunPlaces)
+import Dfreview.Sandbox.Plan.Daml (packageFiles)
 import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
@@ -54,16 +54,17 @@ planOf start checks queued =
   where
     context = checksContext checks
 
--- | The files of one target's build, read at its commit from GitHub. A file
--- GitHub does not have is simply absent; any other failed read is an error
--- the target's record names.
+-- | The files of one target's build, read at its commit from GitHub: those
+-- of its root, then the ones its Daml packages keep in their own folders. A
+-- file GitHub does not have is simply absent; any other failed read is an
+-- error the target's record names.
 filesAt :: Env -> Target -> IO (Either Text ProjectFiles)
 filesAt env target = do
-  found <- mapM readOne wantedFiles
-  pure $ case lefts found of
-    (problem : _) -> Left problem
-    [] -> Right (filesFound [(path, fromRight Nothing result) | (path, result) <- zip wantedFiles found])
+  found <- readAll wantedFiles
+  packages <- either (pure . Left) (readAll . packageFiles . filesFound) found
+  pure (filesFound <$> ((<>) <$> found <*> packages))
   where
+    readAll paths = fmap (zip paths) . sequence <$> mapM readOne paths
     readOne path = do
       answer <- ghRaw (envGitHub env) (targetRepo target) (targetSha target) path
       pure $ case answer of
