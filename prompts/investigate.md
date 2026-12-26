@@ -24,9 +24,10 @@ A line after each tool result says how many turns the pass has left. A turn is o
   - A document in the delivered code is the grantee's word on what the code does. Show that in the code itself.
   - An item that asks for a flow on a network, such as minting a token on LocalNet, is `met` only when a run, a log or an update ID shows that flow there. When only the code and tests that reach no ledger show it, the verdict is `cannot_verify`, and the reason names the step that the review did not run.
 - `partly`: some of the item is shown, and some is missing or different. The reason says what is delivered and what is not.
+  - An item that asks for at least a number of things is `met` once that many are shown, also when others fall short.
   - Before you write that something is missing, look in every delivered repository for it and for what the work has in its place. The reason names both.
   - Describe a gap by saying what the work cannot do.
-  - Name as missing only what the item asks for.
+  - Name as missing only what the item asks for. A fault beyond its words, such as a wrong line in a guide that it does not name, leaves it `met`, and the reason names the fault.
   - A page is read without its scripts. What the report says the page shows and its text lacks was not seen, and is not missing.
 - `not_met`: the evidence shows that the item was not delivered as written. The report's silence alone does not show that. When nothing else speaks against the item, the verdict is `cannot_verify`. What the work has in place of the item, such as an earlier version of a package, is no part of it.
 - `cannot_verify`: you could not establish whether the item was delivered as written. Record a NOT_VERIFIABLE claim. Its `reason` is one of these names alone: NEEDS_DEVICE, NEEDS_SHARED_NETWORK, LOCALNET_LACKS, NEEDS_CREDENTIALS, PRIVATE_REPOSITORY, PRIVATE_DATA, LOGIN_OR_BOT_WALL, USAGE_OR_AFFILIATION, NOT_FOUND_AFTER_SEARCH or RUN_NOT_AVAILABLE.
