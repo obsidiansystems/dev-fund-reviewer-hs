@@ -6,7 +6,8 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Gates.Board (BoardMove (..), BoardRead (..))
-import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide, entryMove, stayMoves)
+import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), commentSigns, decide, entryMove, onlyCommand, stayMoves)
+import Dfreview.GitHub (Comment (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -92,7 +93,7 @@ spec = do
        in do
             gateLevel result `shouldBe` GateFlag
             "someone-else moved the milestone to Ready for Vote on 2026-11-01 and is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
-            "No champion has commented since the delivery report's last change." `T.isInfixOf` gateSummary result `shouldBe` True
+            "No champion has commented on the delivery since the report's last change." `T.isInfixOf` gateSummary result `shouldBe` True
 
     it "passes on a champion's comment even when someone else moved the milestone" $ do
       let facts =
@@ -168,6 +169,19 @@ spec = do
        in do
             gateLevel result `shouldBe` GateFlag
             "No sign that the champion (champion) reviewed the delivery report since its last change on 2026-11-04." `T.isInfixOf` gateSummary result `shouldBe` True
+
+  describe "commentSigns" $
+    it "takes the comments of people that are more than a command, by whom and when" $ do
+      let posted = at "2026-11-05T09:00:00Z"
+          comment author body =
+            Comment{commentId = 1, commentAuthor = author, commentBody = body, commentCreatedAt = posted, commentUpdatedAt = posted, commentUrl = "", commentNodeId = ""}
+      commentSigns [comment "some-app[bot]" "The evidence holds.", comment "champion" "/verify", comment "grantee" "The evidence holds."]
+        `shouldBe` [("grantee", posted)]
+
+  describe "onlyCommand" $
+    it "holds for a command alone or with logins after it, and not for a mark on the bot's report, a comment that says more or an empty one" $ do
+      map onlyCommand ["/verify", "/verify @acme-dev\r\n", "/vote"] `shouldBe` [True, True, True]
+      map onlyCommand ["/wrong A2 The log is linked in the report.", "/verify\n\nThe evidence holds.", "The evidence holds.", ""] `shouldBe` replicate 4 False
 
   describe "entryMove" $ do
     let columns = ["Ready for Vote", "Milestone Approved"]

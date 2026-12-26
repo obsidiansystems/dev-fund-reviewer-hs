@@ -5,7 +5,8 @@
 -- signs. The stronger one is that a champion moved the milestone into the
 -- board column for endorsed milestones, or into a later column. The weaker
 -- one is that a champion commented after the delivery report was posted or
--- last edited. The gate does not read what such a comment says.
+-- last edited, with more than a command such as @/verify@. The gate does not
+-- judge what such a comment says.
 --
 -- The gate passes on either sign. It raises a flag when someone else moved
 -- the milestone into an endorsed column and no champion has commented, and
@@ -21,6 +22,8 @@ module Dfreview.Gates.Champion
   , stayMoves
   , championSettings
   , gather
+  , commentSigns
+  , onlyCommand
   , championGate
   ) where
 
@@ -29,6 +32,7 @@ import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
+import Dfreview.Champion (isChampion)
 import Dfreview.Config (Root, loadBoardConfig)
 import Dfreview.Gates.Board (BoardMove (..), BoardRead (..), readBoard)
 import Dfreview.Gates.Config (GateEntry (..), entryKeys, knownGateTitle, textAt, textListAt)
@@ -55,7 +59,7 @@ data ChampionFacts = ChampionFacts
   , champLatestReport :: Maybe UTCTime
   -- ^ When the delivery report was posted or last edited.
   , champComments :: [(Text, UTCTime)]
-  -- ^ Every comment of the issue: by whom, when.
+  -- ^ Every comment of the issue that is more than a command: by whom, when.
   , champGrantees :: Maybe [Text]
   -- ^ The grantee set, so that a champion in it is said; 'Nothing' when
   -- none was given.
@@ -85,9 +89,28 @@ gather gh root issue comments reports champions grantees = do
       { champChampions = champions
       , champBoard = Just board
       , champLatestReport = if null reports then Nothing else Just (maximum (map reportTime reports))
-      , champComments = [(commentAuthor c, commentCreatedAt c) | c <- comments, not (isBotLogin (commentAuthor c))]
+      , champComments = commentSigns comments
       , champGrantees = grantees
       }
+
+-- | The comments that can be a champion's sign of review, by whom and when:
+-- every comment by a person that is more than a command.
+commentSigns :: [Comment] -> [(Text, UTCTime)]
+commentSigns comments =
+  [ (commentAuthor comment, commentCreatedAt comment)
+  | comment <- comments
+  , not (isBotLogin (commentAuthor comment))
+  , not (onlyCommand (commentBody comment))
+  ]
+
+-- | Whether a comment is only a command, such as @/vote@ or
+-- @/verify \@login@: a word that starts with a slash, and after it nothing
+-- but logins. A @/wrong@ mark says more, since it names a line of the bot's
+-- report.
+onlyCommand :: Text -> Bool
+onlyCommand body = case T.words body of
+  command : names -> "/" `T.isPrefixOf` command && all ("@" `T.isPrefixOf`) names
+  [] -> False
 
 -- | The gate's result for the facts, under the title the gate list gives
 -- it. Settings that cannot be read make the gate unknown.
@@ -165,7 +188,6 @@ decide settings facts
           [boardLink | isNothing boardUnread]
   where
     champions = champChampions facts
-    isChampion who = T.toLower who `elem` map T.toLower champions
     endorsedColumns = champEndorsedStatus settings : champLaterStatuses settings
 
     -- The board, when it could be read; otherwise why it could not.
@@ -191,11 +213,11 @@ decide settings facts
     championMove =
       endorsedStatus
         >> readableBoard
-        >>= find (\move -> maybe False isChampion (boardMoveBy move)) . stayMoves endorsedColumns . boardMoves
+        >>= find (\move -> maybe False (isChampion champions) (boardMoveBy move)) . stayMoves endorsedColumns . boardMoves
 
     commentsAfterReport = case champLatestReport facts of
       Nothing -> []
-      Just reportAt -> [(who, at) | (who, at) <- champComments facts, isChampion who, at > reportAt]
+      Just reportAt -> [(who, at) | (who, at) <- champComments facts, isChampion champions who, at > reportAt]
 
     movedByOther status = case entry of
       Just move ->
@@ -214,7 +236,7 @@ decide settings facts
       Nothing ->
         "The board shows " <> status <> ", and the bot found no record of who set it. The champion is " <> sentenceList champions <> "." <> noComment
     noComment = case champLatestReport facts of
-      Just _ -> " No champion has commented since the delivery report's last change."
+      Just _ -> " No champion has commented on the delivery since the report's last change."
       Nothing -> ""
 
     boardSays = case (boardUnread, readableBoard >>= boardStatus) of
