@@ -39,8 +39,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
-import Dfreview.Sandbox.Plan.Daml (damlPlan, foldersPlan)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
+import Dfreview.Sandbox.Plan.Daml (damlPlan, foldersPlan, withDaml)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
@@ -224,7 +224,7 @@ plannedRun target subject plan shown own =
 -- repository cannot run that template.
 planFor :: [Text] -> Target -> ProjectFiles -> RunTemplate -> [Text] -> Either Text LangPlan
 planFor imageSdks target files template args = case template of
-  NodeScript -> maybe (missing "package.json") Right (nodePlan files)
+  NodeScript -> maybe (missing "package.json") (Right . withDaml imageSdks files) (nodePlan files)
   CargoTest -> rust
   CargoBuild -> rust
   CargoRun -> rust
@@ -252,8 +252,9 @@ planFor imageSdks target files template args = case template of
       | otherwise = Right plan
     -- A Makefile or a script may use any of the repository's toolchains.
     -- It gets the setup of the first run of the repository's root, or none
-    -- when the review runs no build of its root.
-    repositoryPlan = case [plan | (_, plan) <- ownPlans imageSdks target files, isNothing (langSkip plan)] of
+    -- when the review runs no build of its root, and the Daml SDK when any
+    -- folder holds a Daml package.
+    repositoryPlan = withDaml imageSdks files $ case [plan | (_, plan) <- ownPlans imageSdks target files, isNothing (langSkip plan)] of
       plan : _ -> plan
       [] -> emptyPlan
 
@@ -263,9 +264,9 @@ queuedIds = map queuedIdOf [1 .. 99]
 
 -- | The run of one template that the model asked for. Its phase 1 is the
 -- same as that of the repository's own run in that language. Its phase 2
--- runs the template's command, or for a script of @package.json@ what
--- 'scriptRun' gives, in place of the project's own test. 'Left' says why
--- the run is refused.
+-- runs the template's command in place of the project's own test: a script
+-- of @package.json@ as 'scriptRun' gives it, and a make target or a script of
+-- the repository 'afterBuild'. 'Left' says why the run is refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none, and only one the bot pins.
@@ -283,7 +284,9 @@ planQueued versions imageSdks target files queued
       variables <- localnetExports (queuedEnv queued)
       (shown, own) <- case (template, args) of
         (NodeScript, [script]) ->
-          maybe (Left ("the repository's package.json has no script " <> script)) Right (scriptRun files script)
+          maybe (Left ("the repository's package.json has no script " <> script)) Right (scriptRun files plan script)
+        (MakeTarget, _) -> Right (command, afterBuild plan command)
+        (RepoScript, _) -> Right (command, afterBuild plan command)
         _ -> Right (command, command)
       localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
