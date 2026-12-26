@@ -544,9 +544,12 @@ judgeMapping context checks accepted mapping
     held =
       nubOrd
         [ artifactKindWord (artifactKind artifact)
-        | claim <- cited
-        , artifact <- artifactsIn (citedWords claim)
+        | (comment, (from, to)) <- Map.toList (Map.fromListWith widest citedRanges)
+        , artifact <- artifactsIn (citedLines context (ReportText comment from to))
         ]
+    -- a line with a link between two cited lines belongs to the statement too
+    citedRanges = [(comment, (from, to)) | ReportText comment from to <- map claimInput cited]
+    widest (from, to) (from', to') = (min from from', max to to')
     saysPrivateOrWalled claim = case claimInput claim of
       ReportText{} -> saysPrivate (citedWords claim)
       CodeCheck ident -> case find ((== ident) . findingId) checks of
@@ -582,15 +585,15 @@ statementDeferredRefusal =
     <> " set not_delivered if they say so of this item; if they say it of another thing, cite the"
     <> " statement's lines without those words, or set none where they share a line with the statement"
 
--- | What the cited lines hold, in the refusal that says a statement holds
--- nothing to open.
+-- | What the cited lines and those between them hold, in the refusal that
+-- says a statement holds nothing to open.
 heldRefusal :: [Text] -> Text
 heldRefusal kinds =
-  "the cited lines hold something a reviewer can open: "
+  "the cited lines, or a line between them, hold something a reviewer can open: "
     <> T.intercalate ", " kinds
     <> ". A statement holds nothing to open: set evidence if it shows what the item asks;"
-    <> " if it shows another thing, cite the statement's lines without it, or set none where it"
-    <> " shares a line with the statement"
+    <> " if it shows another thing, cite lines of the statement with none of it in or between them,"
+    <> " or set none where it shares a line with the statement"
 
 notDeliveredRefusal, privateRefusal, noArtifactRefusal :: Text
 notDeliveredRefusal =

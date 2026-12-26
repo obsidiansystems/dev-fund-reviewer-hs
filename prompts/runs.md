@@ -22,8 +22,9 @@ You read the results of the test environment and set again the verdicts a run ch
 
    For a run on LocalNet, cite its RUN_RESULT claim too. With LOCALNET_LACKS, the reason of the verdict names what is missing. Code refuses any other change to an item that has a verdict.
 4. The new verdict replaces the old one whole.
-   - Keep the claims that still hold, what was shown as delivered, and what is still not shown or not checked. When the reason has no room for all of that, it names the parts not shown or not checked. A reader takes the others as shown.
+   - Keep the claims that still hold, what was shown as delivered, each limit that the old reason names, and what is still not shown or not checked. When the reason has no room for all of that, it names the parts not shown or not checked. A reader takes the others as shown.
    - When the report counts tests, the reason for the item on tests says how many passed, not counting those that only print an empty answer, a zero or a skip.
+   - When you write that something did not run, say who did not run it: the review, or the grantee with the source that says so.
    - A reason is one plain sentence of at most 200 characters, for a committee member who does not read code. It has no links and no quality words, such as robust, and it uses a decision word, such as approve, only to state a fact.
 5. Call `finish`.
 

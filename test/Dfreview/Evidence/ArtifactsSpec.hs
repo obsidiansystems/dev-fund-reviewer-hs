@@ -3,6 +3,7 @@
 -- its claims do not say what the status says.
 module Dfreview.Evidence.ArtifactsSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -224,10 +225,13 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 8 8))
       judgeMapping theContext [] accepted (Mapping "A1" MapStatement ["abc123"]) `shouldBe` Right ()
 
-    it "refuses a statement whose lines hold a link" $ do
-      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 2 2))
-      judgeMapping theContext [] accepted (Mapping "A1" MapStatement ["abc123"])
-        `shouldSatisfy` refusedWith "the cited lines hold something"
+    it "refuses a statement whose lines, or a line between two of them in one comment, hold a link" $ do
+      let cited = [("first", comment0 1 1), ("linked", comment0 2 2), ("last", comment0 8 8), ("later", ReportText 5 1 1)]
+          accepted = Map.fromList [(ident, aClaim ident input) | (ident, input) <- cited]
+          statement = judgeMapping theContext [] accepted . Mapping "A1" MapStatement
+      forM_ [["linked"], ["first", "last"], ["last", "first"]] $ \claims ->
+        statement claims `shouldSatisfy` refusedWith "the cited lines, or a line between them, hold something"
+      statement ["first", "later"] `shouldBe` Right ()
 
     it "refuses a statement whose lines say the evidence is private" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 9 9))

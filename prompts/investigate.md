@@ -22,6 +22,7 @@ A line after each tool result says how many turns the pass has left. A turn is o
   - Such a fact supports `met` when `record_claim` returns its `standing` as `observed`. Examples are the delivered code, a registry version or a release published by the day of the report, and a passing code check that observes the work.
   - The grantee's words are the report, the pages of its repositories and a page only the grantee could have written. `record_claim` returns whose word a claim is as its `trust`.
   - A document in the delivered code is the grantee's word on what the code does. Show that in the code itself.
+  - An item that asks for a flow on a network, such as minting a token on LocalNet, is `met` only when a run, a log or an update ID shows that flow there. When only the code and tests that reach no ledger show it, the verdict is `cannot_verify`, and the reason names the step that the review did not run.
 - `partly`: some of the item is shown, and some is missing or different. The reason says what is delivered and what is not.
   - Before you write that something is missing, look in every delivered repository for it and for what the work has in its place. The reason names both.
   - Describe a gap by saying what the work cannot do.
