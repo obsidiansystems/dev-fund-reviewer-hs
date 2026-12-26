@@ -38,7 +38,7 @@ Of Phase B, what can be checked without keys was checked: the GraphQL texts agai
 
 Of Phase D, D2 is done but for the fields that `docs/calibration.md` lists, and D3 is done with the download left to a person: `dfreview costs` adds up the manifests that `gh` has downloaded (`docs/deploy.md`).
 
-Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Still to compare, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
+Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Of the code checks, the evidence signals and the gates, only the results of dry runs on twelve past milestones have been compared (`docs/review-notes.md`). Still to compare in the same way as those four parts, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
 
 ## Phase A: required by the proposal
 
@@ -140,7 +140,7 @@ Much of the prototype's extra code encodes cases FTP met on real milestones. The
 
 Each difference is either a defect here, a defect there, or a deliberate change, and gets one line in `docs/review-notes.md`. This also tests the claim in `docs/extraneous.md` that the dropped defences rarely change an outcome: where a dropped feature does change one on real data, that is evidence to bring it back.
 
-The test-count readers in `Sandbox.Output` (eight runners here, nine there) and the README-settings check (`Checks.Names`) are the two places where the prototype most likely knows something this version does not.
+The test-count readers and the README-settings check, where the prototype seemed most likely to know more, have both been compared. The readers agree on all 330 recorded logs. On the READMEs that both bots read on the twelve milestones, the settings check (`Checks.Names`) gave the prototype's result for every name that the prototype checks, but for two (`docs/review-notes.md`).
 
 ## Not planned
 
