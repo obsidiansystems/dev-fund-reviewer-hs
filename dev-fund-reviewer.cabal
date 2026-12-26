@@ -79,6 +79,7 @@ library
     Dfreview.Checks.Files
     Dfreview.Checks.Hidden
     Dfreview.Checks.Input
+    Dfreview.Checks.License
     Dfreview.Checks.Links
     Dfreview.Checks.Names
     Dfreview.Checks.OnChain
@@ -208,6 +209,7 @@ library
     Dfreview.Post.Render.Runs
     Dfreview.Post.Render.Sentence
     Dfreview.Post.Render.Sources
+    Dfreview.Post.Render.Summary
     Dfreview.Process
     Dfreview.Registry
     Dfreview.Sandbox.Disk
@@ -362,6 +364,7 @@ test-suite spec
     Dfreview.Checks.DeliveredSpec
     Dfreview.Checks.FilesSpec
     Dfreview.Checks.HiddenSpec
+    Dfreview.Checks.LicenseSpec
     Dfreview.Checks.LinksSpec
     Dfreview.Checks.NamesSpec
     Dfreview.Checks.OnChainSpec
@@ -390,6 +393,7 @@ test-suite spec
     Dfreview.Evidence.DecideSpec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
+    Dfreview.Evidence.TestAsk
     Dfreview.FingerprintSpec
     Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec

@@ -120,6 +120,10 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "leaves a package link that names a version to the check of claimed versions, as that version may never have been published" $ do
+      let answer = recorded "{\"time\": {\"1.0.0\": \"2026-01-03T00:00:00.000Z\"}}"
+      (checks, _) <- checking linkChecks ["See https://www.npmjs.com/package/@acme/sdk/v/1.2.0."] [] (const (200, answer))
+      map outcome checks `shouldBe` []
     it "says how many files are attached to the report, as pictures or as links, and on which lines, opens none, and leaves out one that is only quoted" $ do
       let video = "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
           picture = "<img alt=\"Image\" src=\"https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f\" />"

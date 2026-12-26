@@ -1,7 +1,9 @@
 -- | The tools that decide: recording a claim, asking for a run, mapping an
--- item's evidence, and ending the pass. Each one runs what it decides
--- through the code's own checkers ('Dfreview.Verify.Claims.verifyClaim',
--- 'Dfreview.Evidence.Artifacts.judgeMapping') and answers with the refusal
+-- item's evidence, dropping an ask, and ending the pass. Each one runs what
+-- it decides through the code's own checkers
+-- ('Dfreview.Verify.Claims.verifyClaim',
+-- 'Dfreview.Evidence.Artifacts.judgeMapping',
+-- 'Dfreview.Evidence.Artifacts.judgeDrop') and answers with the refusal
 -- when code does not accept it.
 module Dfreview.Agent.Tools.Decide
   ( recordClaimTool
@@ -9,6 +11,7 @@ module Dfreview.Agent.Tools.Decide
   , requestRunTool
   , citedStep
   , setEvidenceTool
+  , dropAskTool
   , finishMapTool
   , finishTool
   ) where
@@ -21,19 +24,21 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
+import Dfreview.Agent.State (AgentState (..), dropAsk, nextRunId, queueRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, block, jsonField, readingOrigin, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Checks.Repos (sameRepo)
-import Dfreview.Evidence.Artifacts (judgeMapping)
+import Dfreview.Evidence.Artifacts (judgeDrop, judgeMapping)
+import Dfreview.Evidence.Checklist (ChecklistItem (..))
+import Dfreview.Evidence.Decide (Ask (..))
 import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (lineRange, sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
-import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
@@ -333,6 +338,27 @@ setEvidenceTool =
                      in case judgeMapping (factsContext facts) (factsChecks facts) (agentClaims state) mapping of
                           Left why -> (state, refusal why)
                           Right () -> (setEvidence item mapping state, accepted)
+    )
+
+-- | Drop an ask that the team need not answer. The pass is shown only the
+-- asks that do not stop the review, so a wrong drop starts nothing.
+dropAskTool :: Tool AgentState
+dropAskTool =
+  toolOf
+    "drop_ask"
+    "Say that the report need not add what one of the asks names. item: the ask's id. claims: the ids of accepted claims that show why, separated by spaces."
+    ["item", "claims"]
+    True
+    ( \state input ->
+        let item = textField input "item"
+            claims = T.words (textField input "claims")
+            asked = map (itemId . askItem) (agentAsks state)
+         in pure $
+              if item `notElem` asked
+                then (state, refusal ("no ask " <> item <> " among those of this review"))
+                else case judgeDrop (agentClaims state) claims of
+                  Left why -> (state, refusal why)
+                  Right () -> (dropAsk DroppedAsk{droppedItem = item, droppedClaims = claims} state, accepted)
     )
 
 -- | End the evidence pass, refused while a criterion that needs evidence

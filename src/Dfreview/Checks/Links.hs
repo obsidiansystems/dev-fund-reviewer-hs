@@ -9,7 +9,8 @@
 -- and why. Links into the Fund's own repository are not checked, except for
 -- its comments: the others point at the issue and the proposal, not at
 -- evidence. Files attached to the report on GitHub are not opened, and one
--- check tells their lines.
+-- check tells their lines. A link that names a version of a package on its
+-- registry is left to the check of claimed versions.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -40,6 +41,7 @@ import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
+import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
@@ -430,6 +432,9 @@ absent input link = finding input link Fail "The delivery report cites it, but G
 notShown :: CheckInput -> Link -> Check
 notShown input link = finding input link Unverified "GitHub does not show this repository; it may be private." (Just MaybePrivate)
 
+-- | The check of a link to a package's page on its registry. A link that
+-- names a version of a package that is there is left to the check of
+-- claimed versions, which says whether that version was published.
 registryCheck :: CheckInput -> Link -> Text -> Ecosystem -> Text -> IO [Check]
 registryCheck input link registry ecosystem name = do
   answer <- versionHistory (inputHttp input) ecosystem name
@@ -443,7 +448,7 @@ registryCheck input link registry ecosystem name = do
           ("The delivery report cites a package page on " <> registry <> ", which has no such package.")
           (Just Absent)
       ]
-    Right _ -> [finding input link Pass ("the package is on " <> registry) Nothing]
+    Right _ -> [finding input link Pass ("the package is on " <> registry) Nothing | null (claimedPackages (linkUrl link))]
 
 webCheck :: CheckInput -> Link -> IO [Check]
 webCheck input link = webFindings input link <$> httpGet (inputHttp input) (linkUrl link)

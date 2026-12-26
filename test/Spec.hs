@@ -24,6 +24,7 @@ import Dfreview.Checks.CiSpec qualified
 import Dfreview.Checks.DeliveredSpec qualified
 import Dfreview.Checks.FilesSpec qualified
 import Dfreview.Checks.HiddenSpec qualified
+import Dfreview.Checks.LicenseSpec qualified
 import Dfreview.Checks.LinksSpec qualified
 import Dfreview.Checks.NamesSpec qualified
 import Dfreview.Checks.OnChainSpec qualified
@@ -182,6 +183,7 @@ main = hspec $ do
   Dfreview.Checks.DeliveredSpec.spec
   Dfreview.Checks.FilesSpec.spec
   Dfreview.Checks.HiddenSpec.spec
+  Dfreview.Checks.LicenseSpec.spec
   Dfreview.Checks.LinksSpec.spec
   Dfreview.Checks.NamesSpec.spec
   Dfreview.Checks.OnChainSpec.spec

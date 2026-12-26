@@ -19,6 +19,7 @@ module Dfreview.Evidence.Artifacts
 
     -- * The code's reading of the model's map
   , judgeMapping
+  , judgeDrop
   , citedLines
   , citedClaims
   , deadEvidence
@@ -43,6 +44,7 @@ import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, 
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Sandbox.Output.Counts (testCounts)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType, isReportText)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -509,14 +511,29 @@ mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "CODE_CHECK"]
 observingRules :: [Text]
 observingRules = ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-REF", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
 
+-- | Why the completeness pass may not drop an ask with these claims. The
+-- reason can lie in the milestone's own words, so its lines count here.
+judgeDrop :: Map Text VerifiedClaim -> [Text] -> Either Text ()
+judgeDrop _ [] = Left "cite at least one accepted claim that shows why the report need not add it"
+judgeDrop accepted claims = citable ("SPEC_TEXT" : mapClaimKinds) accepted claims
+
+-- | Whether the claims are ones that code accepted, each of a kind that may
+-- be cited here, or why not.
+citable :: [Text] -> Map Text VerifiedClaim -> [Text] -> Either Text ()
+citable kinds accepted claims
+  | Just ident <- find (`Map.notMember` accepted) claims = Left ("not accepted claims: " <> ident)
+  | Just wrong <- find (`notElem` kinds) cited = Left (wrong <> " claims are not used here; cite claims of " <> sentenceList kinds)
+  | otherwise = Right ()
+  where
+    cited = map (claimType . claimInput) (mapMaybe (`Map.lookup` accepted) claims)
+
 -- | The code's reading of what the completeness pass set for one criterion,
 -- or why it is refused. The model names a status and the claims; code
 -- checks that every claim is one it accepted, of a kind this pass uses,
 -- and that they say what the status says they say.
 judgeMapping :: Context -> [Check] -> Map Text VerifiedClaim -> Mapping -> Either Text ()
 judgeMapping context checks accepted mapping
-  | Just ident <- firstUnknown = Left ("not accepted claims: " <> ident)
-  | Just wrong <- firstWrongKind = Left (wrong <> " claims are not used here; cite REPORT_TEXT, URL_TEXT or CODE_CHECK claims")
+  | Left why <- citable mapClaimKinds accepted claims = Left why
   | otherwise = case mappingStatus mapping of
       MapNone
         | not (null claims) -> Left noneRefusal
@@ -532,8 +549,6 @@ judgeMapping context checks accepted mapping
   where
     claims = mappingClaims mapping
     cited = citedClaims accepted mapping
-    firstUnknown = find (`Map.notMember` accepted) claims
-    firstWrongKind = find (`notElem` mapClaimKinds) (map (claimType . claimInput) cited)
     citedWords claim = citedLines context (claimInput claim)
     statement
       | null cited = Left statementEmptyRefusal

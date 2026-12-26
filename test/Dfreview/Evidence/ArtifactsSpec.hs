@@ -1,6 +1,7 @@
 -- | What a reviewer can open in the report's lines, and what the code says
--- of the model's map: the statuses a map may name, and the refusals when
--- its claims do not say what the status says.
+-- of the model's map: the statuses a map may name, the refusals when its
+-- claims do not say what the status says, and the claims that the drop of
+-- an ask may cite.
 module Dfreview.Evidence.ArtifactsSpec (spec) where
 
 import Control.Monad (forM_)
@@ -10,7 +11,7 @@ import Data.Text qualified as T
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Artifacts
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -287,6 +288,14 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (TextAtRef "acme/sdk" "src/Main.hs" 1 5))
       judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
         `shouldSatisfy` refusedWith "claims are not used here"
+
+  describe "judgeDrop" $
+    it "takes accepted claims on the report, a page, a code check or the milestone's own words, and at least one" $ do
+      let accepted = Map.fromList [(ident, aClaim ident input) | (ident, input) <- [("aaa111", comment0 1 1), ("bbb222", SpecText ProposalText 4 5), ("ccc333", TextAtRef "acme/sdk" "src/Main.hs" 1 5)]]
+      judgeDrop accepted ["aaa111", "bbb222"] `shouldBe` Right ()
+      judgeDrop accepted [] `shouldSatisfy` refusedWith "at least one accepted claim"
+      judgeDrop accepted ["zzz999"] `shouldSatisfy` refusedWith "not accepted claims: zzz999"
+      judgeDrop accepted ["aaa111", "ccc333"] `shouldSatisfy` refusedWith "TEXT_AT_REF claims are not used here"
 
 -- | One line of the first comment, by its number.
 line :: Int -> Text

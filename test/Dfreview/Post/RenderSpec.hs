@@ -1,5 +1,5 @@
--- | What a reader of the posted comment sees: the criteria, the evidence
--- ask, the gates, the runs, the counts and the footer, with the text a
+-- | What a reader of the posted comment sees: the summary, the criteria,
+-- the evidence ask, the gates, the runs and the footer, with the text a
 -- submission or the model wrote shown safely.
 module Dfreview.Post.RenderSpec (spec, checks, start) where
 
@@ -270,7 +270,7 @@ deciding made items criteria = evidence{evidenceMap = made, evidenceCompleteness
 
 -- | An evidence map that did not finish.
 unfinished :: EvidenceMap
-unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = []}
+unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = [], evidenceMapDropped = []}
 
 -- | A criterion whose evidence no evidence map decided.
 undecided :: Text -> CriterionEvidence
@@ -523,8 +523,7 @@ spec = do
       followed (ReportText 7 1 1) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the grantee's later comment of 2026-01-01, with no network:"
       followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"
 
-    it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
-      body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
+    it "keeps the disclaimer and the footer, and gives no overall label" $ do
       body `shouldSatisfy` T.isInfixOf disclaimer
       body `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       body `shouldSatisfy` (not . T.isInfixOf "Overall")
@@ -638,6 +637,24 @@ spec = do
           "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
 
+    it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
+      let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
+      failed
+        `shouldSatisfy` T.isInfixOf
+          "\n| Verdict | Criteria |\n|---|---|\n| Heads-up | A2 |\n| Met | A1 |\n\nEvidence check: incomplete · 1 finding from the code checks\n\n### Gates\n"
+      let judged = [verdict ident kind "Checked." | (ident, kind) <- [("A1", Met), ("A2", CannotVerify), ("A3", Met), ("A4", HeadsUp), ("A5", Partly), ("A6", NotMet)]]
+          listed = specification{specCriteria = [criterion (verdictItem v) "The tool runs." | v <- judged]}
+      renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = listed}}} (rechecked judged)
+        `shouldSatisfy` T.isInfixOf "\n|---|---|\n| Not met | A6 |\n| Partly met | A5 |\n| Can't verify | A2 |\n| Heads-up | A4 |\n| Met | A1, A3 |\n\nEvidence check: incomplete\n\n### Gates\n"
+
+    it "starts with no table when no criterion got a verdict, and with no line when there was no evidence check and nothing to check either" $ do
+      let none = (review Open []){reviewEvidence = Nothing}
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete\n\n### Gates\n"
+      forM_ [renderComment (review Open []) (rechecked []), renderComment none (rechecked [])] $ \without ->
+        without `shouldSatisfy` (not . T.isInfixOf "| Verdict |")
+      forM_ ["Evidence check", "\n\n\n"] $ \absent ->
+        renderComment none (rechecked []) `shouldSatisfy` (not . T.isInfixOf absent)
+
     it "says that what was delivered is not known and was not checked, with no count of findings, when there is no report or only one by an account not linked to the grant" $
       forM_ [unread [], unread ["outsider"]] $ \unreadBody -> do
         unreadBody `shouldSatisfy` T.isInfixOf " · Delivered: not known · Started by"
@@ -656,6 +673,7 @@ spec = do
           found = delivering [report "Delivered."] [target]
       found [page] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
       found [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
+      found [] `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete · 0 findings from the code checks\n\n### Gates\n"
 
     it "counts and lists a failed check though no report was read or no repository was identified" $
       forM_ [[], [report "Delivered."]] $ \reports -> do
@@ -770,7 +788,7 @@ spec = do
           verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" Met "The README says it again."]
           confirmed = confirming [quoted] verdicts
           body = wholeComment (review Open verdicts) confirmed
-          fromRuns = snd (T.breakOn "### Runs" (fst (T.breakOn "**Counts per verdict:**" body)))
+          fromRuns = snd (T.breakOn "### Runs" body)
       T.count "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
       fromRuns `shouldSatisfy` T.isInfixOf "- **A1**, **A2** [README says it runs](<https://source.example/readme>): \""
       T.count "/verify @\x200dsomeone" body `shouldBe` 1
@@ -826,7 +844,7 @@ spec = do
       body local `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`.\n"
 
   describe "fitComment" $ do
-    it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
+    it "closes an open fold and code fence before the cut note, keeping the footer" $ do
       let long = "LONG" <> T.replicate 70_000 "x"
           body =
             T.intercalate
@@ -838,13 +856,10 @@ spec = do
               , "a line"
               , long
               , ""
-              , "**Counts per verdict:** Met 1 · Partly met 0."
-              , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
           fitted = fitComment (startRun start) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
-      fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
@@ -853,7 +868,7 @@ spec = do
       let state = (emptyState 12){stateRuns = [RunEntry{entryRun = run, entryAt = at, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False} | run <- [1 .. 20]]}
           passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
           -- 750 lines fit without the marker and the state line; 800 do not
-          body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
+          body n = T.intercalate "\n" (replicate n passed <> ["", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
       checkComment (fitComment (startRun start) (withState state (body 750))) `shouldBe` Right ()
       checkComment (fitComment (startRun start) (withState state (body 800))) `shouldBe` Right ()
 

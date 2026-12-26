@@ -2,7 +2,7 @@
 -- not pass, grouped by severity, each with its finding id; then the other
 -- checks in folds of their own, so every check has a line and the
 -- findings stay at the top.
-module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) where
+module Dfreview.Post.Render.Checks (findingsSection, failedChecks, notChecked, checkGroup, checkWords) where
 
 import Data.List (partition)
 import Data.Text (Text)
@@ -30,7 +30,7 @@ findingsSection :: ReviewData -> [Text]
 findingsSection review = ["### " <> title, ""] <> failedLines <> folds
   where
     checks = checksChecks (reviewChecks review)
-    failed = [c | c <- checks, checkStatus c == Fail]
+    failed = failedChecks review
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
     counts = counted findingsTitle failed
@@ -46,6 +46,10 @@ findingsSection review = ["### " <> title, ""] <> failedLines <> folds
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
+
+-- | The checks that failed, which are the review's findings.
+failedChecks :: ReviewData -> [Check]
+failedChecks review = [c | c <- checksChecks (reviewChecks review), checkStatus c == Fail]
 
 -- | What the code checks did not look at, and why: the delivery when no report
 -- was read, and what a repository holds when none was read.
