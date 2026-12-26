@@ -66,7 +66,7 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | `eval/` | The held-out evaluation: its method, the list of past milestones, the exclusion ledger and the baseline. |
 | `sandbox/` | The files the test host needs: systemd units, the egress proxy's configuration, the flake for the image that builds run in, and the pinned LocalNet versions. `sandbox/README.md` explains how a run is isolated and how to set up a host with `dfreview-host`. |
 | `fund/` | The files the Fund adds to its own repository: the two workflows, the GitHub App manifest, and drafts of the lists of people. |
-| `docs/` | `design.md`, `comparison.md`, `threat-model.md`, `deploy.md`, `calibration.md`, the Milestone 1 requirements and committee questions, and `review-notes.md` for a second reviewer. |
+| `docs/` | `design.md`, `comparison.md`, `threat-model.md`, `deploy.md`, `calibration.md`, `calibration-result.md`, the Milestone 1 requirements and committee questions, and `review-notes.md` for a second reviewer. |
 
 ## How a review is structured
 

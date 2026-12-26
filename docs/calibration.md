@@ -1,6 +1,6 @@
 # Calibration
 
-The grant proposal says that the teams will calibrate the bot on the problems that reviewers raised in past milestone reviews. This document sets the rules for doing that without spoiling the held-out evaluation (`eval/METHOD.md`).
+The grant proposal says that the teams will calibrate the bot on the problems that reviewers raised in past milestone reviews. This document sets the rules for doing that without spoiling the held-out evaluation (`eval/METHOD.md`). What the calibration found, and what was changed for it, is in [calibration-result.md](calibration-result.md).
 
 There are two sources of calibration data:
 
