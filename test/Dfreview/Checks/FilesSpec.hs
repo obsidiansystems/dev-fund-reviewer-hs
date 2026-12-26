@@ -7,9 +7,9 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Files (fileChecks, licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
+import Dfreview.Checks.Files (fileChecks, heldByNone, licenseChecks, looseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFile, mayBeBuilt, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFile, looseNames, mayBeBuilt, mayBeServed, pathInFiles, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
@@ -50,6 +50,10 @@ spec = do
     it "takes a file in a folder that a build or an install writes, at any depth and in any letter case, and such a folder itself, but no path where such a name is only part of another" $
       map mayBeBuilt ["node_modules/pkg/index.js", "apps/web/Build/index.html", "apps/web/out", "src/build.rs", "src/layout/page.ts"]
         `shouldBe` [True, True, True, False, False]
+  describe "looseNames" $
+    it "gives once each folder with no slash at the end and each pattern that start at a folder at the root, and no candidate path, repository, feature, function, version, folder below another or pattern with over three wildcards" $
+      looseNames ["pkg/crypto/key.go", "src/lib/a.rs", ".github/workflows/ci.yml", "README.md"] ["go vet ./pkg/crypto", "pkg/crypto", ".github/workflows", "src/**/*.rs", "src/l?b/", "src/*/**/*.rs", "src/*/*/*/*.rs", "src/lib/", "src/lib", "src/lib/a.rs", "acme/sdk", "tokio/full", "pkg/crypto.Sign", "pkg/cli@1.2.0", "lib/a", "*.rs", "src"]
+        `shouldBe` ["pkg/crypto", ".github/workflows", "src/**/*.rs", "src/l?b", "src/*/**/*.rs"]
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True
@@ -61,6 +65,10 @@ spec = do
       pathInFiles ["notdocs/guide.md"] "docs" `shouldBe` False
     it "does not match a path that is only a suffix of a name" $
       pathInFiles ["services/a/notsrc/Main.hs"] "src/Main.hs" `shouldBe` False
+    it "takes ** in a pattern for any folders, or none, * for a part of one name and ? for one character of it" $ do
+      let held = pathInFiles ["src/a/b/Main.hs", "src/Lib.hs"]
+      filter (not . held) ["src/**/Main.hs", "src/**/Lib.hs", "src/a/**", "src/*.hs", "src/L?b.hs", "a/*"] `shouldBe` []
+      filter held ["src/*/Main.hs", "src/?.hs", "lib/**/Main.hs", "src/*.rs"] `shouldBe` []
   describe "exactPathInFiles" $
     it "holds a file or a folder at the whole path a link names, not at its tail" $
       map (exactPathInFiles ["services/a/src/Main.hs", "README.md"]) ["README.md", "services/a", "src/Main.hs", "service"]
@@ -150,14 +158,22 @@ spec = do
       let why others = map checkDetail (pathChecks Map.empty ["src/main.rs", "dist/index.js"] ["acme/sdk"] ((delivered "acme/sdk", Just ["README.md"]) : others))
       why [] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole."]
       why [(delivered "acme/cli", Nothing)] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read."]
-  describe "servedDocuments" $
-    it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown, .TXT or .rst, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
-      let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
-      servedDocuments named [] [(delivered "acme/sdk", Just ["docs/scheme.md"]), (delivered "acme/web", Just ["README.md"])]
-        `shouldBe` (["setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst"], ["scheme.md", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"])
-      servedDocuments named [] [(delivered "acme/sdk", Just []), (delivered "acme/cli", Nothing)] `shouldBe` ([], named)
-      servedDocuments named ["acme/cli"] [(delivered "acme/sdk", Just [])] `shouldBe` ([], named)
-      servedDocuments named [] [] `shouldBe` ([], named)
+  describe "heldByNone" $
+    it "holds for a name that no tree has, and for none while a tree could not be read or where no repository was identified" $ do
+      let unheld unresolved trees = filter (heldByNone unresolved trees) ["scheme.md", "setup.md"]
+      unheld [] [(delivered "acme/sdk", Just ["docs/scheme.md"]), (delivered "acme/web", Just ["README.md"])] `shouldBe` ["setup.md"]
+      unheld [] [(delivered "acme/sdk", Just []), (delivered "acme/cli", Nothing)] `shouldBe` []
+      unheld ["acme/cli"] [(delivered "acme/sdk", Just [])] `shouldBe` []
+      unheld [] [] `shouldBe` []
+  describe "mayBeServed" $
+    it "takes a document named in lower case with no folder, also one ending in .markdown, .TXT or .rst" $
+      filter mayBeServed ["setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
+        `shouldBe` ["setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst"]
+  describe "looseChecks" $
+    it "names what no tree holds, and gives nothing without a name" $ do
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (looseChecks Map.empty ["pkg/cli", "docs/fix"])
+        `shouldBe` [(Unverified, "2 names not in the delivered code", "The delivery report names pkg/cli and docs/fix, which no delivered tree holds; such a name may be a branch's or a package's.")]
+      looseChecks Map.empty [] `shouldBe` []
   describe "servedAt" $
     it "gives each document once at the root of each deployment, whatever its scheme and letter case, gives the first three with how many there are, and leaves out an address that cannot be read" $
       servedAt "Live at https://App.acme.io/démo and http://app.acme.io?x=1 and https://old.acme.io:port/ and https://pay.acme.io:8443#demo with the code at https://github.com/acme/app" ["version.txt", "über.md"]
@@ -178,18 +194,28 @@ spec = do
       map (servedAnswer targets "https://app.acme.io/version.txt" . fst) answers
         `shouldBe` map (("app.acme.io/version.txt " <>) . snd) answers
   describe "servedChecks" $
-    it "leaves the documents unverified, adds how many addresses were asked and what they answered, says without an answer where such a document may be, marks the check at a guessed commit, and gives nothing without a document" $ do
-      let checked guessed = servedChecks Map.empty [((delivered "acme/sdk"){targetGuessed = guessed}, Just [])]
-      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (checked False ["version.txt"] (notAsked ["a", "b", "c"] 4 <> ["app.acme.io/version.txt could not be read."]))
+    it "leaves the documents unverified, adds how many addresses were asked and what they answered, says without an answer where such a document may be, and gives nothing without a document" $ do
+      let checked = servedChecks Map.empty
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (checked ["version.txt"] (notAsked ["a", "b", "c"] 4 <> ["app.acme.io/version.txt could not be read."]))
         `shouldBe` [(Unverified, "1 document not in the delivered code", "The delivery report names version.txt, which no delivered tree holds. Only the first 3 of 4 addresses were asked. app.acme.io/version.txt could not be read.")]
       notAsked ["a", "b", "c"] 3 `shouldBe` []
-      map checkDetail (checked False ["version.txt"] []) `shouldBe` ["The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."]
-      [checkAtGuess c | guessed <- [False, True], c <- checked guessed ["version.txt"] []] `shouldBe` [False, True]
-      map checkDetail (checked False [] []) `shouldBe` []
+      map checkDetail (checked ["version.txt"] []) `shouldBe` ["The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."]
+      checked [] [] `shouldBe` []
   describe "fileChecks" $ do
     it "counts a script named like a library, such as Node.js, only where a tree holds it" $
       (fst <$> said fileChecks sdk "It runs on `Node.js` and `Vue.JS`, and `App.js` is its page." (gitHub [] []))
         `shouldReturn` [(Pass, "App.js found in acme/sdk at 0123456789ab.")]
+    it "holds a folder with no slash at the end and a pattern to the delivered files, names them first, and leaves one that no file bears out unverified, not missing" $ do
+      (checks, _) <- checkingCode fileChecks ["`pkg/crypto/key.go`, `pkg/crypto`, `pkg/*/key.go`, `pkg/cli`"] [(sdk, [("pkg/crypto/key.go", "")])] (gitHub [] [(targetSha sdk, listOf ["pkg/crypto/key.go"])])
+      map outcome (filter ((== "MS-FILES") . checkRule) checks)
+        `shouldBe` [ (Pass, "pkg/crypto, pkg/*/key.go and pkg/crypto/key.go found in acme/sdk at 0123456789ab.")
+                   , (Unverified, "The delivery report names pkg/cli, which no delivered tree holds; such a name may be a branch's or a package's.")
+                   ]
+    it "marks the names and the documents that no delivered tree holds when the delivered commit is a guess" $ do
+      let marksAt target = do
+            (checks, _) <- checkingCode fileChecks ["See `src/cli` and `version.txt`."] [(target, [("src/App.js", "")])] (gitHub [laterSha] [(sha, listOf []) | sha <- [targetSha sdk, laterSha]])
+            pure [checkAtGuess c | c <- checks, checkRule c == "MS-FILES"]
+      mapM marksAt [sdk, sdk{targetGuessed = True}] `shouldReturn` [[False, False], [True, True]]
     it "asks GitHub for no list of files while an archive holds every named path, or while the code of a repository could not be read" $ do
       said fileChecks sdk "The page is `App.js`." (gitHub [] [])
         `shouldReturn` ([(Pass, "App.js found in acme/sdk at 0123456789ab.")], [])
@@ -198,6 +224,9 @@ spec = do
     it "finds a path that the archive lacks, such as a submodule or a document that may be served, in GitHub's list of the commit's files" $
       said fileChecks sdk "`App.js` calls the code in `vendor/dep/`, as `notes.md` says." (gitHub [] [(targetSha sdk, listOf ["src/App.js", "vendor/dep", "notes.md"])])
         `shouldReturn` ([(Pass, "App.js, vendor/dep and notes.md found in acme/sdk at 0123456789ab.")], [listAt (targetSha sdk)])
+    it "finds in GitHub's list of the commit's files also a submodule that the report names with no slash at the end" $
+      said fileChecks sdk "The page calls the code in `src/dep`." (gitHub [] [(targetSha sdk, listOf ["src/App.js", "src/dep"])])
+        `shouldReturn` ([(Pass, "src/dep found in acme/sdk at 0123456789ab.")], [listAt (targetSha sdk)])
     it "reads GitHub's list of the files of each delivered commit" $ do
       (checks, _) <- checkingCode fileChecks ["The guide is `docs/usage.md`."] [(target, [("src/App.js", "")]) | target <- [sdk, sdk{targetSha = laterSha}]] (gitHub [] [(targetSha sdk, listOf []), (laterSha, listOf ["docs/usage.md"])])
       [checkDetail c | c <- checks, checkRule c == "MS-FILES"] `shouldBe` ["docs/usage.md found in acme/sdk at fedcba987654."]

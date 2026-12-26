@@ -3,6 +3,7 @@
 -- decisions can be read without the network.
 module Dfreview.Checks.Paths
   ( candidatePaths
+  , looseNames
   , knownExtensions
   , pathInFiles
   , exactPathInFiles
@@ -21,40 +22,65 @@ module Dfreview.Checks.Paths
 import Data.Char (isUpper)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, matches, regex, regexI)
+import Dfreview.Regex (Regex, literal, matches, regex, regexI)
 import Dfreview.Workspace (skipFolders)
 import System.FilePath (splitDirectories, takeExtension)
 
--- | The repository paths a piece of report text names in code spans. A span
+-- | The repository paths a piece of report text names in code spans: the
+-- files with a known ending, and the folders with a slash at the end. A span
 -- that holds a command contributes the path-shaped words of that command.
--- Paths that only look like paths (a domain, a package scope, a line with
--- @..@, a pattern with @*@ or @?@, a place on a server or a machine such as
--- @\/api\/v1\/@, the ending of many files' names) are left out.
+-- A pattern with @*@ or @?@ and the ending of many files' names are no path.
 candidatePaths :: [Text] -> [Text]
-candidatePaths = nubOrd . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
+candidatePaths = nubOrd . map withoutEndSlash . concatMap (filter isPath . pathWords)
+  where
+    isPath word = not (T.any (`elem` ("*?" :: String)) word) && ("/" `T.isSuffixOf` word || isKnownFile word)
 
-cleanPath :: Text -> Maybe Text
-cleanPath token
+-- | The names in code spans that are no candidate path, but start at a
+-- folder at the root of a tree with these files: a folder with no slash at
+-- the end, as @pkg\/crypto@, or a pattern, as @src\/**\/*.rs@. Such a name may
+-- still be a branch's or a package's. Another name with a slash, as
+-- @acme\/sdk@, may be a repository's, and @pkg\/crypto.Sign@ names a function.
+looseNames :: [FilePath] -> [Text] -> [Text]
+looseNames files spans = [name | name <- nubOrd names, belowRoot name, name `notElem` sure]
+  where
+    names = map withoutEndSlash (concatMap pathWords spans)
+    sure = candidatePaths spans
+    belowRoot name = T.takeWhile (/= '/') name `Set.member` folders && matches belowFolder name
+    folders = Set.fromList [T.pack folder | (folder, '/' : _) <- map (break (== '/')) files]
+
+-- | A folder's name and what follows it: plain names, or a pattern, which
+-- may hold a dot. It has at most three wildcards, as PCRE gives up on a
+-- match that has too many ways to try.
+belowFolder :: Regex
+belowFolder = regex "^[^/]+/(?:[\\w/-]+|(?:[\\w./-]*(?:\\*\\*/|[*?])){1,3}[\\w./-]*)$"
+
+-- | The words of a code span that may be paths, without the punctuation
+-- around them. Words that only look like paths (a domain, a package scope, a
+-- line with @..@, a place on a server or a machine such as @\/api\/v1\/@) are
+-- left out.
+pathWords :: Text -> [Text]
+pathWords = mapMaybe cleanWord . T.words
+
+cleanWord :: Text -> Maybe Text
+cleanWord token
   | T.null word = Nothing
   | "://" `T.isInfixOf` word = Nothing
   | "…" `T.isInfixOf` word = Nothing
-  | T.any (\c -> c == '*' || c == '?') word = Nothing
   | "/" `T.isPrefixOf` word = Nothing
-  | any dottedSegment segments = Nothing
+  | any dottedSegment (T.splitOn "/" withoutPrefix) = Nothing
   | isFundDocument word = Nothing
   | "@" `T.isPrefixOf` word = Nothing
   | looksLikeDomain word = Nothing
-  | isDirectory = Just path
-  | isKnownFile path = Just path
-  | otherwise = Nothing
+  | otherwise = Just withoutPrefix
   where
     word = trimPunctuation token
     withoutPrefix = dropDotSlash word
-    isDirectory = "/" `T.isSuffixOf` withoutPrefix
-    path = T.dropWhileEnd (== '/') withoutPrefix
-    segments = T.splitOn "/" path
+
+withoutEndSlash :: Text -> Text
+withoutEndSlash = T.dropWhileEnd (== '/')
 
 -- | The words around a path in prose: quotes, brackets and a full stop
 -- after it. A dot in front is the name's own, as in @.github@.
@@ -161,21 +187,14 @@ looksLikeDomain path =
 
 -- | Whether a tree with these files holds the path, exactly, as the tail of
 -- a longer path, or as a folder that some file lies in. A report may write
--- @src\/Foo.hs@ for @services\/a\/src\/Foo.hs@, and @docs\/@ for a folder.
+-- @src\/Foo.hs@ for @services\/a\/src\/Foo.hs@, and @docs\/@ for a folder. In
+-- a pattern, @**@ with a slash stands for any number of folders, @*@ for any
+-- part of one name, and @?@ for one character of it.
 pathInFiles :: [FilePath] -> Text -> Bool
-pathInFiles files path = any holds files
+pathInFiles files path = any (matches held . T.pack) files
   where
-    target = norm path
-    directory = target <> "/"
-    holds file =
-      let filePath = norm (T.pack file)
-       in filePath == target
-            || ("/" <> target) `T.isSuffixOf` filePath
-            || directory `T.isPrefixOf` filePath
-            || ("/" <> directory) `T.isInfixOf` filePath
-
-norm :: Text -> Text
-norm = T.dropWhile (== '/')
+    held = regex ("(?:^|/)" <> wildcards (literal path) <> "(?:/|$)")
+    wildcards = T.replace "\\?" "[^/]" . T.replace "\\*" "[^/]*" . T.replace "\\*\\*\\/" "(?:[^/]+/)*"
 
 -- | Whether a tree with these files holds the path itself, as a file or as
 -- a folder that some file lies in. A link names the whole path.
