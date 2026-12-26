@@ -62,6 +62,18 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     testCounts "Tests: 1 failed, 2 skipped, 5 passed, 8 total"
       `shouldBe` Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
 
+  it "counts the scripts that dpm script ran on a ledger, and no line that only looks like theirs" $
+    testCounts
+      ( T.unlines
+          [ "Acme.Auction.Test.Demos:lotGoesToTheHighestBid SUCCESS"
+          , "Acme.Auction.Test.Demos:bidderCan'tBlockTheSale SUCCESS"
+          , "Acme.Auction.Test.Demos:whoSeesWhat FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command submitMustFail failed)"
+          , "Acme.Auction:total SUCCESS of 3"
+          , "Total time SUCCESS"
+          ]
+      )
+      `shouldBe` Just TestCounts{testsPassed = 2, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+
   it "counts ScalaTest's own totals of each sbt project, a suite that stopped as a failed test" $
     testCounts
       ( T.unlines
