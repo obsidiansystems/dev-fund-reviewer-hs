@@ -115,6 +115,16 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "says how many files are attached to the report, as pictures or as links, and on which lines, opens none, and leaves out one that is only quoted" $ do
+      let video = "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
+          picture = "<img alt=\"Image\" src=\"https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f\" />"
+          attached report = do
+            (checks, paths) <- opening (T.unlines report) (const (404, Null))
+            pure ([(checkStatus c, checkSubject c, checkDetail c) | c <- checks], paths)
+      attached ["The demo:", video, "", "The screen: " <> picture, video]
+        `shouldReturn` ([(Unverified, "2 attached files not opened", "See lines 2, 4 of the delivery report.")], [])
+      attached [picture] `shouldReturn` ([(Unverified, "1 attached file not opened", "See line 1 of the delivery report.")], [])
+      attached ["> " <> video] `shouldReturn` ([], [])
     it "says of a cited issue that it is open, and judges one that GitHub gives as a pull request as that" $ do
       let issue = milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 60 "The widget fails."
           cited answer = do

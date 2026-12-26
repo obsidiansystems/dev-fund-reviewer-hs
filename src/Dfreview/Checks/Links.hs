@@ -8,7 +8,8 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked, except for
 -- its comments: the others point at the issue and the proposal, not at
--- evidence.
+-- evidence. Files attached to the report on GitHub are not opened, and one
+-- check tells their lines.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -26,7 +27,7 @@ module Dfreview.Checks.Links
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
@@ -45,9 +46,10 @@ import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
-import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Regex (Regex, allMatches, matches, regexI)
 import Dfreview.Registry (versionHistory)
-import Dfreview.Text (day, plural, wasWere)
+import Dfreview.Spec.Notes (linesText)
+import Dfreview.Text (day, linesOf, plural, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
@@ -87,7 +89,8 @@ reportLinks comments = mapMaybe (`Map.lookup` byAddress) (nubOrd (map address ci
       ]
 
 -- | The link checks of the delivery report: each link up to the read limit
--- while 'linkSeconds' last, then a note for the links left out.
+-- while 'linkSeconds' last, then a note for the links left out and one for
+-- the attached files.
 linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
   let cited = reportLinks (contextDelivery (inputContext input))
@@ -95,7 +98,7 @@ linkChecks input = do
       (readNow, leftOut) = splitAt limit cited
   started <- getMonotonicTime
   (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
-  pure (concat checks <> notChecked input (length leftOut) (length late))
+  pure (concat checks <> notChecked input (length leftOut) (length late) <> attachedNote input)
 
 -- | Act on each item in turn while the clock is before the deadline: the items
 -- left at the deadline, and what the action gave for the others.
@@ -490,6 +493,29 @@ notCheckedDetail overLimit late =
       | late == 0 = "the read limit"
       | overLimit == 0 = "the ten minutes the links are given"
       | otherwise = "the read limit or the ten minutes the links are given"
+
+-- | The note for the files attached to the report on GitHub, such as a
+-- picture or a video: how many there are, and their lines.
+attachedNote :: CheckInput -> [Check]
+attachedNote input =
+  [ check (inputRules input) "MS-EVIDENCE" Unverified (plural (length files) "attached file" <> " not opened") $
+      "See " <> linesText [(n, n) | n <- nubOrd (map fst files)] <> " of the delivery report."
+  | not (null files)
+  ]
+  where
+    files =
+      nubOrdOn
+        snd
+        [ (n, url)
+        | comment <- contextDelivery (inputContext input)
+        , (n, line) <- zip [1 ..] (linesOf (ownText (reportBody comment)))
+        , url <- allMatches attachedFile line
+        ]
+
+-- | The address of a file attached to an issue or a comment on GitHub. It
+-- is looked for in the lines, since 'links' leaves out pictures.
+attachedFile :: Regex
+attachedFile = regexI "https://github\\.com/user-attachments/[\\w/.-]+"
 
 targetOf :: Context -> Text -> Maybe Target
 targetOf context repo = find (sameRepo repo . targetRepo) (contextTargets context)
