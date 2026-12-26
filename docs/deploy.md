@@ -54,7 +54,7 @@ No job uses more than one environment. As a result, no job has both access to th
 
 The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The writer calls no model. It posts the contents of `start.json` and `final.json` after checking them again. In `ack` it adds a reaction, or writes the status line for a delivery report by an account not linked to the grant.
 
-**A difference from the prototype:** the prototype reached the model through workload identity federation and stored no key. This version reads an API key from the `dfreview-model` environment. Switching back to federation would require changes only to the steps of the model jobs and to `Dfreview.Agent.Loop`.
+**A difference from the prototype:** the prototype reached the model through workload identity federation and stored no key. This version reads an API key from the `dfreview-model` environment. Switching back to federation would require changes only to the steps of the model jobs and to `Dfreview.Agent.Model`.
 
 ## Repository variables
 
