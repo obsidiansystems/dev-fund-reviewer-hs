@@ -36,7 +36,7 @@ import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
-import Dfreview.Sandbox.Plan.Daml (damlPlan)
+import Dfreview.Sandbox.Plan.Daml (damlPlan, foldersPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan)
@@ -114,9 +114,9 @@ testCommand :: LangPlan -> [Text] -> Text
 testCommand plan own =
   chain (["cd /w/src", "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"] <> exports (langEnv plan) <> langSetup plan <> own)
 
--- | Every build of a repository that the review runs by itself, each with
+-- | Every build of a repository's root that the review runs, each with
 -- a label that tells its run apart: the first of Node, Rust, Python and Go
--- that the repository has, then Daml, then one JVM build.
+-- that the root has, then Daml, then one JVM build.
 ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
 ownPlans imageSdks target files =
   take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
@@ -131,17 +131,20 @@ ownPlans imageSdks target files =
     maven = [(" (Maven)", mavenPlan files) | hasAny ["pom.xml"]]
     sbt = [(" (sbt)", sbtPlan) | hasAny ["build.sbt"]]
 
--- | The runs the review makes of one delivered repository by itself. A
--- repository or commit whose name is not safe to put on a command line
--- gets none.
+-- | The runs the review makes of one delivered repository by itself: those
+-- of its root, and one of the Daml packages in its folders when its root
+-- holds no Daml project. A repository or commit whose name is not safe to
+-- put on a command line gets none.
 planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
 planRepo imageSdks target files
   | not (cloneable target) = []
   | otherwise =
       [ run{plannedId = ownIdOf "repo" (plannedRepo run)}
-      | (label, plan) <- ownPlans imageSdks target files
+      | (label, plan) <- ownPlans imageSdks target files <> daml
       , let run = plannedRun target (subjectOf target <> label) plan (langCommand plan) (langTest plan)
       ]
+  where
+    daml = [(" (Daml)", plan) | plan <- maybeToList (foldersPlan imageSdks files)]
 
 cloneable :: Target -> Bool
 cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
@@ -196,8 +199,8 @@ planFor imageSdks target files template args = case template of
       | Just why <- langSkip plan = Left why
       | otherwise = Right plan
     -- A Makefile or a script may use any of the repository's toolchains.
-    -- It gets the setup of the repository's own first run, or none when
-    -- the review plans no run of the repository by itself.
+    -- It gets the setup of the first run of the repository's root, or none
+    -- when the review runs no build of its root.
     repositoryPlan = case [plan | (_, plan) <- ownPlans imageSdks target files, isNothing (langSkip plan)] of
       plan : _ -> plan
       [] -> emptyPlan

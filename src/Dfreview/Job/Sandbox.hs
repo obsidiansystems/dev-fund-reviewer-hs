@@ -10,6 +10,7 @@ module Dfreview.Job.Sandbox
 import Crypto.PubKey.Ed25519 qualified as Ed
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Artifact (Name (..))
@@ -17,7 +18,7 @@ import Dfreview.Checks.Input (reportText)
 import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (Root (..))
 import Dfreview.Config.Limits (Limits (..))
-import Dfreview.GitHub (GhError (..), describeError, ghRaw)
+import Dfreview.GitHub (GhError (..), TreeAnswer (..), describeError, getTree, ghRaw, logUnread)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Sandbox.Docker (hostCommands)
 import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
@@ -25,7 +26,7 @@ import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (planAll, rerunPlaces)
 import Dfreview.Sandbox.Plan.Daml (packageFiles)
-import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
+import Dfreview.Sandbox.Project (ProjectFiles (..), filesFound, folderFiles, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Sandbox.Signing (planDigest, signResult)
@@ -55,14 +56,26 @@ planOf start checks queued =
     context = checksContext checks
 
 -- | The files of one target's build, read at its commit from GitHub: those
--- of its root, then the ones its Daml packages keep in their own folders. A
--- file GitHub does not have is simply absent; any other failed read is an
--- error the target's record names.
+-- of its root and those in its folders that GitHub's list of its paths
+-- shows ('Dfreview.Sandbox.Project.folderFiles'), then the ones its Daml
+-- packages keep in their own folders. No file is asked for that the list
+-- does not show. When GitHub gives no whole list, only the root's files and
+-- those of the packages its @multi-package.yaml@ lists are read. A file
+-- GitHub does not have is simply absent; any other failed read is an error
+-- the target's record names.
 filesAt :: Env -> Target -> IO (Either Text ProjectFiles)
 filesAt env target = do
-  found <- readAll wantedFiles
-  packages <- either (pure . Left) (readAll . packageFiles . filesFound) found
-  pure (filesFound <$> ((<>) <$> found <*> packages))
+  answer <- getTree (envGitHub env) (targetRepo target) (targetSha target)
+  tree <- case answer of
+    Right (TreeAnswer paths) -> pure (Just (Set.fromList paths))
+    Left problem ->
+      Nothing <$ logUnread ("the list of the files of " <> targetRepo target) "the review runs no project in its folders" problem
+  let listed = filter (\path -> maybe True (Set.member path) tree)
+  found <- readAll (listed wantedFiles <> maybe [] folderFiles tree)
+  packages <- either (pure . Left) (readAll . listed . packageFiles . filesFound) found
+  pure $ do
+    files <- (<>) <$> found <*> packages
+    pure (filesFound files){projectPaths = tree}
   where
     readAll paths = fmap (zip paths) . sequence <$> mapM readOne paths
     readOne path = do

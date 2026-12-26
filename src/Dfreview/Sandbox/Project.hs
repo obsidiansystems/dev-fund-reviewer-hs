@@ -9,26 +9,40 @@ module Dfreview.Sandbox.Project
   , hasFile
   , wantedFiles
   , damlFiles
+  , packageCap
+  , insideRepository
+  , folderFiles
   ) where
 
+import Data.Char (isAlphaNum, isAscii)
+import Data.List (isPrefixOf, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Workspace (skipFolders)
+import System.FilePath (splitDirectories, takeDirectory, (</>))
 
--- | The files of a repository root that the build-and-test planners read.
+-- | The files of a repository that the build-and-test planners read.
 -- The map holds only the files that exist at the delivered commit; every
 -- other read comes back empty.
-newtype ProjectFiles = ProjectFiles {projectMap :: Map FilePath Text}
+data ProjectFiles = ProjectFiles
+  { projectMap :: Map FilePath Text
+  , projectPaths :: Maybe (Set FilePath)
+  -- ^ Every path of the repository at the commit, when GitHub listed them.
+  }
   deriving stock (Eq, Show)
 
 -- | A repository with no build files read.
 emptyFiles :: ProjectFiles
-emptyFiles = ProjectFiles Map.empty
+emptyFiles = ProjectFiles Map.empty Nothing
 
 -- | The text of one build file, or 'Nothing' when it is not there.
 filesOf :: FilePath -> ProjectFiles -> Maybe Text
-filesOf path (ProjectFiles files) = Map.lookup path files
+filesOf path files = Map.lookup path (projectMap files)
 
 -- | Whether a build file is there.
 hasFile :: FilePath -> ProjectFiles -> Bool
@@ -76,9 +90,9 @@ wantedFiles = builds <> versions <> readmes
       ]
     readmes = ["README.md", "README.rst", "README.adoc", "readme.md", "Readme.md"]
 
--- | The build files that exist of the paths 'wantedFiles' names.
+-- | The build files that exist of the paths read.
 filesFound :: [(FilePath, Maybe Text)] -> ProjectFiles
-filesFound = ProjectFiles . Map.fromList . mapMaybe pick
+filesFound found = ProjectFiles (Map.fromList (mapMaybe pick found)) Nothing
   where
     pick (path, Just text) = Just (path, text)
     pick (_, Nothing) = Nothing
@@ -86,3 +100,57 @@ filesFound = ProjectFiles . Map.fromList . mapMaybe pick
 -- | The build files of a Daml package or project.
 damlFiles :: [FilePath]
 damlFiles = ["daml.yaml", "multi-package.yaml"]
+
+-- | The folders, by name at any depth, that hold no project of the
+-- delivery's own: those a search of its code skips too, other people's
+-- code, test material and templates.
+leftOut :: [FilePath]
+leftOut = skipFolders <> ["vendored", "third_party", "testdata", "test-data", "fixtures", "template", "templates"]
+
+-- | The most Daml packages in folders that the review builds, and the most
+-- Daml files of folders that 'folderFiles' names.
+packageCap :: Int
+packageCap = 10
+
+-- | The build files in folders that the review reads, given every path of a
+-- repository: when its root holds no Daml project, each folder's
+-- @multi-package.yaml@, which stands for the packages it lists, and the
+-- other packages' @daml.yaml@, 'packageCap' at most.
+folderFiles :: Set FilePath -> [FilePath]
+folderFiles paths = daml
+  where
+    has = holdsFile paths
+    found = folders paths
+    projects = filter (`has` "multi-package.yaml") found
+    packages = [folder | folder <- found, has folder "daml.yaml", not (any (`holds` folder) projects)]
+    daml
+      | any (`Set.member` paths) damlFiles = []
+      | otherwise = take packageCap (map (</> "multi-package.yaml") projects <> map (</> "daml.yaml") packages)
+
+-- | The folders of a repository that the review may take, given its paths:
+-- the fewest path parts first, then by name. A hidden folder is not taken,
+-- nor one that is 'leftOut' or whose name is not safe on a command line,
+-- nor any folder inside such a one.
+folders :: Set FilePath -> [FilePath]
+folders paths = sortOn (\folder -> (length (splitDirectories folder), folder)) (filter taken (Set.toList (Set.map takeDirectory paths)))
+  where
+    taken folder = insideRepository (T.pack folder) && not (any passedBy (splitDirectories folder))
+    passedBy part = any (`isPrefixOf` part) [".", "-"] || part `elem` leftOut
+
+-- | Whether a path is a plain one inside the repository, of characters that
+-- are safe on a command line.
+insideRepository :: Text -> Bool
+insideRepository path =
+  not (T.null path)
+    && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("./_-" :: String))) path
+    && not (T.isPrefixOf "/" path)
+    && not (T.isInfixOf ".." path)
+
+-- | Whether a folder is the other one, or inside it.
+holds :: FilePath -> FilePath -> Bool
+holds outer folder = splitDirectories outer `isPrefixOf` splitDirectories folder
+
+-- | Whether a folder holds a file of that name, given every path of a
+-- repository.
+holdsFile :: Set FilePath -> FilePath -> FilePath -> Bool
+holdsFile paths folder name = Set.member (folder </> name) paths

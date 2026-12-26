@@ -6,6 +6,7 @@ import Data.Aeson (object, (.=))
 import Data.Either (isRight)
 import Data.Foldable (forM_)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
@@ -28,6 +29,8 @@ import Test.Hspec
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Plan" $ do
   let planned files = planRepo ["3.6.3"] target (filesWith files)
+      -- the same, when GitHub listed the paths of these files and of some others
+      listed others files = planRepo ["3.6.3"] target (filesWith files){projectPaths = Just (Set.fromList (others <> map fst files))}
       -- every phase 2 starts in the repository, with the held files back
       inRepository = "cd /w/src && if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi && "
 
@@ -130,10 +133,35 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSkip (planned (project "2.10.0")) `shouldBe` [Just "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"]
       map plannedSkip (planned (project "$(id)")) `shouldBe` [Just "the project pins a Daml SDK version that the review could not read"]
 
+    it "builds the Daml packages of folders together, in a multi-package.yaml that phase 2 writes, and tests each in its folder" $ do
+      [run] <- pure (listed ["vendor/dars/token.dar"] [("trading/daml.yaml", "sdk-version: 3.7.1\ndependencies:\n  - daml-prim\n"), ("tests/daml.yaml", "sdk-version: 3.7.1\ndata-dependencies:\n  - ../trading/.daml/dist/trading-1.0.0.dar\n  - ../vendor/dars/token.dar\n")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf ":$PATH && dpm install 3.7.1"
+      plannedTest run `shouldSatisfy` T.isInfixOf "printf '%s\\n' 'packages:' '  - ./tests' '  - ./trading' > multi-package.yaml && dpm build --all"
+      plannedTest run `shouldSatisfy` T.isInfixOf "(cd './trading' && dpm test)"
+
+    it "does not run the Daml packages of folders when one takes a DAR that the repository does not hold, and says when a package left out builds it" $ do
+      let absent dar = [Just ("a Daml package takes " <> dar <> ", which the repository does not hold at the delivered commit")]
+          packages = ("a/daml.yaml", "data-dependencies:\n  - ../k/.daml/dist/k-1.0.0.dar\n") : [(name : "/daml.yaml", "") | name <- "bcdefghijk"]
+      map plannedSkip (listed [] [("dapp/daml/daml.yaml", "data-dependencies:\n  - ./deps/token.dar\n")]) `shouldBe` absent "dapp/daml/deps/token.dar"
+      map plannedSkip (listed ["token.dar"] [("a/daml.yaml", "dependencies:\n  - ../../../token.dar\n")]) `shouldBe` absent "../../token.dar"
+      map plannedSkip (planned [("a/daml.yaml", "dependencies:\n  - token.dar\n")]) `shouldBe` absent "a/token.dar"
+      map plannedSkip (listed [] packages)
+        `shouldBe` [Just "a Daml package takes k/.daml/dist/k-1.0.0.dar, which comes from a package that the review does not build"]
+
     it "does not run a project that pins Daml SDK 2, and says why" $ do
       [run] <- pure (planned [("daml.yaml", "sdk-version: 2.10.0\n")])
       plannedSkip run `shouldBe` Just "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
       map plannedSkip (planned [("multi-package.yaml", "sdk-version: 2.10.0\n")]) `shouldBe` [plannedSkip run]
+
+    it "does not run a Daml project whose multi-package.yaml gives no packages it can build, in the root or in a folder, unless the root is a package itself" $ do
+      let lists = ["packages:\n  - ./main\n  - ../elsewhere\n", "packages:\n  - ./my pool\n", "packages:\n  - /main\n", "packages: []\n", "sdk-version: 3.6.3\n"]
+          skips others folder = [map plannedSkip (planned ((folder <> "multi-package.yaml", list) : others)) | list <- lists]
+          why = Just "the project's multi-package.yaml does not list its packages as plain paths inside the repository"
+      map (skips []) ["", "dapp/"] `shouldBe` replicate 2 ([why] <$ lists)
+      skips [("daml.yaml", "")] "" `shouldBe` ([Nothing] <$ lists)
+      map plannedSkip (planned [("dapp/multi-package.yaml", "packages:\n  - ./main\n")])
+        `shouldBe` [Just "the project's multi-package.yaml lists dapp/main, where the repository holds no daml.yaml at the delivered commit"]
+      map plannedSkip (planned [("dapp/multi-package.yaml", "packages:\n  - ./main\n"), ("dapp/main/daml.yaml", "")]) `shouldBe` [Nothing]
 
     it "tests each package of a multi-package Daml project in its own folder" $ do
       [run] <- pure (planned [("multi-package.yaml", "packages:\n  - ./main\n  - ./test\n")])
@@ -180,6 +208,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "refuses a template for a language the repository does not have" $
       asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the repository has no readable go.mod at the delivered commit"
+
+    it "refuses a run of a Daml project that the review does not run by itself, for the same reason" $
+      asked [("multi-package.yaml", "packages: []\n")] DamlTest []
+        `shouldBe` Left "the project's multi-package.yaml does not list its packages as plain paths inside the repository"
 
     it "refuses a repository whose name is not safe on a command line" $
       planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
@@ -252,6 +284,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"
+
+  it "reads at most ten Daml packages of folders when the root holds none, a folder's multi-package.yaml for the packages it lists, and none of other people's code, of a template or of a folder whose name is not safe on a command line" $ do
+    folderFiles (Set.fromList ["README.md", "daml/multi-package.yaml", "daml/main/daml.yaml", "daml/scratch/daml.yaml", "examples/pool/daml.yaml", "vendor/splice/daml.yaml", "templates/app/daml.yaml", ".daml/x/daml.yaml"])
+      `shouldBe` ["daml/multi-package.yaml", "examples/pool/daml.yaml"]
+    folderFiles (Set.fromList ["-x/daml.yaml", "my pool/daml.yaml", "b\246rse/daml.yaml", "$(id)/daml.yaml"]) `shouldBe` []
+    packageFiles (filesWith [("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("pool/multi-package.yaml", "packages:\n  - ../elsewhere\n")]) `shouldBe` ["daml/main/daml.yaml"]
+    folderFiles (Set.fromList ["daml.yaml", "examples/pool/daml.yaml"]) `shouldBe` []
+    let package name = name : "/daml.yaml"
+    folderFiles (Set.fromList (map package ['a' .. 'k'])) `shouldBe` map package ['a' .. 'j']
 
   it "names for each of the delivery's own runs the LocalNet version it may run once more on, or why there is none, and nothing for a requested run" $ do
     let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) (planWith [target, target{targetRepo = "example/other"}] [] [queued CargoTest []]))
@@ -363,7 +404,7 @@ queued :: RunTemplate -> [Text] -> QueuedRun
 queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
-filesWith files = ProjectFiles (Map.fromList files)
+filesWith files = ProjectFiles (Map.fromList files) Nothing
 
 -- | The plan of a review of two cargo repositories, which makes at most this
 -- many runs by itself, for these claimed packages and requested runs.

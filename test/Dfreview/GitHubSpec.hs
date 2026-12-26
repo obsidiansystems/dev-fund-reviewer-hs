@@ -7,11 +7,13 @@ module Dfreview.GitHubSpec (spec) where
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
 import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, issueCommentPath, readAnswer, retrying)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, graphqlWaits, issueCommentPath, readAnswer, retrying)
+import Dfreview.StandIn (asking)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -163,6 +165,14 @@ spec = do
     it "reads the four words of GitHub's comparison, and no other" $
       map decode ["\"ahead\"", "\"behind\"", "\"identical\"", "\"diverged\"", "\"unrelated\""]
         `shouldBe` [Just Ahead, Just Behind, Just Identical, Just Diverged, Nothing]
+
+  describe "getTree" $
+    it "asks for every path of a commit, and gives an error for a list that GitHub cut short" $ do
+      let listing cutShort _ = (200, object ["truncated" .= cutShort, "tree" .= [object ["path" .= ("api/go.mod" :: Text)]]])
+          tree cutShort = asking (listing cutShort) (\gh -> first describeError <$> getTree gh "acme/sdk" "0123abc")
+      tree False `shouldReturn` (Right (TreeAnswer ["api/go.mod"]), ["/repos/acme/sdk/git/trees/0123abc?recursive=1"])
+      (answer, _) <- tree True
+      answer `shouldSatisfy` either (T.isInfixOf "GitHub cut the list short") (const False)
 
   describe "issueCommentPath" $
     it "gives GitHub's path for a comment from its repository and its id, without the number of its issue" $

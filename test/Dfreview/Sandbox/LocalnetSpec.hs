@@ -119,7 +119,7 @@ config =
     }
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
-filesWith = ProjectFiles . Map.fromList
+filesWith files = ProjectFiles (Map.fromList files) Nothing
 
 versions :: Versions
 versions =

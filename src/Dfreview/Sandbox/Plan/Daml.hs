@@ -8,26 +8,29 @@
 -- have.
 module Dfreview.Sandbox.Plan.Daml
   ( damlPlan
+  , foldersPlan
   , damlPackages
   , packageFiles
   ) where
 
-import Data.Aeson (Value (..))
+import Data.Aeson (Object, Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (find, sortOn)
+import Data.List (find, isPrefixOf, sortOn)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Yaml qualified as Yaml
 import Dfreview.Regex (Regex, captures, regex)
 import Dfreview.Sandbox.Plan.Common
-import Dfreview.Sandbox.Project (ProjectFiles, damlFiles, filesOf)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, filesOf, hasFile, insideRepository, packageCap)
 import Dfreview.Sandbox.Shell (shellQuote)
-import System.FilePath (normalise, (</>))
+import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
 import Text.Read (readMaybe)
 
 -- | The SDK versions that the project's root files and its packages pin,
@@ -40,27 +43,27 @@ damlSdks files = nubOrd [version | path <- damlFiles <> packageFiles files, Just
 sdkLine :: Regex
 sdkLine = regex "(?m)^[ \\t]*sdk-version:[ \\t]*[\"']?([^\\s\"'#]+)"
 
--- | The @daml.yaml@ of each package that the root's @multi-package.yaml@
--- lists, which pins the package's own SDK.
+-- | The @daml.yaml@ of each package that a @multi-package.yaml@ the review
+-- read lists, in the root or in a folder, which pins the package's own SDK.
 packageFiles :: ProjectFiles -> [FilePath]
-packageFiles files = [normalise (T.unpack package </> "daml.yaml") | package <- fromMaybe [] (filesOf "multi-package.yaml" files >>= damlPackages)]
+packageFiles files =
+  [ normalise (takeDirectory path </> T.unpack package </> "daml.yaml")
+  | (path, yaml) <- Map.toList (projectMap files)
+  , takeFileName path == "multi-package.yaml"
+  , package <- fromMaybe [] (damlPackages yaml)
+  ]
 
 -- | The package folders that a @multi-package.yaml@ lists under
 -- @packages@. 'Nothing' when the file has no such list, or when one of the
 -- folders is not a plain path inside the repository.
 damlPackages :: Text -> Maybe [Text]
-damlPackages yaml = case Yaml.decodeEither' (TE.encodeUtf8 yaml) of
-  Right (Object top) | Just (Array items) <- KeyMap.lookup "packages" top -> traverse folder (toList items)
+damlPackages yaml = case KeyMap.lookup "packages" (fieldsOf yaml) of
+  Just (Array items) -> traverse folder (toList items)
   _ -> Nothing
   where
     folder = \case
       String path | insideRepository path -> Just path
       _ -> Nothing
-    insideRepository path =
-      not (T.null path)
-        && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("./_-" :: String))) path
-        && not (T.isPrefixOf "/" path)
-        && not (T.isInfixOf ".." path)
 
 -- | The plan for a Daml project, given the SDK versions built into the run
 -- image.
@@ -69,15 +72,20 @@ damlPackages yaml = case Yaml.decodeEither' (TE.encodeUtf8 yaml) of
 -- and then runs each package's tests in its own folder, so that one
 -- package's failure does not hide the others' results. @dpm@ finds every
 -- SDK in one folder, so when the packages pin several, or one that the
--- image does not have, all of them are installed in phase 1.
+-- image does not have, all of them are installed in phase 1. A project
+-- whose @multi-package.yaml@ gives 'damlPackages' no package is not run,
+-- unless its root is a package itself. A run of one of its packages that
+-- the model asks for is refused for the same reason.
 damlPlan :: [Text] -> ProjectFiles -> LangPlan
 damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
   (pinned, _)
     | Just old <- find (T.isPrefixOf "2.") pinned ->
-        emptyPlan{langSkip = Just ("the project pins Daml SDK " <> old <> ", and the test environment runs SDK 3 only")}
+        skipped ("the project pins Daml SDK " <> old <> ", and the test environment runs SDK 3 only")
     | not (all plainVersion pinned) ->
-        emptyPlan{langSkip = Just "the project pins a Daml SDK version that the review could not read"}
-  (_, Nothing) -> emptyPlan{langSkip = Just "the test environment's image has no Daml SDK"}
+        skipped "the project pins a Daml SDK version that the review could not read"
+    | null packages && not (hasFile "daml.yaml" files) ->
+        skipped "the project's multi-package.yaml does not list its packages as plain paths inside the repository"
+  (_, Nothing) -> skipped "the test environment's image has no Daml SDK"
   (pinned, Just imageSdk) ->
     let (home, installed) = case pinned of
           [] -> ("/opt/dpm/" <> imageSdk, [])
@@ -96,12 +104,90 @@ damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
           }
   where
     plainVersion version = T.all (\c -> isAscii c && (isAlphaNum c || c `elem` (".-" :: String))) version
-    ownCommands = case filesOf "multi-package.yaml" files >>= damlPackages of
-      Just packages@(_ : _) ->
+    packages = fromMaybe [] (damlPackages =<< filesOf "multi-package.yaml" files)
+    ownCommands = case packages of
+      [] -> ["dpm build", "dpm test"]
+      _ ->
         ["dpm build --all", "dfr_failed=0"]
           <> ["{ echo '[dfreview] dpm test in " <> package <> "'; (cd " <> shellQuote package <> " && dpm test) || dfr_failed=1; }" | package <- packages]
           <> ["[ \"$dfr_failed\" = 0 ]"]
-      _ -> ["dpm build", "dpm test"]
+
+-- | The plan for the Daml packages in folders of a repository whose root
+-- holds no Daml project, if it has any: 'packageCap' at most, which phase 2
+-- lists in a @multi-package.yaml@ of its own, so that they build and test as
+-- the packages of a project with that file do. They are not run when one of
+-- them takes a DAR that the repository does not hold and that none of them
+-- builds: a file its team fetches first, or the build of a package that the
+-- review leaves out. When a folder's @multi-package.yaml@ was read but no
+-- package, the reason names the first package that it lists, or is the one
+-- that 'damlPlan' gives for such a file in the root.
+foldersPlan :: [Text] -> ProjectFiles -> Maybe LangPlan
+foldersPlan imageSdks files
+  | any (`hasFile` files) damlFiles || null inFolders = Nothing
+  | null packages, listed : _ <- packageFiles files = Just (skipped (notThere (takeDirectory listed)))
+  | Just why <- darNotHeld files packages = Just (skipped why)
+  | otherwise = Just plan{langSetup = written : langSetup plan}
+  where
+    notThere package =
+      "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
+    inFolders = [path | path <- Map.keys (projectMap files), takeFileName path `elem` damlFiles]
+    packages = take packageCap (packagesAmong inFolders)
+    listing = "packages:" : ["  - ./" <> T.pack package | package <- packages]
+    plan = damlPlan imageSdks files{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap files)}
+    written = "printf '%s\\n' " <> T.unwords (map shellQuote listing) <> " > multi-package.yaml"
+
+-- | The folders of the Daml packages among the paths of a repository.
+packagesAmong :: [FilePath] -> [FilePath]
+packagesAmong found = [takeDirectory path | path <- found, takeFileName path == "daml.yaml"]
+
+-- | Why Daml packages do not build together, when one of them takes a DAR
+-- that the repository does not hold and that none of them builds.
+darNotHeld :: ProjectFiles -> [FilePath] -> Maybe Text
+darNotHeld files packages = notHeld <$> find (not . held) dars
+  where
+    notHeld dar
+      | elsewhere dar = taken <> "comes from a package that the review does not build"
+      | otherwise = taken <> "the repository does not hold at the delivered commit"
+      where
+        taken = "a Daml package takes " <> T.pack dar <> ", which "
+    dars = [resolve (package </> T.unpack dar) | package <- packages, Just yaml <- [filesOf (package </> "daml.yaml") files], dar <- darsOf yaml]
+    paths = fromMaybe Set.empty (projectPaths files)
+    held dar = Set.member dar paths || any (`builds` dar) packages
+    -- a package writes its DAR to its folder's .daml/dist
+    builds package dar = (package </> ".daml/dist/") `isPrefixOf` dar
+    -- another package of the repository builds it: one past the cap, or in a folder that is left out
+    elsewhere dar = any (`builds` dar) (packagesAmong (Set.toList paths))
+
+-- | The plan of a Daml project that is not run, with the reason.
+skipped :: Text -> LangPlan
+skipped why = emptyPlan{langSkip = Just why}
+
+-- | The DAR files that a package's @daml.yaml@ takes, as it writes them.
+darsOf :: Text -> [Text]
+darsOf yaml =
+  [ dar
+  | key <- ["dependencies", "data-dependencies"]
+  , Just (Array items) <- [KeyMap.lookup key fields]
+  , String dar <- toList items
+  , ".dar" `T.isSuffixOf` dar
+  ]
+  where
+    fields = fieldsOf yaml
+
+-- | The top-level fields of a YAML file, none when it does not hold fields.
+fieldsOf :: Text -> Object
+fieldsOf yaml = case Yaml.decodeEither' (TE.encodeUtf8 yaml) of
+  Right (Object fields) -> fields
+  _ -> KeyMap.empty
+
+-- | A path with each @..@ taken back, as the file system reads it, which
+-- filepath's @normalise@ does not do.
+resolve :: FilePath -> FilePath
+resolve = joinPath . reverse . foldl' step [] . splitDirectories
+  where
+    step kept "." = kept
+    step (part : kept) ".." | part /= ".." = kept
+    step kept part = part : kept
 
 -- | The newest of a list of versions, comparing their numbers.
 newest :: [Text] -> Maybe Text
