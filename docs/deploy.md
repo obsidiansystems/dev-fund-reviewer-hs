@@ -2,7 +2,7 @@
 
 This is the Foundation's installation guide. It describes what must be added to the Fund's repository, how to create the GitHub App, which environments and variables are needed, how the test host fits in, what starts a review, and how the bot is updated and switched off.
 
-**Nothing described here has been set up yet.**
+**Of what is described here, only the test host is set up, so far for a test repository.**
 
 ## Overview
 
@@ -95,7 +95,7 @@ Note that the Projects permission covers every board in the organization. Only t
 
 The test host is a single Linux machine with Docker and gVisor, hosted by Obsidian. `sandbox/README.md` explains how to set it up.
 
-The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. `config/test-host.json` in the bot's repository lists both, and a review on GitHub uses only results that a key listed there signed.
+The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. `config/test-host.json` in the bot's repository lists both, and a review on GitHub uses only results that a key listed there signed. A TLS proxy in front of it forwards the paths that the jobs on GitHub use (`sandbox/README.md`, step 13).
 
 `DFREVIEW_HOST_URL` is the host's HTTPS address. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. It must match the value in the host's own settings.
 
@@ -125,7 +125,7 @@ To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pul
 
 A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model needs a score from the held-out evaluation that is within the allowed tolerance (`eval/METHOD.md`, section 8). The bot's CI holds back a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every such change, so read these folders in the diff.
 
-Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs build the whole bot. No binary cache is set up, so every job compiles first, which takes several minutes for the whole bot.
+Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs build the whole bot. No binary cache is set up, so every job compiles first. On GitHub's runner the whole bot with its tests took seven minutes to build and the writer two and a half. In a test repository a review with the model off took 40 minutes from its first job to its comment, with the tests of each build left out.
 
 With everything it needs at run time, a build of the whole bot takes about 110 MiB and one of the writer about 80 MiB.
 

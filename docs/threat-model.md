@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository both workflows have run with a GitHub App and a board made for the test, with the model off and on. A test host on a test machine has run builds and tests there in the sandbox, with the model off. On a test machine there have also been dry runs with the model and with a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository yet.** The GitHub App, its environments and the Fund's installation of the workflows are not set up. Obsidian's test host is, so far for a test repository. In a test repository both workflows have run with a GitHub App and a board made for the test, with the model off and on. A test host on a test machine, and then Obsidian's, has run builds and tests for it in the sandbox, with the model off. On a test machine there have also been dry runs with the model and with a LocalNet. One of them called the model from the test machine and ran its builds and tests, also those on LocalNet, on Obsidian's test host (`sandbox/README.md`, "What ran on Obsidian's test host"). Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
@@ -25,7 +25,7 @@ FTP wrote the threat model of the prototype. This one follows its structure and 
 | The Fund repository and its other workflows | They run the Fund's process: the vote app, the tally workflow and its secret, the milestone tracker | `canton-foundation/canton-dev-fund` |
 | The board | Staff keep the Status of every milestone there, and the App's permission reaches every board of the organisation | Project 5, "Dev Fund Milestones" |
 | The integrity of a review | Reviewers and the committee read the gates, verdicts, heads-ups and Status; Milestone 3 counts listed reviewers' `/wrong` marks | The bot comment, the run's artifacts, the board |
-| The test host | It runs code from every delivery | Obsidian's host (not set up) |
+| The test host | It runs code from every delivery | Obsidian's host |
 | The model budget | USD 15 a review | `config/limits.json`, `config/prices.json` |
 
 ## What is trusted
@@ -306,7 +306,7 @@ The test host:
 | The model | `config/limits.json` and `config/prices.json` | `claude-opus-5-5` |
 | Run and proxy images | image ids and identities in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
 | LocalNet | `sandbox/localnet/` | pinned Splice versions with their bundles and image digests |
-| The host, the App, the environments | settings outside the repositories | not set up |
+| The host, the App, the environments | settings outside the repositories | the host is set up, the App and the environments are not |
 
 ## Result of the review
 
