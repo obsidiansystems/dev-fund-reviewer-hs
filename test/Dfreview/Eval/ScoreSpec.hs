@@ -12,6 +12,7 @@ import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), Step2 (..), revealSheet)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Test.Hspec
@@ -75,40 +76,57 @@ spec = describe "Dfreview.Eval.Score" $ do
     it "catches a Not met on the problem's criterion" $ do
       let problem = Problem "A1" "the doc is missing"
           verdict = itemVerdict "A1" NotMet
-      caughtBy problem ["A1"] [verdict] Nothing
+      caughtBy problem ["A1"] [] [verdict] Nothing
         `shouldBe` Just "Not met on A1"
 
     it "catches a Partly met" $ do
       let problem = Problem "A1" "half"
           verdict = itemVerdict "A1" Partly
-      caughtBy problem ["A1"] [verdict] Nothing
+      caughtBy problem ["A1"] [] [verdict] Nothing
         `shouldSatisfy` \case
           Just t -> T.isPrefixOf "Partly met" t
           Nothing -> False
 
-    it "catches a Can't verify whose reason lies in the delivery" $ do
+    it "catches a Can't verify whose reason, in a claim that it cites, lies in the delivery" $ do
       let problem = Problem "A1" "private repo"
-          verdict = (itemVerdict "A1" CannotVerify){verdictReason = "Can't verify. PRIVATE_REPOSITORY: the repository is private"}
-      caughtBy problem ["A1"] [verdict] Nothing
-        `shouldBe` Just "Can't verify on A1"
+          caughtCiting cited reason = caughtBy problem ["A1"] [unverified reason] [cannotVerify{verdictClaims = cited}] Nothing
+      map (caughtCiting ["c1"]) [PrivateRepository, LoginOrBotWall, NotFoundAfterSearch]
+        `shouldBe` replicate 3 (Just "Can't verify on A1")
+      caughtCiting ["c1"] NeedsCredentials `shouldBe` Nothing
+      caughtCiting ["c2"] PrivateRepository `shouldBe` Nothing
+
+    it "catches a criterion that the evidence check finds without evidence, and names only the verdict where that catches it too" $ do
+      let problem = Problem "A1" "no link"
+          bare = evidenceWith []
+          evidence = Just bare{evidenceCompleteness = (evidenceCompleteness bare){completenessCriteria = [CriterionEvidence "A1" NoEvidence Nothing]}}
+      caughtBy problem ["A1"] [] [] evidence `shouldBe` Just "the evidence check finds no evidence for A1"
+      caughtBy problem ["A1"] [] [itemVerdict "A1" NotMet] evidence `shouldBe` Just "Not met on A1"
 
     it "catches an evidence item missing" $ do
       let problem = Problem "EC-08" "no link to the release"
           evidence = evidenceWith [CheckedItem "EC-08" "Release link" Missing True Nothing "add it"]
-      caughtBy problem [] [] (Just evidence)
+      caughtBy problem [] [] [] (Just evidence)
         `shouldBe` Just "the evidence check finds EC-08 missing"
 
     it "catches nothing on a Met or a heads-up" $ do
       let problem = Problem "A1" "fine"
           met = itemVerdict "A1" Met
           headsUp = itemVerdict "A1" HeadsUp
-      caughtBy problem ["A1"] [met] Nothing `shouldBe` Nothing
-      caughtBy problem ["A1"] [headsUp] Nothing `shouldBe` Nothing
+      caughtBy problem ["A1"] [] [met] Nothing `shouldBe` Nothing
+      caughtBy problem ["A1"] [] [headsUp] Nothing `shouldBe` Nothing
 
     it "catches nothing on a checklist item the evidence check found" $ do
       let problem = Problem "EC-08" "fine"
           evidence = evidenceWith [CheckedItem "EC-08" "Release link" Present False Nothing ""]
-      caughtBy problem [] [] (Just evidence) `shouldBe` Nothing
+      caughtBy problem [] [] [] (Just evidence) `shouldBe` Nothing
+
+  describe "flaggedAny" $ do
+    it "flags a Not met and a Partly met, and no Met" $
+      map (\given -> flaggedAny [] [itemVerdict "A1" given] Nothing) [NotMet, Partly, Met] `shouldBe` [True, True, False]
+
+    it "flags a Can't verify only for a reason that lies in the delivery, as the catch rule does" $ do
+      let flaggedWith reason = flaggedAny [unverified reason] [cannotVerify] Nothing
+      map flaggedWith [PrivateRepository, NeedsCredentials] `shouldBe` [True, False]
 
   describe "the Milestone 1 bar" $ do
     it "is met at exactly 85%" $ do
@@ -234,6 +252,23 @@ countsWith :: Step1 -> [(Text, Judgment)] -> Either Text M1Counts
 countsWith sheet marks = do
   step2 <- judgedAs sheet marks
   m1Milestone sheet step2 measured
+
+-- | A Can't verify on A1 that cites the claim c1.
+cannotVerify :: ItemVerdict
+cannotVerify = (itemVerdict "A1" CannotVerify){verdictReason = "The review cannot open the repository.", verdictClaims = ["c1"]}
+
+-- | The claim c1, that something could not be verified for this reason.
+unverified :: Reason -> VerifiedClaim
+unverified reason =
+  VerifiedClaim
+    { claimId = "c1"
+    , claimInput = NotVerifiable reason []
+    , claimTrust = Independent
+    , claimStanding = Unverifiable
+    , claimSummary = ""
+    , claimQuote = Nothing
+    , claimSources = []
+    }
 
 evidenceWith :: [CheckedItem] -> EvidenceArtifact
 evidenceWith items =

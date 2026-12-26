@@ -2,7 +2,7 @@
 -- or run the bot on, with its reason and source. It is
 -- @eval/exclusions.json@. An issue in any category is never drawn, and the
 -- ledger only grows: what was learned from an issue stays in the bot
--- (eval/METHOD.md section 3).
+-- (eval/METHOD.md section 2).
 module Dfreview.Eval.Ledger
   ( -- * The ledger and its categories
     LedgerEntry (..)

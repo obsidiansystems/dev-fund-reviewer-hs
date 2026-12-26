@@ -15,5 +15,5 @@ spec = describe "Dfreview.Types.Sandbox" $ do
 
   describe "subjectOf" $
     it "names a delivered repository at its commit, and not how that commit was chosen" $
-      map subjectOf [Target "acme/sdk" "abc123" "tag v1.2.0" False True, Target "acme/cli" "def456" "branch head" True False]
+      map subjectOf [Target "acme/sdk" "abc123" "tag v1.2.0" False True [], Target "acme/cli" "def456" "branch head" True False []]
         `shouldBe` ["acme/sdk at abc123", "acme/cli at def456"]

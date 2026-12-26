@@ -2,7 +2,7 @@
 
 This is the Foundation's installation guide. It describes what must be added to the Fund's repository, how to create the GitHub App, which environments and variables are needed, how the test host fits in, what starts a review, and how the bot is updated and switched off.
 
-**Nothing described here has been set up yet.**
+**Of what is described here, only the test host is set up, so far for a test repository.**
 
 ## Overview
 
@@ -20,9 +20,9 @@ Both workflows build the bot with Nix at a pinned commit (`REVIEWER_SHA`) and th
 3. Create and install the GitHub App as described below.
 4. In the Fund's repository, create the label that starts a review, under a name of your choice. Set the repository variables described below. Set `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX` to `off` until the model key and the test host are ready.
 5. Add the lists of people under `.github/dev-fund-reviewer/`.
-6. Add both workflow files in a single pull request, copied from the latest commit on the bot's `main`. Set `REVIEWER_SHA` in both to the full SHA of that commit.
-7. The teams pay for the model and give you its key, which belongs to a workspace with a spending limit. Store it in the `dfreview-model` environment. When it and the test host are ready, delete `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX`. The daily pass does not repeat a review posted before that while its report is unchanged, so have a listed reviewer start it again with `/verify`.
-8. Before the first review that counts, make the first run described below.
+6. Add both workflow files in a single pull request, copied from the latest commit on the bot's `main`. Set `REVIEWER_SHA` in both to the full SHA of that commit. Then disable `dfreview-events.yml` in the Actions tab, since from the merge on it starts reviews, which post comments.
+7. The teams pay for the model and give you its key, which belongs to a workspace with a spending limit. Store it in the `dfreview-model` environment. Then delete `DFREVIEW_AGENT`. When the test host is ready, set the two variables of `dfreview-sandbox` ("The test host" below) and delete `DFREVIEW_SANDBOX`. The daily pass does not repeat a review posted before that while its report is unchanged, so have a listed reviewer start it again with `/verify`.
+8. Make the first run described below. When it is good, enable `dfreview-events.yml` again. If it was off for more than a day, start the reviews of the reports posted or changed meanwhile with `/verify`, since the daily pass looks back 48 hours only.
 
 ## Files the Fund adds to its repository
 
@@ -54,7 +54,7 @@ No job uses more than one environment. As a result, no job has both access to th
 
 The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The writer calls no model. It posts the contents of `start.json` and `final.json` after checking them again. In `ack` it adds a reaction, or writes the status line for a delivery report by an account not linked to the grant.
 
-**A difference from the prototype:** the prototype reached the model through workload identity federation and stored no key. This version reads an API key from the `dfreview-model` environment. Switching back to federation would require changes only to the steps of the model jobs and to `Dfreview.Agent.Loop`.
+**A difference from the prototype:** the prototype reached the model through workload identity federation and stored no key. This version reads an API key from the `dfreview-model` environment. Switching back to federation would require changes only to the steps of the model jobs and to `Dfreview.Agent.Model`.
 
 ## Repository variables
 
@@ -95,9 +95,9 @@ Note that the Projects permission covers every board in the organization. Only t
 
 The test host is a single Linux machine with Docker and gVisor, hosted by Obsidian. `sandbox/README.md` explains how to set it up.
 
-The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. Obsidian adds these to `config/test-host.json` in the bot's repository by pull request. Until a key is listed there, reviews on GitHub use no build or test results.
+The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. `config/test-host.json` in the bot's repository lists both, and a review on GitHub uses only results that a key listed there signed. A TLS proxy in front of it forwards the paths that the jobs on GitHub use (`sandbox/README.md`, step 13).
 
-`DFREVIEW_HOST_URL` is the host's HTTPS address. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. It must match the value in the host's own settings.
+`DFREVIEW_HOST_URL` is the host's HTTPS address, which Obsidian gives you. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. Set it to the same address and tell Obsidian, since the host's own settings must hold the same value (`sandbox/README.md`, step 10).
 
 ## The first run
 
@@ -125,7 +125,7 @@ To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pul
 
 A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model needs a score from the held-out evaluation that is within the allowed tolerance (`eval/METHOD.md`, section 8). The bot's CI holds back a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every such change, so read these folders in the diff.
 
-Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs build the whole bot. No binary cache is set up, so every job compiles first, which takes several minutes for the whole bot.
+Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs build the whole bot. No binary cache is set up, so every job compiles first. On GitHub's runner the whole bot with its tests took seven minutes to build and the writer two and a half. In a test repository a review with the model off took 40 minutes from its first job to its comment, with the tests of each build left out.
 
 With everything it needs at run time, a build of the whole bot takes about 110 MiB and one of the writer about 80 MiB.
 

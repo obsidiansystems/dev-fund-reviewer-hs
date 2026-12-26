@@ -17,7 +17,7 @@ module Dfreview.Verify.Claims.Common
   , oneLine
   , pageTrust
   , standingAt
-  , runStarted
+  , hasLog
   , buildCommand
   , wholeWordHits
   , quoteSpan
@@ -34,7 +34,7 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isAlphaNum, isSpace)
 import Data.List (find)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
@@ -152,11 +152,10 @@ pageTrust sources facts cited answered = case (trustOf cited, trustOf answered) 
 standingAt :: Target -> Standing
 standingAt target = if targetBeforeReport target then Observed else Stated
 
--- | Whether a run started: the host keeps a log for every run it started.
-runStarted :: RunRecord -> Bool
-runStarted record = case recordLog record of
-  Just _ -> True
-  Nothing -> False
+-- | Whether a run started and its log was kept. The record of any other run
+-- has no log, and no result to cite.
+hasLog :: RunRecord -> Bool
+hasLog = isJust . recordLog
 
 -- | Whether a command is one whose exit 0 alone shows that the code builds.
 buildCommand :: Text -> Bool

@@ -12,7 +12,7 @@ A review's `sandbox` job sends the host a *plan*: the commits to build, the pack
 
 All runs of one review share a *session*. A session has:
 
-- **A disk of a fixed size.** It is an ext4 file system inside a file, mounted for the session. A run that fills it gets "no space left on device" and cannot fill the host's disk.
+- **A disk of a fixed size.** It is an ext4 file system inside a file, mounted for the session. A run that fills it gets "no space left on device" and cannot fill the host's disk. Such a run is unverified, unless it ended cleanly. The folder of a run is removed when the run ends, before the next one starts.
 - **An internal network.** It has no route out, and the host has no address on it.
 - **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to the approved package sources in `egress/approved-hosts.json` and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
 
@@ -100,4 +100,29 @@ Provisioning uploads no DAR. A run has the admin token (`LOCALNET_ADMIN_TOKEN`),
 
 No port of a review's LocalNet is open outside its session, and the session is deleted at its end. To look at one, start the same on a host that is set up, with `dfreview-host localnet open 0.9.4`. It prints the command that enters the container where a run's commands run, with the same tools, addresses, parties and tokens. It goes after an hour, or on Ctrl-C. Until then its CPU time counts towards the limit of a review that the host runs.
 
-Sessions with LocalNet 0.9.3 have run on a test machine as this section describes. The pure parts have unit tests: the pins, the reading of what `probe.sh` and `provision.sh` print, and every Docker command line. The LocalNet commands of `dfreview-host` still need a first run on a test machine. See `TODO.md` in the repository root.
+Sessions with LocalNet 0.9.3 have run on a test machine and on Obsidian's test host as this section describes. The pure parts have unit tests: the pins, the reading of what `probe.sh` and `provision.sh` print, and every Docker command line. `dfreview-host localnet pull` has run on both, `localnet pin` on the test machine and `localnet open` on Obsidian's test host. See `TODO.md` in the repository root.
+
+## What ran on Obsidian's test host
+
+The bot was built there with Nix. After every session but the one that was killed, no container, network, volume or folder was left.
+
+| What was tried | What came of it |
+|---|---|
+| `dfreview-host setup units`, `reap` and `check`, with the images there already | `reap` found nothing to remove, and `check` ended with `ready`. |
+| One run in each language but Daml, on public projects that belong to no milestone | The tests of Go (1), Python (762), Node.js with Yarn 4 (128), Rust (1,165) and Java with Maven (2) passed. The commands of Kotlin with Gradle and Scala with sbt exited 0. |
+| Dry runs of issues 313 and 478 with the model off, for Daml, npm and pnpm | Of issue 313, the 100 tests of the Daml packages passed, npm built the website, and the tests of two npm projects passed (87 and 234). Of issue 478, 1,407 tests run by pnpm passed, the record says which package did not compile, and npm built two templates. |
+| A test phase, seen from inside | It ran on gVisor's kernel as user 1000, with no capability, no network, no Docker socket and no secret. It could not write to `/etc`, `/usr` or `/opt`, change a file's owner or mount a file system. |
+| The same phase, seen from the host | Its container ran under `runsc` in the slice, with a read-only root, no capability, no new privileges, 8 GiB of memory, 4 CPUs and 4,096 processes. The session's proxy ran as an unprivileged user, with 512 MiB of memory. |
+| The egress network | Port 443 of the internet answered. Port 80, a cloud's metadata address and the host's own SSH did not. |
+| A fetch that asked for a web page, a bare address, that metadata address and a package registry that its project does not use | The proxy refused them, and the run's record names them. |
+| A runtime other than gVisor's, and one that Docker does not have | No run started, and the records say why. |
+| Limits that one run can reach, each lowered until a run did: memory, processes, the session's disk, the time of a step, a log's length | A run that a limit stopped is unverified, and its record gives the reason. At the limit of processes it says only that the command did not end cleanly, for a reason the log does not show. A log is cut at its limit, and the run goes on. |
+| Limits on all runs of a review together, lowered in the same way: their time, how many of them the model may ask for, CPU time, downloads | The runs left did not start, and each record says why. The run whose fetch reached the limit of downloads did not go on to its command. |
+| LocalNet 0.9.3, with the repository of issue 554 | Two runs on LocalNet passed, with 23 and 5 tests, of which 20 and 4 only printed that they skipped their work. Two runs without a node passed too. |
+| The same, with an address of the host put on the run network on purpose | The probe failed at the gateway. The two runs on LocalNet did not start, and their records say so. The two without a node passed. |
+| The same as at first, once more | All four runs passed again. |
+| `dfreview-host localnet open`, once until its minutes were over and twice until Ctrl-C | The command that it prints entered the container. The JSON Ledger API of the three participants answered there, and so did the token registry. |
+| `dfreview-host reap`, after a session was killed | It removed the two containers, the network and the folder that were left. |
+| A dry run of issue 554 with the model, its builds and tests on this host | The comment lists three runs with their logs: the repository's own `cargo test` (100 tests passed, 28 of them only printed that they skipped), and the two that the model asked for, the tests with every feature (113 and 29) and the live tests on LocalNet (23 and 20). The model cost USD 4.84. |
+| The service, as a systemd unit | It listens on the machine itself only, behind a TLS proxy that forwards the paths of step 13. A request from outside without a token got 401, and one for a plan that nobody sent 404. `config/test-host.json` lists its key. |
+| A review on GitHub, in a test repository with the model off | Its sandbox job sent the plan with the token that GitHub gave it. The tests of a Python project (762) and a Go project (1) passed, and the assess and verify jobs accepted the result that the host signed. |

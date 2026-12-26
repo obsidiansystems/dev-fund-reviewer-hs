@@ -148,7 +148,7 @@ instance FromJSON HostKeys where
         publicKey <- k .: "publicKey"
         pure HostKey{hostKeyId = ident, hostKeyPublicKey = publicKey}
 
--- | The keys a review accepts a test result from. Empty until the host is
--- set up: a review on GitHub then uses no build or test result.
+-- | The keys a review accepts a test result from. With none, a review on
+-- GitHub uses no build or test result.
 loadHostKeys :: Root -> IO [HostKey]
 loadHostKeys root = getHostKeys <$> loadJson root "config/test-host.json"

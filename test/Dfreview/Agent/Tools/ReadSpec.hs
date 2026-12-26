@@ -377,7 +377,7 @@ spec = do
 
     it "refuses a run whose log is not there" $
       callIn start{agentSources = sources{sourceLog = \_ -> pure Nothing}} readRunLogTool [("run_id", "a1"), ("start_line", "1"), ("end_line", "")]
-        `shouldReturn` object ["error" .= String "the log of run a1 is not there"]
+        `shouldReturn` object ["error" .= String "the log of run a1 is not there with the digest the test host signed"]
 
 -- | What a tool answers to one call with these fields, before any other call.
 call :: Tool AgentState -> [(Key, Text)] -> IO Value

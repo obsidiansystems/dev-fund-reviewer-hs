@@ -9,8 +9,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, addUTCTime)
+import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Config (Root (..), commentMarker)
-import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
+import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), hostDeadline, loadLimits)
 import Dfreview.Environment (inActions, withVariable)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Http (newHttp)
@@ -213,7 +214,7 @@ spec = do
         Just write -> do
           commentWriteId write `shouldBe` Just 55
           statusLineOf (bodyOf write)
-            `shouldBe` "The latest run (9) could not finish. An earlier review, if any, stays below."
+            `shouldBe` "Run 9 could not finish; `/verify` repeats it. Any earlier review is below."
 
   describe "startArtifact of a measurement" $ do
     let artifact = startArtifact facts (Start measurementRequest)
@@ -366,6 +367,13 @@ spec = do
                    , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
                    ]
       filter ("run=" `T.isPrefixOf`) (T.lines written) `shouldBe` ["run=true", "run=false"]
+
+    it "gives the workflow the time until which it waits for the test host" $ do
+      let start = options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing}
+      limits <- limitsTestEnvironment <$> loadLimits (Root ".")
+      (artifacts, written) <- startsOn (withReviews [] (issueAnswers at 7 "" [])) [start]
+      filter ("host_deadline=" `T.isPrefixOf`) (T.lines written)
+        `shouldBe` ["host_deadline=" <> T.pack (iso8601Show (hostDeadline limits (startDeadline artifact))) | artifact <- artifacts]
 
     it "links to the grant the author of a posted report whom a listed reviewer's /verify names, and says that it does not link one without a report" $ do
       let posted = issueComment at 7 1 "dev-two" ("Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 " <> T.replicate 300 "a")

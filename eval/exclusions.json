@@ -244,7 +244,7 @@
       }
     },
     "development": {
-      "reason": "Threads read while building or measuring the bot. Each piece of work that reads a milestone issue's comments appends one entry per issue: {\"issue\", \"date\", \"by\", \"what\"}. Committee work is not logged: a team member who reads or comments on other teams' milestones as a Tech & Ops voting member, and writes nothing in knowledge/, criteria/, prompts/, config/, calibration/ or the gates before the freeze (eval/METHOD.md section 3, proposed).",
+      "reason": "Threads read while building or measuring the bot. Each piece of work that reads a milestone issue's comments appends one entry per issue: {\"issue\", \"date\", \"by\", \"what\"}. Committee work is not logged: a team member who reads or comments on other teams' milestones as a Tech & Ops voting member, and writes nothing in knowledge/, criteria/, prompts/, config/, calibration/ or the gates before the freeze (eval/METHOD.md section 2, proposed).",
       "source": "research notes of 2026-10-28 (not in the repository); later entries by the work that read each thread",
       "entries": [
         {"issue": 200, "date": "2026-10-28", "by": "evidence checklist research, 2026-10-28 (research note checklist.md section 8)", "what": "read the body and every comment to build the evidence checklist"},

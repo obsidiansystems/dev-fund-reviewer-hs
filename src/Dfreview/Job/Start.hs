@@ -28,12 +28,12 @@ import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, addUTCTime, getCurrentTime)
+import Data.Time (UTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (inGitHubActions, writeOutput)
 import Dfreview.Artifact qualified as Artifact
 import Dfreview.Config (toolVersion)
-import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
+import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), hostDeadline, minutesAfter)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
 import Dfreview.Job.Route (startLine)
@@ -136,7 +136,7 @@ startJob env options = do
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
-  writeOutput "deadline" (T.pack (iso8601Show (startDeadline artifact)))
+  writeOutput "host_deadline" (T.pack (iso8601Show (hostDeadline (limitsTestEnvironment (envLimits env)) (startDeadline artifact))))
   pure artifact
 
 -- | What the start writes, with a review that would start held to both daily
@@ -252,9 +252,9 @@ started facts request =
       | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = cutToFit (withStatusAndState state status oldBody)}
       | otherwise = Nothing
     failureText =
-      "The latest run ("
+      "Run "
         <> T.pack (show (optRunId options))
-        <> ") could not finish. An earlier review, if any, stays below."
+        <> " could not finish; `/verify` repeats it. Any earlier review is below."
     reaction = do
       word <- reactionWord <$> requestReaction request
       cid <- requestCommentId request
@@ -279,7 +279,7 @@ baseArtifact facts run go reason =
     , startRun = run
     , startGo = go
     , startReason = reason
-    , startDeadline = addUTCTime (fromIntegral (startFactsReviewMinutes facts) * 60) (startFactsAt facts)
+    , startDeadline = minutesAfter (startFactsReviewMinutes facts) (startFactsAt facts)
     , startAsOf = optAsOf options
     , startBot = startFactsBot facts
     , startState = whoState (startFactsWho facts)

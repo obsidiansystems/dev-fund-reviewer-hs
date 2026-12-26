@@ -121,8 +121,8 @@ splitRef folder parts names
       [k] -> Right (refAt k)
       []
         | any (isHash 7) (take 1 parts) -> Right (refAt 1)
-        | otherwise -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
-      _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
+        | otherwise -> Left "the link names no branch, tag or commit of the repository"
+      _ -> Left "the bot cannot tell which branch or tag the link names: more than one fits"
   where
     refAt k = (joinPath (take k parts), joinPath (drop k parts))
 

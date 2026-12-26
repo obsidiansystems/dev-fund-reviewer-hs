@@ -79,5 +79,5 @@ spec = do
 
   describe "reviewRunning" $
     it "sees the line a review's start writes, and not the line of a run that ended nor a review without one" $
-      map (reviewRunning . (commentMarker <>)) ["\nstate\n" <> statusLine (run ByDaily Nothing) <> "\nReport.", "\nstate\n**Status:** The latest run (9) could not finish.\nReport.", "\nstate\nReport."]
+      map (reviewRunning . (commentMarker <>)) ["\nstate\n" <> statusLine (run ByDaily Nothing) <> "\nReport.", "\nstate\n**Status:** Run 9 could not finish.\nReport.", "\nstate\nReport."]
         `shouldBe` [True, False, False]

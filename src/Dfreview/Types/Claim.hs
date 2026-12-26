@@ -18,6 +18,7 @@ module Dfreview.Types.Claim
   , Standing (..)
   , VerifiedClaim (..)
   , isReportText
+  , reasonOf
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.!=), (.:), (.:?), (.=))
@@ -243,8 +244,7 @@ instance ToJSON Trust where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
 
 -- | What a confirmed claim can do for a verdict. The claim checker sets it
--- when it opens the source; the verdict rules read nothing else but, for
--- the outcome of a run, its record.
+-- when it opens the source, and the verdict rules go by it.
 data Standing
   = -- | A fact the bot read or ran itself, at a time the team cannot
     -- choose. Only such a fact can support a Met verdict.
@@ -289,3 +289,10 @@ isReportText :: VerifiedClaim -> Bool
 isReportText claim = case claimInput claim of
   ReportText{} -> True
   _ -> False
+
+-- | Why a claim says that something could not be verified. A claim that
+-- names a source has no such reason.
+reasonOf :: VerifiedClaim -> Maybe Reason
+reasonOf claim = case claimInput claim of
+  NotVerifiable reason _ -> Just reason
+  _ -> Nothing

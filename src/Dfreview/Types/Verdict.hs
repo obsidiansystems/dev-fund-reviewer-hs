@@ -40,7 +40,7 @@ verdictLabel = \case
 
 -- | The name of the not-refuted reason: a verdict the refute pass did not check.
 notRefuted :: Text
-notRefuted = "The second pass did not check this verdict."
+notRefuted = "The second pass did not check the first verdict."
 
 -- | The name of the not-reached reason: a criterion no pass gave a verdict.
 notReached :: Text

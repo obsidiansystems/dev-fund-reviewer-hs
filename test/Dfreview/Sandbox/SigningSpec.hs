@@ -12,8 +12,9 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Base64 qualified as Base64
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
-import Dfreview.Config (HostKey (..))
+import Dfreview.Config (HostKey (..), Root (..), loadHostKeys)
 import Dfreview.Sandbox.Signing (acceptResult, keyIdOf, planDigest, signResult)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (Plan (..), SandboxResult (..), Signed (..))
@@ -56,6 +57,13 @@ spec = describe "Dfreview.Sandbox.Signing" $ do
       acceptResult [key] False samplePlan signed `shouldSatisfy` isLeft
       acceptResult [key] True samplePlan signed `shouldBe` Right sampleResult
 
+  describe "config/test-host.json" $
+    it "lists at least one key, and each under the id made from its bytes" $ do
+      keys <- loadHostKeys (Root ".")
+      keys `shouldSatisfy` (not . null)
+      traverse (fmap keyIdOf . Base64.decodeBase64Untyped . TE.encodeUtf8 . hostKeyPublicKey) keys
+        `shouldBe` Right (map hostKeyId keys)
+
 -- | Runs a check with a fresh Ed25519 key pair, secret and matching host
 -- key, so nothing is fixed across runs.
 withKey :: (Ed.SecretKey -> HostKey -> IO ()) -> IO ()
@@ -83,7 +91,7 @@ samplePlan =
     , planRun = 1
     , planAttempt = 1
     , planDeadline = UTCTime (fromGregorian 2026 1 1) (secondsToDiffTime 0)
-    , planTargets = [Target "owner/name" "abc123" "the report names it" False True]
+    , planTargets = [Target "owner/name" "abc123" "the report names it" False True []]
     , planPackages = []
     , planQueued = []
     }

@@ -17,7 +17,7 @@ import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..), readAnswer)
 import Dfreview.StandIn (Call (..), answering, answeringPages, asking, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (NamedCommit (..), ReportComment (..), Target (..))
 import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
@@ -321,6 +321,16 @@ spec = do
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
       paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0", "/repos/acme/widget/commits/" <> suiteSha <> "/check-suites?per_page=100"]
 
+    it "keeps the commit of each other version the report names beside the newest one, once, with the first words the report has for it, and none when it names no other" $ do
+      let versions call
+            | any (`T.isSuffixOf` callPath call) ["/commits/v1.1.0", "/commits/eee0123456789abcdef0123456789abcdef01234"] =
+                (200, recorded "{\"sha\": \"eee0123456789abcdef0123456789abcdef01234\", \"commit\": {\"committer\": {\"date\": \"2026-01-01T00:00:00Z\"}}}")
+            | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
+          beside names = targetAlsoNamed . fst . fst <$> asking versions (\gh -> deliveredTarget Map.empty gh (at "2026-01-05T00:00:00Z") "acme/widget" (map ("https://github.com/acme/widget/" <>) names) "" [])
+      beside ["releases/tag/v1.1.0", "releases/tag/v1.2.0", "commit/eee0123456789abcdef0123456789abcdef01234"]
+        `shouldReturn` [NamedCommit{namedSha = "eee0123456789abcdef0123456789abcdef01234", namedHow = "release v1.1.0"}]
+      beside ["releases/tag/v1.2.0"] `shouldReturn` []
+
     it "leaves the check unverified for a commit its committer dated before the report but GitHub first saw after it, by a check suite and a push, as when a tag is moved" $ do
       ((target, refCheck), _) <- delivering (commitAt "2026-01-01T00:00:00Z") "2026-01-02T12:00:00Z"
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, False, Unverified)
@@ -353,7 +363,7 @@ spec = do
             | otherwise = widget (404, Null) call
       ((target, _), _) <- linking listed [] "2026-01-01T12:00:00Z"
       (targetSha target, targetHow target, targetBeforeReport target)
-        `shouldBe` ("aaa0123456789abcdef0123456789abcdef01234", "last commit its committer dated before the delivery report's last change on 2026-01-01", False)
+        `shouldBe` ("aaa0123456789abcdef0123456789abcdef01234", "last commit dated before the delivery report's last change on 2026-01-01", False)
 
     it "delivers the commit of a version the report says is published, and fails nothing when the repository has no tag for it" $ do
       (target, _) <- stating "" (commitAt "2026-01-02T00:00:00Z")
@@ -378,11 +388,11 @@ spec = do
   describe "guessedTarget" $ do
     it "takes a branch head as there by the report when a time of GitHub's own shows it, by a push or a check suite, and not when only the date its committer set does" $
       map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead pushedSha True True posted, BranchHead (whole "aaa") False True posted, BranchHead (whole "aaa") False False posted]
-        `shouldBe` [("head of the default branch at the delivery report's last change on 2026-01-05", True), ("last commit its committer dated before the delivery report's last change on 2026-01-05", True), ("last commit its committer dated before the delivery report's last change on 2026-01-05", False)]
+        `shouldBe` [("head of the default branch at the delivery report's last change on 2026-01-05", True), ("last commit dated before the delivery report's last change on 2026-01-05", True), ("last commit dated before the delivery report's last change on 2026-01-05", False)]
 
     it "says in the check why the version is not fixed and which commit the checks use, with the day of the report" $
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "aaa0123456789abcdef0123456789abcdef01234" False False posted))))
-        `shouldBe` "The delivery report names no tag or commit that acme/sdk had by the time of the report, so the delivered version is not fixed. Checks use the last commit its committer dated before the delivery report's last change on 2026-01-05, aaa012345678."
+        `shouldBe` "The delivery report names no tag or commit that acme/sdk had by the time of the report, so the delivered version is not known. Checks use the last commit dated before the delivery report's last change on 2026-01-05, aaa012345678."
 
     it "fails the check when the repository has none of the tags and commits the report cites, and still takes the branch head, but not when no commit of it could be read" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0"]

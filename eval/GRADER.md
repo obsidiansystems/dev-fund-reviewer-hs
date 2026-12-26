@@ -63,14 +63,14 @@ You, or somebody from outside both teams whom you name, start the run in the Fun
 
 The run posts nothing and may take up to 120 minutes (`config/limits.json`). It does not count when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
 
-When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
+When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. Without a `dfreview-final` the review failed, so start it again. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
 
 ```
 mkdir -p runs/554
 for name in start checks evidence sandbox assess final; do unzip dfreview-$name.zip -d runs/554 && rm dfreview-$name.zip; done
 ```
 
-The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order.
+The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order. But first run `grep -c '"model": ""' runs/554/verdicts.json`. If it prints `1`, the model gave no verdicts, for example because the key had reached its spending limit, and the run has to be started again.
 
 ### On a machine of your own
 
@@ -108,7 +108,7 @@ A criterion from `test/fixtures/eval-run/checks.json`, as step 1 gives it, and a
 {"id": "A1", "kind": "acceptance", "line": 1, "note": "", "text": "The tool runs.", "verdict": "met", "checkable": true, "qualityCall": false}
 ```
 
-Your marks decide when the bot agrees with you (`eval/METHOD.md`, section 7). It agrees when the criterion needs a quality call and it gave a heads-up, or when the criterion could not have been checked and it said "Can't verify", or else when it gave your verdict.
+Your marks decide when the bot agrees with you (`eval/METHOD.md`, section 7). It agrees when the criterion needs a quality call and it gave a heads-up, or when the criterion could not have been checked and it said "Can't verify", or when the criterion needs no quality call and it gave the same "Met", "Partly met" or "Not met" as you.
 
 When `stratum` is `sent-back`, list in `problems` the problems that the reviewers raised. Read their comments after the delivery comment. The `target` of a problem is the id of a criterion, or of an item of the evidence checklist (`criteria/evidence-checklist.json`). From `test/Dfreview/Eval/ScoreSpec.hs`:
 
@@ -150,7 +150,7 @@ One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs`):
 
 - A verdict: `{"id": "verdict:A1", "item": "A1", "kind": "verdict", "note": "", "text": "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."}`. Open the source. If the README at the delivered commit shows the command, the line is `correct`.
 - A heads-up, of the kind `verdict` too: `"text": "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."`. It is `correct` if the bot checked what it says it checked and found what it says it found.
-- A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check this verdict.`, is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a private repository, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
+- A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check the first verdict.`, is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a private repository, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
 - An evidence item: `{"id": "evidence:EC-01", "item": "EC-01", "kind": "evidence", "note": "", "text": "Release link: missing. The report does not link the release. Add a link to the release."}`. It is `correct` if the report, up to the cutoff, links no release, and `wrong` if it does.
 - An evidence item that the bot did not decide: `{"id": "evidence:EC-G1", "item": "EC-G1", "kind": "evidence", "note": "", "text": "The evidence check did not decide these. The delivered version: not decided. Name a release."}`. It is `correct` if the report, up to the cutoff, names no release, and `wrong` if it does.
 - A gate: `{"id": "gate:G1", "item": "G1", "kind": "gate", "note": "", "text": "**Gate one**: Pass. The committee accepted the proposal."}`. It is `correct` if the committee accepted the proposal. A run with a cutoff runs no gates, so only the review of this grant's own milestone has gate lines.
