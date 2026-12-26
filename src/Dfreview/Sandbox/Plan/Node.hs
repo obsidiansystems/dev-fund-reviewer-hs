@@ -121,7 +121,10 @@ shimsOnPath = \case
 -- @node_modules@ so that the project does not build. Phase 2 puts the whole
 -- file back.
 keepLayout :: Text
-keepLayout = "if [ -f /w/held/.npmrc ]; then grep -E '" <> layoutSetting <> "' /w/held/.npmrc > .npmrc || true; fi"
+keepLayout = "if [ -f " <> held <> " ]; then grep -E '" <> layoutSetting <> "' " <> held <> " > .npmrc || true; fi"
+  where
+    -- the file held from the folder the install runs in, the root or a project's own
+    held = "\"/w/held${PWD#/w/src}/.npmrc\""
 
 -- | A line of a @.npmrc@ that says how npm or pnpm lays out
 -- @node_modules@ or resolves peer dependencies and workspace packages. No

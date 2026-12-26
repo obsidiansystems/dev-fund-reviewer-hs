@@ -7,15 +7,17 @@ module Dfreview.Sandbox.Project
   , filesFound
   , filesOf
   , hasFile
+  , filesIn
   , wantedFiles
   , damlFiles
   , packageCap
   , insideRepository
   , folderFiles
+  , projectFolders
   ) where
 
 import Data.Char (isAlphaNum, isAscii)
-import Data.List (isPrefixOf, sortOn)
+import Data.List (isPrefixOf, nubBy, sortOn, stripPrefix)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
@@ -48,37 +50,26 @@ filesOf path files = Map.lookup path (projectMap files)
 hasFile :: FilePath -> ProjectFiles -> Bool
 hasFile path files = isJust (filesOf path files)
 
+-- | The build files of the project in a folder, as its planner reads those
+-- of a root. A Daml package's are left out: the Daml packages in folders
+-- are built together.
+filesIn :: FilePath -> ProjectFiles -> ProjectFiles
+filesIn folder files = ProjectFiles (Map.fromList inFolder) Nothing
+  where
+    inFolder =
+      [ (path, text)
+      | (full, text) <- Map.toList (projectMap files)
+      , Just path <- [stripPrefix (folder <> "/") full]
+      , path `notElem` damlFiles
+      ]
+
 -- | Every file the bot reads of a repository root at its commit, to plan
 -- its runs: build files, the version files that may pin a Splice version,
 -- and the READMEs, which may pin one too. A path that is not in the
 -- repository simply comes back as missing.
 wantedFiles :: [FilePath]
-wantedFiles = builds <> versions <> readmes
+wantedFiles = plannerFiles <> damlFiles <> versions <> readmes
   where
-    builds =
-      [ "package.json"
-      , "package-lock.json"
-      , "npm-shrinkwrap.json"
-      , "pnpm-lock.yaml"
-      , "yarn.lock"
-      , "Cargo.toml"
-      , "Cargo.lock"
-      , "rust-toolchain"
-      , "rust-toolchain.toml"
-      , "go.mod"
-      , "pyproject.toml"
-      , "setup.py"
-      , "requirements.txt"
-      , "pytest.ini"
-      , "conftest.py"
-      , "daml.yaml"
-      , "multi-package.yaml"
-      , "pom.xml"
-      , "build.gradle"
-      , "build.gradle.kts"
-      , "build.sbt"
-      , "gradle/wrapper/gradle-wrapper.properties"
-      ]
     versions =
       [ ".env"
       , "quickstart/.env"
@@ -89,6 +80,21 @@ wantedFiles = builds <> versions <> readmes
       , "scripts/src/lib/version-config.json"
       ]
     readmes = ["README.md", "README.rst", "README.adoc", "readme.md", "Readme.md"]
+
+-- | The files that the planners read of a project other than a Daml one, in
+-- the root or in its folder.
+plannerFiles :: [FilePath]
+plannerFiles = "package.json" : lockFiles <> buildFiles <> others
+  where
+    others =
+      [ "Cargo.lock"
+      , "rust-toolchain"
+      , "rust-toolchain.toml"
+      , "requirements.txt"
+      , "pytest.ini"
+      , "conftest.py"
+      , "gradle/wrapper/gradle-wrapper.properties"
+      ]
 
 -- | The build files that exist of the paths read.
 filesFound :: [(FilePath, Maybe Text)] -> ProjectFiles
@@ -101,6 +107,15 @@ filesFound found = ProjectFiles (Map.fromList (mapMaybe pick found)) Nothing
 damlFiles :: [FilePath]
 damlFiles = ["daml.yaml", "multi-package.yaml"]
 
+-- | The build files of a Rust, Python, Go, Maven, Gradle or sbt project.
+buildFiles :: [FilePath]
+buildFiles = ["Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"]
+
+-- | The lock files of a Node project, which a package of a workspace or a
+-- template seldom has.
+lockFiles :: [FilePath]
+lockFiles = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"]
+
 -- | The folders, by name at any depth, that hold no project of the
 -- delivery's own: those a search of its code skips too, other people's
 -- code, test material and templates.
@@ -112,12 +127,18 @@ leftOut = skipFolders <> ["vendored", "third_party", "testdata", "test-data", "f
 packageCap :: Int
 packageCap = 10
 
+-- | The most projects in folders, besides the Daml packages, that the review
+-- runs.
+folderCap :: Int
+folderCap = 3
+
 -- | The build files in folders that the review reads, given every path of a
 -- repository: when its root holds no Daml project, each folder's
 -- @multi-package.yaml@, which stands for the packages it lists, and the
--- other packages' @daml.yaml@, 'packageCap' at most.
+-- other packages' @daml.yaml@, 'packageCap' at most; then the other build
+-- files of the folders 'projectFolders' takes.
 folderFiles :: Set FilePath -> [FilePath]
-folderFiles paths = daml
+folderFiles paths = daml <> [folder </> name | folder <- projectFolders paths, name <- plannerFiles, has folder name]
   where
     has = holdsFile paths
     found = folders paths
@@ -126,6 +147,19 @@ folderFiles paths = daml
     daml
       | any (`Set.member` paths) damlFiles = []
       | otherwise = take packageCap (map (</> "multi-package.yaml") projects <> map (</> "daml.yaml") packages)
+
+-- | The folders of the projects of Node, Rust, Python, Go, Maven, Gradle or
+-- sbt that the review runs, 'folderCap' at most, given every path of a
+-- repository, the fewest path parts first; none when its root holds a build
+-- file. A Node project needs one of 'lockFiles'. A folder inside one taken
+-- is not taken again.
+projectFolders :: Set FilePath -> [FilePath]
+projectFolders paths
+  | any (`Set.member` paths) ("package.json" : buildFiles <> damlFiles) = []
+  | otherwise = take folderCap (nubBy holds (filter project (folders paths)))
+  where
+    has = holdsFile paths
+    project folder = any (has folder) buildFiles || has folder "package.json" && any (has folder) lockFiles
 
 -- | The folders of a repository that the review may take, given its paths:
 -- the fewest path parts first, then by name. A hidden folder is not taken,

@@ -43,7 +43,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "moves aside the files that could redirect a download or run the repository's code" $ do
       let command = cloneCommand "example/repo" "v1.2.3"
-      command `shouldSatisfy` T.isInfixOf "for f in .cargo/config .cargo/config.toml .npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs"
+      command `shouldSatisfy` T.isInfixOf "for f in '.cargo/config' '.cargo/config.toml' '.npmrc' '.yarnrc' '.yarnrc.yml' '.pnpmfile.cjs'"
       command `shouldSatisfy` T.isInfixOf "mv \"$f\" \"/w/held/$f\""
 
     it "plans no run for a repository or commit whose name is not safe on a command line" $ do
@@ -66,7 +66,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "runs npm ci without scripts, npm install when that fails, then the scripts, the build and the tests offline" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"jest\"}}"), ("package-lock.json", "{}")])
-      plannedFetch run `shouldSatisfy` T.isSuffixOf " /w/held/.npmrc > .npmrc || true; fi && { npm ci --ignore-scripts --no-audit --no-fund || { echo '[dfreview] npm ci failed, so npm install runs'; npm install --ignore-scripts --no-audit --no-fund; }; }"
+      plannedFetch run `shouldSatisfy` T.isSuffixOf " \"/w/held${PWD#/w/src}/.npmrc\" > .npmrc || true; fi && { npm ci --ignore-scripts --no-audit --no-fund || { echo '[dfreview] npm ci failed, so npm install runs'; npm install --ignore-scripts --no-audit --no-fund; }; }"
       plannedTest run
         `shouldBe` inRepository
           <> "export PATH=/opt/toolchains/node22/bin:$PATH npm_config_nodedir=/opt/toolchains/node22"
@@ -183,10 +183,24 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       [run] <- pure (planned [("build.gradle", "plugins { id 'java' }\n")])
       plannedFetch run `shouldSatisfy` T.isInfixOf "testLogging.exceptionFormat = \"full\" } }' > /w/gradle/init.d/dfreview.gradle"
 
+    it "runs one project of a folder in that folder, with the folder's held files moved aside as the root's are, and apart from the folder's Daml package" $ do
+      [run] <- pure (listed [] [("services/api/go.mod", "module x\n\ngo 1.26\n")])
+      plannedRepo run `shouldBe` "example/repo at 0123456789abcdef0123456789abcdef01234567 (services/api)"
+      plannedFetch run `shouldSatisfy` T.isInfixOf " && for f in 'services/.cargo/config' 'services/.cargo/config.toml' 'services/.npmrc' "
+      plannedFetch run `shouldSatisfy` T.isInfixOf " && for f in 'services/api/.cargo/config' 'services/api/.cargo/config.toml' 'services/api/.npmrc' "
+      plannedFetch run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && go mod download"
+      plannedTest run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off && go test ./..."
+      map plannedCommand (listed [] [("a/daml.yaml", ""), ("a/pom.xml", ""), ("b/go.mod", "module x\n"), ("b/pom.xml", "")]) `shouldBe` ["dpm test", "mvn test", "go test"]
+
+    it "builds the Daml packages of folders beside a build in the root, and then no other project of a folder" $
+      map plannedCommand (listed [] [("Cargo.toml", "[package]\n"), ("a/daml.yaml", ""), ("b/go.mod", "module x\n")]) `shouldBe` ["cargo test", "dpm test"]
+
     it "gives a repository with two builds two runs with different ids" $ do
       let runs = planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")]
+          different ids = length ids == 2 && take 1 ids /= drop 1 ids
       map plannedCommand runs `shouldBe` ["cargo test", "dpm test"]
-      map plannedId runs `shouldSatisfy` (\ids -> length ids == 2 && take 1 ids /= drop 1 ids)
+      map plannedId runs `shouldSatisfy` different
+      map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
 
   describe "a run the model asked for" $ do
     let asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
@@ -293,6 +307,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     folderFiles (Set.fromList ["daml.yaml", "examples/pool/daml.yaml"]) `shouldBe` []
     let package name = name : "/daml.yaml"
     folderFiles (Set.fromList (map package ['a' .. 'k'])) `shouldBe` map package ['a' .. 'j']
+
+  it "reads at most three other projects of folders when the root holds no build, the fewest path parts first, none inside another and no Node project without its lock file" $ do
+    let paths = Set.fromList ["README.md", "api/go.mod", "api/sub/go.mod", "api2/site/package.json", "api2/site/package-lock.json", "lib/package.json", "tools/cli/Cargo.toml", "web/package.json", "web/package-lock.json"]
+    projectFolders paths `shouldBe` ["api", "web", "api2/site"]
+    folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/package-lock.json"]
+    [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
 
   it "names for each of the delivery's own runs the LocalNet version it may run once more on, or why there is none, and nothing for a requested run" $ do
     let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) (planWith [target, target{targetRepo = "example/other"}] [] [queued CargoTest []]))

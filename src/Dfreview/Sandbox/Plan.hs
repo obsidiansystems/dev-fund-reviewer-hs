@@ -43,13 +43,14 @@ import Dfreview.Sandbox.Plan.Node (nodePlan)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles, damlFiles, filesOf, hasFile)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, filesIn, filesOf, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
 import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), ownIdOf, queuedIdOf, subjectOf)
 import Dfreview.Types.Sandbox qualified as Sandbox
+import System.FilePath (splitDirectories, (</>))
 
 -- | Configuration files that a repository may contain and that tell a
 -- package manager where to download from, or make it run code of the
@@ -74,7 +75,7 @@ heldFiles =
 -- @\/w\/src@, print the commit that was checked out, and move the
 -- 'heldFiles' aside. It leaves the shell in @\/w\/src@.
 cloneCommand :: Text -> Text -> Text
-cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdConfig])
+cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdIn ""])
   where
     url = shellQuote ("https://github.com/" <> repo <> ".git")
     fetchRef
@@ -92,10 +93,14 @@ cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdConfig])
           , "echo \"SHA=$(git rev-parse HEAD)\""
           , "git checkout -q HEAD"
           ]
-    holdConfig =
-      "for f in "
-        <> T.unwords heldFiles
-        <> "; do if [ -e \"$f\" ]; then mkdir -p \"/w/held/$(dirname \"$f\")\" && mv \"$f\" \"/w/held/$f\"; fi; done"
+
+-- | Move the 'heldFiles' of a folder aside to the same path under
+-- @\/w\/held@. The root is the folder with an empty path.
+holdIn :: FilePath -> Text
+holdIn folder =
+  "for f in "
+    <> T.unwords [shellQuote (T.pack (folder </> T.unpack file)) | file <- heldFiles]
+    <> "; do if [ -e \"$f\" ]; then mkdir -p \"/w/held/$(dirname \"$f\")\" && mv \"$f\" \"/w/held/$f\"; fi; done"
 
 -- | The start of phase 1 of a run that clones nothing: an empty
 -- @\/w\/src@. It leaves the shell there, as 'cloneCommand' does.
@@ -132,19 +137,37 @@ ownPlans imageSdks target files =
     sbt = [(" (sbt)", sbtPlan) | hasAny ["build.sbt"]]
 
 -- | The runs the review makes of one delivered repository by itself: those
--- of its root, and one of the Daml packages in its folders when its root
--- holds no Daml project. A repository or commit whose name is not safe to
--- put on a command line gets none.
+-- of its root, one of the Daml packages in its folders when its root holds
+-- no Daml project, and one in each folder that
+-- 'Dfreview.Sandbox.Project.projectFolders' takes, which moves that
+-- folder's held files aside as well. A repository or commit whose name is
+-- not safe to put on a command line gets none.
 planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
 planRepo imageSdks target files
   | not (cloneable target) = []
   | otherwise =
       [ run{plannedId = ownIdOf "repo" (plannedRepo run)}
-      | (label, plan) <- ownPlans imageSdks target files <> daml
+      | (label, plan) <- ownPlans imageSdks target files <> daml <> folders
       , let run = plannedRun target (subjectOf target <> label) plan (langCommand plan) (langTest plan)
       ]
   where
-    daml = [(" (Daml)", plan) | plan <- maybeToList (foldersPlan imageSdks files)]
+    -- the name of a folder that is taken holds no blank, so none has this label
+    daml = [(" (Daml packages)", plan) | plan <- maybeToList (foldersPlan imageSdks files)]
+    folders =
+      [ (" (" <> T.pack folder <> ")", inFolder folder plan)
+      | folder <- maybe [] projectFolders (projectPaths files)
+      , (_, plan) <- take 1 (ownPlans imageSdks target (filesIn folder files))
+      ]
+    -- Cargo and Yarn also read the settings of every folder above the one
+    -- they run in, so the held files of each folder down to the project's
+    -- go aside too.
+    inFolder folder plan =
+      plan
+        { langFetch = map holdIn (scanl1 (</>) (splitDirectories folder)) <> [enter] <> langFetch plan
+        , langSetup = enter : langSetup plan
+        }
+      where
+        enter = "cd " <> shellQuote (T.pack folder)
 
 cloneable :: Target -> Bool
 cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
