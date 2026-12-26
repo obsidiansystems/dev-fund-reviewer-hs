@@ -2,7 +2,7 @@
 -- repositories: what phase 1 downloads, and what phase 2 runs and where.
 module Dfreview.Sandbox.PlanSpec (spec, limits) where
 
-import Data.Aeson (object, (.=))
+import Data.Aeson (Value (..), object, (.=))
 import Data.Either (isRight)
 import Data.Foldable (forM_)
 import Data.Map.Strict qualified as Map
@@ -10,16 +10,18 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Dfreview.Job.Sandbox (filesAt)
 import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Common (LangPlan (..))
-import Dfreview.Sandbox.Plan.Daml (damlPackages, packageFiles)
-import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch)
+import Dfreview.Sandbox.Plan.Daml (damlPackages, foldersPlan, packageFiles)
+import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
 import Dfreview.Sandbox.SigningSpec (samplePlan)
+import Dfreview.StandIn (Call (..), asking)
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..))
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..))
@@ -49,6 +51,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "plans no run for a repository or commit whose name is not safe on a command line" $ do
       planRepo [] target{targetRepo = "has space"} emptyFiles `shouldBe` []
       planRepo [] target{targetSha = "rm -rf /"} emptyFiles `shouldBe` []
+
+  describe "cloneable" $
+    it "holds for a repository at a commit or a tag, and not where the name of the repository or of the commit is not safe on a command line" $
+      map cloneable [target, target{targetSha = "v1.2.3"}, target{targetRepo = "../escape"}, target{targetSha = "--upload-pack=x"}]
+        `shouldBe` [True, True, False, False]
 
   describe "a repository's own runs" $ do
     it "runs cargo in the repository, with the image's Rust when nothing is pinned" $ do
@@ -245,6 +252,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
 
+  describe "foldersPlan" $
+    it "builds the Daml packages of folders from a list of them that phase 2 writes, and plans nothing when the root is a Daml project or no folder holds a package" $ do
+      let setupOf = fmap langSetup . foldersPlan ["3.6.3"] . filesWith
+      setupOf [("tests/daml.yaml", ""), ("trading/daml.yaml", "")] `shouldBe` Just ["printf '%s\\n' 'packages:' '  - ./tests' '  - ./trading' > multi-package.yaml"]
+      map setupOf [[("daml.yaml", ""), ("trading/daml.yaml", "")], [("web/package.json", "{}")]] `shouldBe` [Nothing, Nothing]
+
   describe "a run the model asked for" $ do
     let asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
         -- all runs of a review of one cargo repository: its own run, then the ones asked for
@@ -348,8 +361,37 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       let runs = allRuns (replicate 4 (queued CargoTest []) <> [(queued CargoTest []){queuedRepo = "other/repo"}])
       map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the repository is not one this review delivered"]
 
+  describe "scriptRun" $
+    it "gives a script as the comment shows it and as it runs, after the build when the project has one, and none for a script that package.json does not have" $ do
+      let project = filesWith [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"lint\": \"eslint .\"}}")]
+      map (scriptRun project) ["lint", "build", "e2e"]
+        `shouldBe` [ Just ("npm run 'lint'", "{ npm run build; echo '[dfreview] the build before this script exited' $?; } && npm run 'lint'")
+                   , Just ("npm run 'build'", "npm run 'build'")
+                   , Nothing
+                   ]
+
+  describe "filesIn" $
+    it "gives the build files of a folder by their paths in it, without those of a Daml package, of the root or of a folder whose name only starts alike" $
+      filesIn "api" (filesWith [("go.mod", "module x\n"), ("api/go.mod", "module api\n"), ("api/daml.yaml", ""), ("api2/go.mod", "module api2\n")])
+        `shouldBe` filesWith [("go.mod", "module api\n")]
+
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"
+
+  describe "filesAt" $
+    it "asks for the build files that GitHub's list of the repository shows and then for those of the packages that a multi-package.yaml lists, or for the files of the root alone when GitHub cut that list short" $ do
+      let list = "/repos/example/repo/git/trees/" <> targetSha target <> "?recursive=1"
+          raw = "/example/repo/" <> targetSha target <> "/"
+          held = [("api/go.mod", "module api\n"), ("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("daml/main/daml.yaml", "")]
+          answers cutShort call = case T.stripPrefix raw (callPath call) of
+            Just path -> maybe (404, Null) ((200,) . String) (lookup (T.unpack path) held)
+            Nothing -> (200, object ["truncated" .= cutShort, "tree" .= [object ["path" .= path] | (path, _) <- held]])
+      (files, paths) <- asking (answers False) (`filesAt` target)
+      files `shouldBe` Right (filesWith held){projectPaths = Just (Set.fromList (map fst held))}
+      paths `shouldBe` list : map (raw <>) ["daml/multi-package.yaml", "api/go.mod", "daml/main/daml.yaml"]
+      (rootFiles, asked) <- asking (answers True) (`filesAt` target)
+      rootFiles `shouldBe` Right emptyFiles
+      asked `shouldBe` list : map ((raw <>) . T.pack) wantedFiles
 
   it "reads at most ten Daml packages of folders when the root holds none, a folder's multi-package.yaml for the packages it lists, and none of other people's code, of a template or of a folder whose name is not safe on a command line" $ do
     folderFiles (Set.fromList ["README.md", "daml/multi-package.yaml", "daml/main/daml.yaml", "daml/scratch/daml.yaml", "examples/pool/daml.yaml", "vendor/splice/daml.yaml", "templates/app/daml.yaml", ".daml/x/daml.yaml"])
@@ -365,6 +407,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     projectFolders paths `shouldBe` ["api", "web", "api2/site"]
     folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
+
+  describe "insideRepository" $
+    it "takes a plain path inside the repository, and none that is empty or absolute, steps back up or holds a character that is not safe on a command line" $ do
+      filter (not . insideRepository) ["main", "./main", "daml/trading-app_2"] `shouldBe` []
+      filter insideRepository ["", "/main", "main/../../elsewhere", "my pool", "b\246rse", "$(id)"] `shouldBe` []
+
+  describe "holds" $
+    it "takes the folder itself and what is inside it, and not a folder whose name only starts alike" $
+      map (holds "api") ["api", "api/sub/go.mod", "api2/go.mod"] `shouldBe` [True, True, False]
 
   it "says why it runs nothing of a repository, calling it the repository: a name it does not clone, nothing it builds, folders GitHub did not list, or runs past the limit, though a run of it was asked for and refused" $ do
     let kinds = " project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
