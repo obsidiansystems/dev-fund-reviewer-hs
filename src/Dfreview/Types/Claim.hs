@@ -18,6 +18,7 @@ module Dfreview.Types.Claim
   , Standing (..)
   , VerifiedClaim (..)
   , isReportText
+  , reasonOf
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.!=), (.:), (.:?), (.=))
@@ -289,3 +290,10 @@ isReportText :: VerifiedClaim -> Bool
 isReportText claim = case claimInput claim of
   ReportText{} -> True
   _ -> False
+
+-- | Why a claim says that something could not be verified. A claim that
+-- names a source has no such reason.
+reasonOf :: VerifiedClaim -> Maybe Reason
+reasonOf claim = case claimInput claim of
+  NotVerifiable reason _ -> Just reason
+  _ -> Nothing
