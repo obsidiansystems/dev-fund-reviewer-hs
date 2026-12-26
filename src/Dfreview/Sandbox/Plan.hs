@@ -21,6 +21,8 @@ module Dfreview.Sandbox.Plan
   ( planAll
   , rerunPlaces
   , planRepo
+  , unbuilt
+  , cloneable
   , planQueued
   , cloneCommand
   , heldFiles
@@ -46,6 +48,7 @@ import Dfreview.Sandbox.Plan.Rust (rustPlan)
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, filesIn, filesOf, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
+import Dfreview.Text (plural)
 import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), ownIdOf, queuedIdOf, subjectOf)
@@ -169,8 +172,32 @@ planRepo imageSdks target files
       where
         enter = "cd " <> shellQuote (T.pack folder)
 
+-- | Why the review runs nothing of a delivered repository by itself, when it
+-- runs nothing, given every run of the review's plan. A run the model asked
+-- for that the plan refused has no command for either phase, and runs
+-- nothing of it. The reason calls it the repository: the line of its record
+-- names it and its commit.
+unbuilt :: TestLimits -> [Text] -> [PlannedRun] -> Target -> ProjectFiles -> Maybe Text
+unbuilt limits imageSdks planned target files
+  | not (cloneable target) = Just notCloned
+  | any ofTarget planned = Nothing
+  | not (null (planRepo imageSdks target files)) =
+      Just ("the review's limit of " <> plural (testPlannedRuns limits) "run" <> " was reached before any run of the repository")
+  | isNothing (projectPaths files) = Just ("GitHub did not list the folders of the repository, and its root holds no " <> kinds)
+  | otherwise = Just ("neither the root nor the folders of the repository hold a " <> kinds)
+  where
+    -- a planned run is named by its repository and commit, a refused one by its repository alone
+    ofTarget run = plannedSha run == targetSha target && subjectOf target `T.isPrefixOf` plannedRepo run
+    kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+
+-- | Whether the repository and the commit have names that are safe to put on
+-- a command line, so that the test environment clones them.
 cloneable :: Target -> Bool
 cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
+
+-- | Why the review runs nothing of a repository that is not 'cloneable'.
+notCloned :: Text
+notCloned = "the repository or its commit is not one the test environment clones"
 
 -- | One run: the two commands for a language plan and the commands to run
 -- as the test. A plan that says why it is not run gives a run that is
@@ -245,7 +272,7 @@ queuedIds = map queuedIdOf [1 .. 99]
 planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
 planQueued versions imageSdks target files queued
   | queuedId queued `notElem` queuedIds = Left "the run's id is not one of a1 to a99"
-  | not (cloneable target) = Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
+  | not (cloneable target) = Left (notCloned <> ": " <> targetRepo target)
   | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
   | otherwise = do
       command <- templateCommand (queuedTemplate queued) (queuedArgs queued)

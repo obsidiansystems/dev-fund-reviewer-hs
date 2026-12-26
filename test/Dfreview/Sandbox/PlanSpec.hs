@@ -228,7 +228,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         `shouldBe` Left "the project's multi-package.yaml does not list its packages as plain paths inside the repository"
 
     it "refuses a repository whose name is not safe on a command line" $
-      planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
+      planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest [])
+        `shouldBe` Left "the repository or its commit is not one the test environment clones: ../escape"
 
     it "takes an id from a1 to a99, and refuses any other, such as a path on the test host" $ do
       let withId ident = planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedId = ident}
@@ -313,6 +314,19 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     projectFolders paths `shouldBe` ["api", "web", "api2/site"]
     folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/package-lock.json"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
+
+  it "says why it runs nothing of a repository, calling it the repository: a name it does not clone, nothing it builds, folders GitHub did not list, or runs past the limit, though a run of it was asked for and refused" $ do
+    let kinds = " project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+        goFiles = filesWith [("go.mod", "module x\n")]
+    unbuilt limits [] [] target emptyFiles{projectPaths = Just (Set.fromList ["deno.json", "src/main.ts"])}
+      `shouldBe` Just ("neither the root nor the folders of the repository hold a" <> kinds)
+    unbuilt limits [] [] target emptyFiles `shouldBe` Just ("GitHub did not list the folders of the repository, and its root holds no" <> kinds)
+    unbuilt limits [] (planAll limits versions [] (const (Just emptyFiles)) (planWith [target] [] [queued CargoTest []])) target emptyFiles
+      `shouldBe` unbuilt limits [] [] target emptyFiles
+    unbuilt limits [] (planRepo [] target goFiles) target goFiles `shouldBe` Nothing
+    unbuilt limits [] (planRepo [] target{targetRepo = "example/other"} goFiles <> planRepo [] target{targetSha = "v1.2.3"} goFiles) target goFiles
+      `shouldBe` Just "the review's limit of 8 runs was reached before any run of the repository"
+    unbuilt limits [] [] target{targetSha = "rm -rf /"} goFiles `shouldBe` Just "the repository or its commit is not one the test environment clones"
 
   it "names for each of the delivery's own runs the LocalNet version it may run once more on, or why there is none, and nothing for a requested run" $ do
     let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) (planWith [target, target{targetRepo = "example/other"}] [] [queued CargoTest []]))

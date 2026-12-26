@@ -660,6 +660,14 @@ spec = do
       T.count "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
 
+    it "says that the review built and tested nothing of the delivered code when the test host gave no result, and says once why a refused result was not used" $ do
+      let assessed = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Nothing, assessSandboxRefused = Just "The test host gave no result.", assessSpend = memptySpend}
+      notices (review Open []){reviewResult = Nothing, reviewAssess = Just assessed}
+        `shouldSatisfy` elem "The test host gave no result. This review built and tested nothing of the delivered code."
+      let refused = Just "it was made for another review"
+      notices (review Open []){reviewResult = Nothing, reviewSandboxNote = refused, reviewAssess = Just assessed{assessSandboxRefused = refused}}
+        `shouldBe` ["The test host's result was not used: it was made for another review.", ""]
+
   describe "checkWords" $ do
     it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do
       let line status address = checkWords (check Map.empty "MS-EVIDENCE" status address "the page answered 404")
