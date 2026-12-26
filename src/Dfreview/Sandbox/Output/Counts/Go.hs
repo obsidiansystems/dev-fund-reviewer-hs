@@ -11,7 +11,9 @@
 --   prints @--- FAIL@ lines alone, which would count the passes as zero.
 -- * @ok  example.com/pkg  0.012s@, @ok  example.com/pkg  (cached)@ and
 --   @FAIL example.com/pkg  0.004s@ are one package's result, counted only
---   where no test's own lines gave the run's counts.
+--   where no test's own lines gave the run's counts. A package that failed
+--   with no failed test, as when its @TestMain@ stopped it, counts beside
+--   the tests as one failed test.
 -- * @main_test.go:12: skipping: no ledger is reachable@ is a line a test
 --   logged. When it says that the test skipped its work and the test then
 --   passes, that pass is also counted as a printed skip.
@@ -48,11 +50,22 @@ data Go = Go
   , goSkipping :: Set Text
   , goSaid :: Int
   -- ^ Passes that printed that they skipped their work, summed.
+  , goFailedBefore :: Int
+  -- ^ The failed tests counted up to the last package that failed.
   }
 
 -- | No line has been read yet.
 goStart :: Go
-goStart = Go zeroCounts zeroCounts False Nothing Set.empty 0
+goStart =
+  Go
+    { goTests = zeroCounts
+    , goPackages = zeroCounts
+    , goVerbose = False
+    , goTest = Nothing
+    , goSkipping = Set.empty
+    , goSaid = 0
+    , goFailedBefore = 0
+    }
 
 -- | Read one line.
 goLine :: Go -> Text -> Go
@@ -91,12 +104,17 @@ startedTest text = case captures goStartLine text of
   Just (kind : name : _) | kind /= "PAUSE" -> Just name
   _ -> Nothing
 
--- | A package's line, @ok  example.com/pkg  0.012s@ or @FAIL ... 0.004s@.
+-- | A package's line, @ok  example.com/pkg  0.012s@ or @FAIL ... 0.004s@. A
+-- package that failed with no failed test counts as one failed test too.
 packageLine :: Go -> Text -> Go
 packageLine g l
   | "ok" `T.isPrefixOf` l && matches goPackageOk l = g{goPackages = oneMorePassed (goPackages g)}
-  | "FAIL" `T.isPrefixOf` l && matches goPackageFail l = g{goPackages = oneMoreFailed (goPackages g)}
+  | "FAIL" `T.isPrefixOf` l && matches goPackageFail l =
+      g{goPackages = oneMoreFailed (goPackages g), goTests = tests, goFailedBefore = testsFailed tests}
   | otherwise = g
+  where
+    counted = goTests g
+    tests = if testsFailed counted > goFailedBefore g then counted else oneMoreFailed counted
 
 -- | The run's counts: its tests' own lines where they gave counts, else its
 -- packages' lines; and the passes that printed that they skipped their work.

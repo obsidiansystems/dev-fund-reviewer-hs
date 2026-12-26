@@ -42,6 +42,22 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       )
       `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
 
+  it "counts a go package that failed with no failed test as one failed test beside those that go test -v lists, and none more for a package whose own test failed" $
+    testCounts
+      ( T.unlines
+          [ "=== RUN   TestOne"
+          , "--- PASS: TestOne (0.00s)"
+          , "ok  \texample.com/x/codec\t0.012s"
+          , "=== RUN   TestTwo"
+          , "--- FAIL: TestTwo (0.00s)"
+          , "FAIL"
+          , "FAIL\texample.com/x/rounds\t0.014s"
+          , "panic: open testdata/ledger.json: no such file or directory"
+          , "FAIL\texample.com/x/ledger\t0.039s"
+          ]
+      )
+      `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 2, testsSkipped = 0, testsPrintedSkip = 0}
+
   it "counts jest's summary" $
     testCounts "Tests: 1 failed, 2 skipped, 5 passed, 8 total"
       `shouldBe` Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
@@ -386,7 +402,8 @@ spec = describe "Dfreview.Sandbox.Output" $ do
               , "FAIL\texample.com/go-daml/pkg/service/topology\t0.041s"
               , "FAIL"
               ]
-      ended 1 noDocker `shouldBe` (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal)
+      map (ended 1) [noDocker, "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\n" <> noDocker]
+        `shouldBe` replicate 2 (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal)
 
     it "fails a go test that failed for a reason of its own, though its package printed a need" $ do
       let logged =

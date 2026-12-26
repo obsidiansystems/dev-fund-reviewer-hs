@@ -134,7 +134,8 @@ feed c raw =
 
 -- | Add up the runners that the log showed. Go's line for each test and its
 -- line for each package are two readings of one run, so only one of them is
--- used. The printed skips are at most the passed tests.
+-- used, and a package that failed with no failed test is in both. The
+-- printed skips are at most the passed tests.
 finish :: Counting -> Maybe TestCounts
 finish c
   | null parts = Nothing
