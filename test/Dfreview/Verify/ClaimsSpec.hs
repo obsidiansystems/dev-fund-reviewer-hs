@@ -288,7 +288,15 @@ spec = do
       let summaryWith tests = claimSummary <$> runClaim passingRun{recordTests = tests}
       summaryWith (Just (TestCounts 2 0 0 2)) `shouldReturn` "run a1 (cargo test), with no network, exit 0, 2 passed but only printed that they skipped their work"
       summaryWith (Just (TestCounts 0 0 0 0)) `shouldReturn` "run a1 (cargo test), with no network, exit 0, no tests"
-      summaryWith Nothing `shouldReturn` "run a1 (cargo test), with no network, exit 0"
+      summaryWith Nothing `shouldReturn` "run a1 (cargo test), with no network, exit 0, no test was counted"
+      let uncounted command = claimSummary <$> runClaim passingRun{recordCommand = command, recordTests = Nothing}
+      uncounted "npm run 'test'" `shouldReturn` "run a1 (npm run 'test'), with no network, exit 0, no test was counted"
+      uncounted "pytest" `shouldReturn` "run a1 (pytest), with no network, exit 0, no test was counted"
+      uncounted "corepack pnpm run 'daml:test'" `shouldReturn` "run a1 (corepack pnpm run 'daml:test'), with no network, exit 0, no test was counted"
+      uncounted "sbt -batch -no-colors 'core/test'" `shouldReturn` "run a1 (sbt -batch -no-colors 'core/test'), with no network, exit 0, no test was counted"
+      uncounted "cargo build --offline" `shouldReturn` "run a1 (cargo build --offline), with no network, exit 0"
+      uncounted "cd 'test' && dpm build" `shouldReturn` "run a1 (cd 'test' && dpm build), with no network, exit 0"
+      uncounted "make 'test-data'" `shouldReturn` "run a1 (make 'test-data'), with no network, exit 0"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
     it "refuses a run that has no log" $
