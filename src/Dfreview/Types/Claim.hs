@@ -243,8 +243,7 @@ instance ToJSON Trust where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
 
 -- | What a confirmed claim can do for a verdict. The claim checker sets it
--- when it opens the source; the verdict rules read nothing else but, for
--- the outcome of a run, its record.
+-- when it opens the source, and the verdict rules go by it.
 data Standing
   = -- | A fact the bot read or ran itself, at a time the team cannot
     -- choose. Only such a fact can support a Met verdict.

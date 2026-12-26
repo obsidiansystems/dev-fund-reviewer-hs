@@ -186,7 +186,7 @@ walletShown facts
   | not (null naming) =
       No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
   | matches walletWordPattern text =
-      No "A wallet flow is described, but the report does not say which wallet it was tested with."
+      No "The report speaks of a wallet, but does not say which one the flow was tested with."
   | otherwise =
       No "The report does not say which wallet the flow was tested with, or show it."
   where

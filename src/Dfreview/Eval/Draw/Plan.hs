@@ -22,8 +22,8 @@ data Plan = Plan
   -- them the eval has no catch share.
   , planMinAccepted :: Confidence
   , planMinSentBack :: Confidence
-  -- ^ The lowest confidence each stratum draws. Section 5, step 5, may
-  -- lower the sent-back one; the accepted stratum stays high-only.
+  -- ^ The lowest confidence each stratum draws. A label below it keeps
+  -- the issue out of the pool (eval/METHOD.md section 1, reason 5).
   , planInScope :: [Kind]
   }
   deriving stock (Eq, Show)

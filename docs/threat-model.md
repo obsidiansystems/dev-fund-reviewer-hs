@@ -128,13 +128,13 @@ From the outside in:
 - Left: the job that makes an artifact runs bot code on what the grantee wrote, and can still put wrong data in it (T28, T30).
 
 **T9. The App key or an App token is stolen or misused.**
-- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 21 modules and 15 packages, and none of the code that reads a delivery report, a delivered repository, a linked page or a log. Of what others wrote it reads the issue's comments, to find the bot's own, and the first line of the comment it acknowledges. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
+- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 21 modules and 15 packages, and none of the code that reads a delivery report, a delivered repository, a linked page or a log. Of what others wrote it reads the issue's title and labels, the first line of the comment it acknowledges, and the issue's comments, to find the bot's own. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
 - Where: `Write.Main`, `Write.Check`, `Write.GitHub`; `writer/dev-fund-reviewer-writer.cabal`; the flake's `writer` output; the writing jobs in both templates.
 - Left: the writer's own packages and nixpkgs (T28) and the pinned commit (T30) are trusted as much as the writer itself. The prototype ran its writer from a sparse checkout of five files with no packages installed. The `issues: write` permission also allows editing and deleting comments, changing labels and closing issues.
 
 **T10. The model key is stolen or misused.**
-- Mitigation: the key is a secret of `dfreview-model`, which only the three model jobs name. Setting `DFREVIEW_AGENT=off` runs them without the model.
-- Where: `Agent.Loop.modelFromEnv`; the model jobs of `dfreview-review.yml`.
+- Mitigation: the key is a secret of `dfreview-model`, which only the three model jobs name, each in the one step that runs the model. Setting `DFREVIEW_AGENT=off` runs them without the model.
+- Where: `Agent.Model.modelFromEnv`; the model jobs of `dfreview-review.yml`.
 - Left: a stored key lasts until it is rotated, and code in a model job (a compromised dependency or commit) can read it and spend up to the workspace's limits. The prototype avoided a stored key with workload identity federation.
 
 **T11. The board is misused through the organisation-wide token.**
@@ -155,7 +155,7 @@ From the outside in:
 - Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. It can also pick words to quote that recommend a decision: the fold `What the sources say` gives a source's own words beside that source, and the wording check does not hold them. The wording check is a list of words and phrases. It reads full-width and accented letters as plain ones and refuses a sentence with a letter of another alphabet, so a look-alike letter does not hide a word; a digit in place of a letter ("appr0ve") still does. The wording check can also refuse a plain sentence that has the shape of an order, such as one that quotes a merge commit's subject, and the model then words it another way. `read_page` gets a page's text without its media type and reads every page as Markdown, so a page loses what looks like an HTML comment even where its reader sees it, as in plain text, in JSON and in the code that an HTML page shows.
 
 **T14. A grantee makes weak evidence look strong.**
-- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts read at that commit are `Stated`. A delivered repository's tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed. A known third party's file on GitHub counts as its word only at `HEAD`, at a branch or a tag that GitHub shows its repository holds, or at a whole commit hash on the repository's default branch. A known third party's raw file on GitHub is just a page. A pull request in a known third party's repository counts as that party's word only when it was merged by the day of the report. A link check of a known third party's file, release or merged pull request counts as its word only while GitHub's API names the repository in a known third party's account that holds no delivered code.
+- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown to predate the report, by its full hash there or by a time GitHub records; otherwise facts read at that commit are `Stated`. A delivered repository's tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed. A known third party's file on GitHub counts as its word only at `HEAD`, at a branch or a tag that GitHub shows its repository holds, or at a whole commit hash on the repository's default branch. A known third party's raw file on GitHub is just a page. A pull request in a known third party's repository counts as that party's word only when it was merged by the day of the report. A link check of a known third party's file, release or merged pull request counts as its word only while GitHub's API names the repository in a known third party's account that holds no delivered code.
 - Where: `Types.Claim`; `Verify.Claims.*`; `Verify.Trust`; `Checks.Delivered` (`targetBeforeReport`); `Verify.Claims.Runs`.
 - Left: test counts are read from the log, which the team's code writes, so a suite that prints a passing summary looks like a passing run. A run whose failed tests each show in their own report that they lacked a node, Docker, a browser, credentials, the network or another service is unverified instead of failed, for the runners whose reports `Sandbox.Output.Reports` reads; the team's code writes those reports too, so a test can print such words to keep its own failure from counting. A known third party's file also counts at a commit that a merge brought into the repository's default branch, though that commit's files were written before review.
 
@@ -181,13 +181,13 @@ From the outside in:
 
 **T19. The model misbehaves.**
 - Mitigation: code caps turns, tool calls and tokens per pass, and before each turn checks that the turn, priced at the dearest rates with a full answer, still fits the review's budget. A model without a price in `config/prices.json` is never called. Past the review's deadline no turn starts.
-- Where: `Agent.Loop.runPass`, `turnCost`, `overBudget`; `Agent.Budget`; `config/limits.json`, `config/prices.json`.
+- Where: `Agent.Loop.runPass`; `Agent.Pass.turnCost`, `overBudget`; `Agent.Budget`; `config/limits.json`, `config/prices.json`.
 - Left: the quality of verdicts, which the held-out evaluation and the reviewers' `/wrong` marks measure.
 
 **T20. The bot's own teams bias the measurement or Milestone 3.**
-- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's. The Milestone 1 measurement counts neither team's milestones nor a run that names nobody or whose starter the Fund's lists make staff of either team, except this grant's own review.
+- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps the issues that either team has read or run the bot on out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's. The Milestone 1 measurement counts neither team's milestones nor a run that names nobody or whose starter the Fund's lists make staff of either team, except this grant's own review.
 - Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `Eval.Composition`; `.github/workflows/ci.yml`.
-- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead. A local run's starter is the `--actor` it names, and a team member whom the Fund's lists leave out is not seen as staff.
+- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `docs/calibration.md` instead. A local run's starter is the `--actor` it names, and a team member whom the Fund's lists leave out is not seen as staff.
 
 ### The test host
 
@@ -197,9 +197,9 @@ From the outside in:
 - Left: an escape needs a bug in gVisor and then one in the host kernel. The runtime check reads only the runtime's name, so an operator who registers another program as `runsc` defeats it.
 
 **T22. Code from a delivery reaches the network.**
-- Mitigation: phase 1 runs on an internal network whose only exit is the session's proxy. The proxy allows CONNECT only to port 443 of approved hosts, checks the TLS name, never decrypts, and refuses bare IP addresses and private addresses. The egress firewall allows only DNS to the resolvers and TCP 443 to public addresses. Phase 2 has no network, or only the review's LocalNet. The run's result names the hosts the proxy refused.
+- Mitigation: phase 1 runs on an internal network whose only exit is the session's proxy. The proxy allows CONNECT only to port 443 of approved hosts, checks the TLS name, never decrypts, and refuses bare IP addresses and private addresses. The egress firewall allows only DNS to the resolvers and TCP 443 to public addresses. Phase 2 has no network, or only the review's LocalNet. When a fetch fails, the run's result names the hosts the proxy refused.
 - Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`, `Sandbox.Proxy.Logs`; `Host.Admin.Egress`.
-- Left: `github.com` serves and accepts anyone's files, so code in phase 1 can fetch or send through it; the container holds nothing secret.
+- Left: `github.com` and other approved hosts, such as the npm registry, serve and accept anyone's files, so code in phase 1 can fetch or send through them; the container holds nothing secret. A host refused during a fetch that ended well is named nowhere.
 
 **T23. The proxy is taken over.**
 - Mitigation: Squid runs under gVisor as user 65534, with no capabilities and a read-only root. The egress firewall still allows only DNS and TCP 443 to public addresses.
@@ -217,9 +217,9 @@ From the outside in:
 - Left: one step can take a session past either limit, by what it uses in its own 15 minutes. Squid logs a download when its connection closes, so the download of a fetch that was stopped can count late or not at all. An access log that cannot be read counts as no download, so the downloads then have no limit. On a host that does not show the slice's `cpu.stat`, the CPU time has no limit, and the session says so on standard error. What a crashed session left running counts towards the next session's CPU time until the reaper removes it. So does a LocalNet that `dfreview-host localnet open` started, as long as it is up. Logs other than the proxy's are kept outside the session's disk. A disk that `df` does not show counts as not full, which the session says on standard error, and a log that was cut at 50 MiB does not end with how full `/tmp` was. A team's code can fill the disk or `/tmp` on purpose, or print a line that says `/tmp` was full, to keep its own failure from counting.
 
 **T26. The orchestrator is attacked through its input.**
-- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits, the package versions the report claims and runs named by template and arguments, which the host checks and quotes itself. A log that the proxy wrote is read only when it is a plain file, without following a link, and at most 16 MiB of it at a time.
+- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands. It is the text of `start.json`, `checks.json` and `queued.json`, from which the host takes the delivered commits, the package versions the report claims and the runs named by template and arguments, and it checks and quotes these itself. A log that the proxy wrote is read only when it is a plain file, without following a link, and at most 16 MiB of it at a time.
 - Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Sandbox.Proxy.Logs`; `Dfreview.Process`.
-- Left: the orchestrator runs as root and parses container output, proxy logs and, when it builds the plan, the delivery report's text for package names; a bug there has root's reach.
+- Left: the orchestrator runs as root and parses the plan's three files, container output, proxy logs and, when it plans the runs, the delivery report's text for package names and the delivered repositories' build files; a bug there has root's reach.
 
 **T27. Someone sends the host a plan, or the host forges a result.**
 - Mitigation: a plan needs a valid token whose audience carries the plan's digest. The host signs its result with its Ed25519 key over the result's canonical JSON with a fixed context, and the result names the issue, the run and the plan's digest. `assess` and `verify` use a result only when a key listed in `config/test-host.json` signed it for this plan.
@@ -231,7 +231,7 @@ From the outside in:
 **T28. A compromised package or action.**
 - Mitigation: every job builds the bot with Nix from `flake.lock`, which pins nixpkgs and so every Haskell package. Every `uses:` names a full commit SHA.
 - Where: `flake.nix`, `flake.lock`; the two templates.
-- Left: the build fetches from `cache.nixos.org` and runs in every job. A pinned package that is already malicious therefore runs in every job that builds it: in the model jobs, where the model key is present, and, if it is one of the writer's 15 packages, in the writing jobs before the App token is minted.
+- Left: the build fetches from `cache.nixos.org` and runs in every job. A pinned package that is already malicious therefore runs in every job that builds it: in the model jobs, where the model key is present, and, if it is one of the writer's 15 packages, in the writing jobs, where the writer holds the App token.
 
 **T29. A compromised image or toolchain in the test environment.**
 - Mitigation: the run and proxy images are built with Nix from pinned inputs; containers start from the images that `sandbox/images.json` pins, found by id or by tag and identity (`Sandbox.Images`); LocalNet's images are pinned by digest.
@@ -282,7 +282,7 @@ The workflow files:
 
 The bot at the pinned commit:
 
-13. The code that runs with the App's tokens: `Write.*`, `Board`, `Board.GitHub` and `config/board.json` (T9, T11).
+13. The code that runs with the App's tokens: all of `writer/`, and `config/board.json` (T9, T11).
 14. `Trigger`, `State`, `People` and `Grantees` (T1 to T4).
 15. `Agent.Tools.*`, `Verify.*`, `Post.*` and `Http` (T13 to T17).
 16. The bot repository's `main` requires a review, and CI (tests, lint, `eval guard`) is a required check (T30).

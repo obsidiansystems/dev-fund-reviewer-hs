@@ -843,7 +843,7 @@ otherEveryPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdP
 
 -- | The facts of a review that delivers this repository as well.
 alsoDelivering :: Text -> Facts
-alsoDelivering repo = facts{factsContext = reviewContext{contextTargets = Target repo (T.replicate 40 "d") "tag v1.0.0" False True : contextTargets reviewContext}}
+alsoDelivering repo = facts{factsContext = reviewContext{contextTargets = Target repo (T.replicate 40 "d") "tag v1.0.0" False True [] : contextTargets reviewContext}}
 
 reviewContext :: Context
 reviewContext =
@@ -854,9 +854,9 @@ reviewContext =
     , contextLater = []
     , contextOthers = []
     , contextTargets =
-        [ Target "acme/widget" sha "tag v1.0.0" False True
-        , Target "acme/late" (T.replicate 40 "b") "branch head" True False
-        , Target "acme/big" (T.replicate 40 "c") "tag v1.0.0" False True
+        [ Target "acme/widget" sha "tag v1.0.0" False True []
+        , Target "acme/late" (T.replicate 40 "b") "branch head" True False []
+        , Target "acme/big" (T.replicate 40 "c") "tag v1.0.0" False True []
         ]
     }
 

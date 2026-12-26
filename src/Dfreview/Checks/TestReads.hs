@@ -3,11 +3,12 @@
 -- the docs leave out is a finding. Tests are found by their shape in
 -- Rust, Go, Python and JavaScript or TypeScript, the lines of each by
 -- indentation, and its statements by the lines at its body's first
--- indentation. Nothing is parsed.
+-- indentation. Nothing is parsed. A name that a test hands to a function
+-- of its file which reads it counts as read by the test.
 module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict) where
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
-import Data.List (find, isSuffixOf)
+import Data.List (find, isSuffixOf, partition)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -16,7 +17,7 @@ import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, capture, filledGroups, matches, regex, regexI)
 import Dfreview.Spec.Page (leadOf)
-import Dfreview.Text (cut, firstWithin, linesOf, plural, sentenceList)
+import Dfreview.Text (cut, firstWithin, isAre, linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 
@@ -51,7 +52,7 @@ data Skip = Skip
   , skipPath :: FilePath
   -- ^ The file of the test.
   , skipLine :: Int
-  -- ^ The line that reads the name, counted from 1.
+  -- ^ The line that reads the name or hands it on, counted from 1.
   , skipTest :: Text
   -- ^ The test's name.
   }
@@ -59,10 +60,10 @@ data Skip = Skip
 
 -- | The check of the names a delivered repository's tests skip or stop
 -- early without, given those the docs do not give, with the line of the
--- first read as its address. The detail names the tests where it fits in
--- what the comment shows of it (a fold, for a check at a guessed commit);
--- otherwise it counts them by file, and where that does not fit either, in
--- all.
+-- first read as its address. Names that the same tests need stand together.
+-- The detail names the tests where it fits in what the comment shows of it (a
+-- fold, for a check at a guessed commit); otherwise it counts them by file,
+-- and where that does not fit either, in all.
 testsVerdict :: Rules -> Target -> [Skip] -> [Check]
 testsVerdict rules target skips =
   [ (check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail)
@@ -73,16 +74,16 @@ testsVerdict rules target skips =
   ]
   where
     names = nubOrd (map skipName skips)
-    tests = nubOrd [(skipPath skip, skipTest skip) | skip <- skips]
+    tests = testsAmong skips
+    testsAmong some = nubOrd [(skipPath skip, skipTest skip) | skip <- some]
+    testsNeeding name = testsAmong (filter ((== name) . skipName) skips)
     several = length names > 1
     them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
     detail = firstWithin shown [byFile True, byFile False] inAll
-    byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
+    byFile named = T.intercalate "; " (map (testsOf named) (nubOrd (map testsNeeding names))) <> notGiven
     inAll =
-      sentenceList names
-        <> (if several then " are" else " is")
-        <> " needed by "
+      needed names
         <> plural (length tests) "test"
         <> " in "
         <> plural (length (nubOrd (map fst tests))) "file"
@@ -91,12 +92,14 @@ testsVerdict rules target skips =
     notRun
       | length tests == 1 = " the test skips or stops early, so a reader who follows those docs does not run it."
       | otherwise = " they skip or stop early, so a reader who follows those docs does not run them."
-    testsOf named name = name <> " is needed by " <> T.intercalate " and " (map ofFile (nubOrd (map skipPath needing)))
+    needed some = sentenceList some <> " " <> isAre (length some) <> " needed by "
+    testsOf named needing =
+      needed [name | name <- names, testsNeeding name == needing]
+        <> T.intercalate " and " (map ofFile (nubOrd (map fst needing)))
       where
-        needing = [skip | skip <- skips, skipName skip == name]
         ofFile path = plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "")
           where
-            found = [skipTest skip | skip <- needing, skipPath skip == path]
+            found = [test | (file, test) <- needing, file == path]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.
@@ -116,29 +119,83 @@ scriptEndings = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
 -- such read in the test: the test reads the name, and a line of the read's
 -- statement or the next returns with nothing or skips. Names a toolchain
 -- or a CI service sets or reads by itself are left out, and a file of
--- another language gives none.
+-- another language gives none. The names it hands to a function that does
+-- so come last ('handedNames').
 skippingTests :: FilePath -> Text -> [Skip]
 skippingTests path text = case languageOf path of
   Just language
-    | matches envRead text -> skippingIn language path (linesIn text)
+    | any (`matches` text) [envRead, parameterRead] -> skippingIn language path (linesIn text)
   _ -> []
 
 -- | 'skippingTests' for the lines of a file of a language.
 skippingIn :: Language -> FilePath -> [Line] -> [Skip]
 skippingIn language path rows =
-  nubOrdOn
-    (\skip -> (skipName skip, skipTest skip))
-    [ Skip{skipName = name, skipPath = path, skipLine = k + 1, skipTest = unitName test}
-    | Line{lineAt = k, lineText = body} <- codeLines language rows
-    , name <- projectNames (envNames body)
-    , Just (test, parts) <- [within k]
-    , holds parts stopping k
-    ]
+  nubOrdOn (\skip -> (skipName skip, skipTest skip)) (ownNames <> handedNames path functions tests)
   where
-    -- each test with its statements, the inner of two nested tests first
-    tests = reverse [(test, statements language rows test) | test <- units language rows, unitTest test]
-    within k = find (\(test, _) -> unitFrom test <= k && k < unitEnd test) tests
+    (tests, functions) = partition (unitTest . fst) [(unit, statements language rows unit) | unit <- units language rows]
+    -- the names that tests read themselves
+    ownNames =
+      [ skipAt path test name k
+      | Line{lineAt = k, lineText = body} <- codeLines language rows
+      , name <- projectNames (envNames body)
+      , Just (test, parts) <- [within k]
+      , holds parts stopping k
+      ]
+    -- the inner of two nested tests comes first
+    innerFirst = reverse tests
+    within k = find (\(test, _) -> unitFrom test <= k && k < unitEnd test) innerFirst
     stopping body = matches bareReturn body || matches skipCall body
+
+-- | The name that a test of the file goes without, at a line counted from 0.
+skipAt :: FilePath -> Unit -> Text -> Int -> Skip
+skipAt path test name k = Skip{skipName = name, skipPath = path, skipLine = k + 1, skipTest = unitName test}
+
+-- | The names that tests hand as text to a function of the file which reads
+-- the environment by that parameter and, where it finds nothing, skips or
+-- returns with nothing, given the functions and the tests with their
+-- statements. A skip ends the test that made the call, also through one
+-- function more. A return ends the function alone, so it counts for a test
+-- that does nothing but call it.
+handedNames :: FilePath -> [(Unit, [[Line]])] -> [(Unit, [[Line]])] -> [Skip]
+handedNames path functions tests =
+  [ skipAt path test name k
+  | (test, parts) <- tests
+  , (name, k) <-
+      concat
+        [ handedTo skipping parts
+        , -- two parts are the test's head and its one statement
+          [hit | length parts == 2, hit <- handedTo returning parts]
+        , [hit | (call, hits) <- further, any (matches call . joined) parts, hit <- hits]
+        ]
+  ]
+  where
+    skipping = readers skipCall
+    returning = readers bareReturn
+    -- a call of each function, with the names it hands to one that skips
+    further = [(callOf unit "", handedTo skipping parts) | (unit, parts) <- functions]
+    handedTo calls parts =
+      [ (name, k)
+      | part@(Line{lineAt = k} : _) <- parts
+      , call <- calls
+      , name <- projectNames (filledGroups call (joined part))
+      ]
+    -- a call of each function that reads a parameter and stops so, with the
+    -- text it gets for that parameter
+    readers stop =
+      [ callOf unit ("(?:[^,()\"']*,){" <> T.pack (show (T.count "," before)) <> "}\\s*[\"']" <> variableName <> "[\"']")
+      | (unit, parts@(top : _)) <- functions
+      , Line{lineAt = k, lineText = body} <- concat parts
+      , parameter <- filledGroups parameterRead body
+      , Just before <- [capture (regex ("\\(((?:[^,()]*,)*)\\s*" <> parameter <> "\\b")) (joined top)]
+      , all (\pattern -> holds parts (matches pattern) k) [absent, stop]
+      ]
+    joined = T.unwords . map lineText
+
+-- | A statement that calls the function, and may give a name to what it
+-- returns or return it, and what comes next in the call. A call under a
+-- condition or within an expression is no such statement.
+callOf :: Unit -> Text -> Regex
+callOf unit next = regex ("^(?:[\\w ,]+:?=\\s*|return\\s+)?" <> unitName unit <> "\\s*\\(\\s*" <> next)
 
 -- | The lines of a text.
 linesIn :: Text -> [Line]
@@ -271,7 +328,20 @@ envRead =
       "['\"]" <> name <> "['\"]\\s+(?:not\\s+)?in\\s+os\\.environ(?!\\w|\\.get|\\s*\\[)"
     ]
   where
-    name = "([A-Z][A-Z0-9_]*)"
+    name = variableName
+
+-- | The name of an environment variable, as a group of a pattern.
+variableName :: Text
+variableName = "([A-Z][A-Z0-9_]*)"
+
+-- | A read of the environment by a variable of the code, as Rust, Go and
+-- Python write one.
+parameterRead :: Regex
+parameterRead = regex "(?:\\benv::var(?:_os)?|\\bos\\.(?:Getenv|LookupEnv|getenv|environ\\.get))\\(\\s*&?([a-z_]\\w*)\\s*[),]"
+
+-- | A test that a value is not there, as Rust, Go and Python write one.
+absent :: Regex
+absent = regex "(?:^|\\))\\s*else\\s*\\{|\\bis_(?:err|none)\\(|==\\s*\"\"|!\\w+\\s*\\{|\\bif\\s+not\\b|\\bis\\s+None\\b"
 
 -- | A return with no value, or with one that says there is none.
 bareReturn :: Regex

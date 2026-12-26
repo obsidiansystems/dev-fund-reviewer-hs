@@ -82,6 +82,7 @@ target repo guessed =
     , targetHow = "last commit before the delivery report"
     , targetGuessed = guessed
     , targetBeforeReport = False
+    , targetAlsoNamed = []
     }
 
 spec :: Hspec.Spec
@@ -105,6 +106,10 @@ spec = do
       let linkedAt = checkStatus . atGuess [target "acme/sdk" True, target "acme/docs" False] . failedCheck "MS-EVIDENCE"
       linkedAt "https://github.com/Acme/SDK/tree/main/docs" `shouldBe` Unverified
       linkedAt "https://github.com/acme/docs/blob/main/guide.md" `shouldBe` Fail
+
+    it "softens a failed check of a CI run linked in a guessed repository, which was held to the guessed commit, and not one of a run in a fixed repository" $ do
+      let ranIn = checkStatus . atGuess [target "acme/sdk" True, target "acme/docs" False] . failedCheck "AT-TRACE"
+      map ranIn ["https://github.com/acme/sdk/actions/runs/7", "https://github.com/acme/docs/actions/runs/7"] `shouldBe` [Unverified, Fail]
 
     it "leaves a failed check of a guessed repository's pull request, release or package alone, as it was not made at the guessed commit" $ do
       let found = map (atGuess [target "acme/sdk" True] . failedCheck "MS-EVIDENCE") ["https://github.com/acme/sdk/pull/12", "https://github.com/acme/sdk/releases/tag/v1.4.0", "https://www.npmjs.com/package/@acme/sdk"]
@@ -150,6 +155,11 @@ spec = do
 
     it "softens a test log that names no delivered commit when every target is guessed" $
       checkStatus (atGuess [target "acme/sdk" True] (failedCheck "AT-TRACE" "Test log")) `shouldBe` Unverified
+
+    it "softens the failed checks of a posted test log while one target is guessed, as the log may be of that repository, and not when every target is fixed" $ do
+      let ofLog targets = map (checkStatus . atGuess targets . failedCheck "AT-TRACE") ["Test log", "Test names"]
+      ofLog [target "acme/sdk" True, target "acme/docs" False] `shouldBe` [Unverified, Unverified]
+      ofLog [target "acme/docs" False] `shouldBe` [Fail, Fail]
 
   describe "deliveryCheck" $ do
     it "says the issue holds none when there is no report" $ do

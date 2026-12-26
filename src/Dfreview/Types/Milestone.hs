@@ -12,6 +12,7 @@ module Dfreview.Types.Milestone
   , reportTime
   , reportAuthors
   , Target (..)
+  , NamedCommit (..)
 
     -- * The issue
   , IssueState (..)
@@ -165,11 +166,28 @@ data Target = Target
   -- ^ A time the team cannot set (a push, a check suite, a merge) shows the
   -- commit was there when the report was posted. Without it, nothing at
   -- this commit carries a Met.
+  , targetAlsoNamed :: [NamedCommit]
+  -- ^ The commits of the other versions the report names for the repository,
+  -- and none when no version it names fixes the code.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Target where toJSON = genericToJSON (recordOptions "target")
-instance FromJSON Target where parseJSON = genericParseJSON (recordOptions "target")
+
+-- | A target written by an older build has no @alsoNamed@; it reads as one
+-- with none.
+instance FromJSON Target where parseJSON = genericParseJSON (recordOptions "target") . emptyWhenMissing "alsoNamed"
+
+-- | A commit that a report names.
+data NamedCommit = NamedCommit
+  { namedSha :: Text
+  , namedHow :: Text
+  -- ^ The report's words for it: @"release v1.2.0"@.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON NamedCommit where toJSON = genericToJSON (recordOptions "named")
+instance FromJSON NamedCommit where parseJSON = genericParseJSON (recordOptions "named")
 
 data IssueState = Open | Closed
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)

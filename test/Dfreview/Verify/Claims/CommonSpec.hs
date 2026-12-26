@@ -25,7 +25,7 @@ spec = do
       targetRepo <$> targetOf facts "Acme/Widget" `shouldBe` Just "acme/widget"
 
     it "finds the delivered commit of a repository the report wrote with capitals" $
-      targetRepo <$> targetOf facts{factsContext = (factsContext facts){contextTargets = [Target "Acme/Widget" "abc123" "tag v1.0.0" False True]}} "acme/widget" `shouldBe` Just "Acme/Widget"
+      targetRepo <$> targetOf facts{factsContext = (factsContext facts){contextTargets = [Target "Acme/Widget" "abc123" "tag v1.0.0" False True []]}} "acme/widget" `shouldBe` Just "Acme/Widget"
 
   describe "blobUrl" $ do
     it "escapes a space, a question mark and a hash in the path" $
@@ -160,7 +160,7 @@ facts =
           , contextDelivery = []
           , contextLater = []
           , contextOthers = []
-          , contextTargets = [Target{targetRepo = "acme/widget", targetSha = "abc123", targetHow = "tag v1.0.0", targetGuessed = False, targetBeforeReport = True}]
+          , contextTargets = [Target{targetRepo = "acme/widget", targetSha = "abc123", targetHow = "tag v1.0.0", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}]
           }
     , factsChecks = []
     , factsRuns = []

@@ -146,11 +146,11 @@ All modules are under `src/Dfreview/`.
 - `Stated`: somebody's word, such as a sentence in the delivery report.
 - `Unverifiable`: the model's explanation of why something could not be checked.
 
-The verdict rules look only at standing and, for the outcome of a run, at whether the run could show anything of the delivery. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
+The verdict rules look at standing, at whether a run could show anything of the delivery and, for a few rules, at the kind of a claim and the reason it gives. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
-**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted or last edited. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
+**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for proof that the commit existed when the report was posted or last edited: its full hash in the report, which nobody can write before the commit exists, or a time recorded by GitHub (a push, a check suite or a merge). The result is stored in `Target.targetBeforeReport`. If it finds neither, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 
-**The plan sent to the test host contains no commands.** The jobs on GitHub send the test host only the delivered commits, the package versions the report claims, and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
+**The plan sent to the test host contains no commands.** The jobs on GitHub send the test host `start.json`, `checks.json` and `queued.json`. For its runs it takes from them only the delivered commits, the package versions the report claims, and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
 
 **Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again.
 
@@ -169,7 +169,7 @@ The design is meant to guarantee the following.
 - **The model cannot assert a fact.** It can only name a location. Code opens the location to confirm the fact, and the verify job opens it a second time before anything is posted.
 - **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.
 - **The bot's write to the project board is narrow.** It is a single mutation of a single field. The bot never moves an item into or out of the columns that `config/board.json` forbids, and it never overrides a change that a person made after the bot's last write.
-- **The test host is never sent a command.** It receives only commits, package versions and template names, and it signs each result for one specific plan.
+- **The test host is never sent a command.** It works out what to run from commits, package versions and template names, and it signs each result for one specific plan.
 
 ## 7. The agent framework, the tolerance and the limits
 

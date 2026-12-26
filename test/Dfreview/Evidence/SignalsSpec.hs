@@ -542,7 +542,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the signal that the report shows the wallet flow working" $ do
     let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
-        namesNone flow = onDevNet flow == No "A wallet flow is described, but the report does not say which wallet it was tested with."
+        noneNamed = No "The report speaks of a wallet, but does not say which one the flow was tested with."
+        namesNone flow = onDevNet flow == noneNamed
 
     it "takes a wallet the report names, and no flow that only works or was only tested with any wallet" $ do
       filter (not . isYes . onDevNet) ["Tested with the Acme wallet", "The dApp works with the Acme wallet", "Tested with all three wallets: Acme, Beta and Gamma", "The dApp works with any CIP-0103 wallet (tested with the Acme wallet)"]
@@ -572,7 +573,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter ((/= No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result.") . shown) ("It connects a wallet (Loop, Console)." : withAcme [": connect and sign.", " on DevNet by design.", ".\n\nConnect and sign on DevNet."])
         `shouldBe` []
 
-    it "says that no wallet is named where the report has no word for one" $
+    it "says of a report without a flow only that it speaks of a wallet, and that no wallet is named where it has no word for one" $ do
+      answerTo SignalWalletShown "Wallet methods moved into the core SDK."
+        `shouldBe` noneNamed
       answerTo SignalWalletShown "The SDK is published."
         `shouldBe` No "The report does not say which wallet the flow was tested with, or show it."
 
@@ -1123,7 +1126,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     appsAfterLater bodies = signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = zipWith commentOf [2 ..] bodies} [])
 
 guessed :: Target
-guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
+guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False, targetAlsoNamed = []}
 
 -- | A context with the given criteria, report text and targets. The
 -- criteria are given as Markdown, and the text of each is what a reader

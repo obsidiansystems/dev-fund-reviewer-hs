@@ -17,6 +17,12 @@ spec = describe "Dfreview.Types.Milestone" $ do
   it "reads back a context as a job writes it" $
     eitherDecode (encode aContext) `shouldBe` Right aContext
 
+  it "reads back a target with the other versions that the report names, and one an older build wrote, with no alsoNamed, as one with none" $ do
+    let target = M.Target{M.targetRepo = "acme/sdk", M.targetSha = "abc124", M.targetHow = "tag v1.1.0", M.targetGuessed = False, M.targetBeforeReport = True, M.targetAlsoNamed = [M.NamedCommit{M.namedSha = "abc123", M.namedHow = "tag v1.0.0"}]}
+    eitherDecode (encode target) `shouldBe` Right target
+    eitherDecode "{\"repo\": \"acme/sdk\", \"sha\": \"abc124\", \"how\": \"tag v1.1.0\", \"guessed\": false, \"beforeReport\": true}"
+      `shouldBe` Right target{M.targetAlsoNamed = []}
+
   it "reads a context an older build wrote, with no others, as one with none" $
     eitherDecode (withoutField "others" aContext) `shouldBe` Right aContext{contextOthers = []}
 

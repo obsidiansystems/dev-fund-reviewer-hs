@@ -432,7 +432,7 @@ request fields = fst <$> toolRun requestRunTool state (object [key .= value | (k
   where
     state = emptyState noSources{sourceFile = \repo path -> pure (lookup (repo, path) [(("acme/widget", "README.md"), "make file")])} facts{factsContext = delivered} True
     delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal"}}, contextDelivery = [comment 1 "make report"], contextLater = [comment 2 "make later"], contextTargets = [widget]}
-    widget = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+    widget = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
     comment ident body = ReportComment{reportId = ident, reportAuthor = "acme", reportCreatedAt = UTCTime (fromGregorian 2026 1 5) 0, reportEditedAt = Nothing, reportUrl = "https://example.org", reportBody = body}
 
 -- | A pass's state: the criteria and claims above, and these verdicts.
