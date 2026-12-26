@@ -195,7 +195,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "does not say so when the image has the Java asked for, when its Maven is too new, or when Maven's enforcer only warned" $ do
     let fetchFailed logText line =
           classify Offline (phase 1 logText) Nothing
-            `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> line)
+            `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> line)
         quotedWhole =
           [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range [25,)."
           , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.6.0,3.9.0)."
@@ -228,7 +228,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
   it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
     let fetched logText = classify Offline (phase 1 logText) Nothing
-        afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> T.strip failure)
+        afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> T.strip failure)
     afterWarning "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used" "> Could not GET 'https://repo.maven.apache.org/maven2/a/b/1.0/b-1.0.pom'. Received status code 502 from server: Bad Gateway"
     afterWarning "[WARNING] /w/src/a/src/main/java/App.java:[12,5] unchecked cast" "[ERROR] Failed to execute goal on project b: Could not resolve dependencies for project com.acme:b:jar:1.0"
     afterWarning "[warn] /w/src/src/main/scala/App.scala:3:8: Unused import" "[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0"
@@ -335,21 +335,21 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
-        `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: the job ended with status 1")
+        `shouldBe` (Unverified, "the run's command did not end cleanly: the job ended with status 1")
       ended 2 "npm warn EBADENGINE Unsupported engine {\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
 
     it "does not take a finding of Maven's checkstyle plugin for a compiler's error" $
       forM_ checkstyleFindings $ \finding ->
         ended 1 (finding <> "\n" <> checkstyleViolation)
-          `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> checkstyleViolation)
+          `shouldBe` (Unverified, "the run's command did not end cleanly: " <> checkstyleViolation)
 
     it "reads a log without the codes that colour it, for a compiler's error, for a build tool's warning and for the line it quotes" $ do
       let failure = "error " <> T.replicate 192 "x"
       ended 2 "\ESC[96msrc/client.ts\ESC[0m:\ESC[93m12\ESC[0m:\ESC[93m5\ESC[0m - \ESC[91merror\ESC[0m\ESC[90m TS2322: \ESC[0mType 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/client.ts:12:5 - error TS2322: Type 'string' is not assignable to type 'number'.")
       classify Offline fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
-        `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: [ERROR] Could not resolve dependencies for project com.acme:b:jar:1.0")
+        `shouldBe` (Unverified, "the dependencies could not be downloaded: [ERROR] Could not resolve dependencies for project com.acme:b:jar:1.0")
       -- the cut at 200 characters would fall inside the code
       killed 1 (failure <> "\ESC[31m!\nTests:       1 failed, 1 total")
         `shouldBe` (Fail, "the project's own tests failed: " <> failure <> "!; docker killed a process of the run for its memory")
@@ -408,15 +408,17 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "takes neither the word ENOSPC nor another folder named tmp for a full /tmp" $ do
       fst (ended 1 (emptied "not ok 1 - writeFile retries on ENOSPC\n# pass 3\n# fail 1")) `shouldBe` Fail
       forM_ ["System limit for number of file watchers reached, watch '/tmp/app/src'", "no space left on device, write '/w/home/.npm/_cacache/tmp/3b5e'", "no space left on device, open './tmp/report.json'"] $ \what ->
-        ended 1 (emptied ("Error: ENOSPC: " <> what)) `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Error: ENOSPC: " <> what)
+        ended 1 (emptied ("Error: ENOSPC: " <> what)) `shouldBe` (Unverified, "the run's command did not end cleanly: Error: ENOSPC: " <> what)
 
-    it "does not blame the delivery when the log shows no cause" $
+    it "does not blame the delivery when the log shows no cause, and says of a run or a fetch that printed nothing that there was no output" $ do
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
+      ended 1 "" `shouldBe` (Unverified, "the run's command did not end cleanly: no output")
+      classify Offline (phase 1 "") Nothing `shouldBe` (Unverified, "the dependencies could not be downloaded: no output")
 
     it "says that the build step failed when a Node build shows no cause, though the tests then passed, and quotes a line of the build, whatever the tests printed" $
       forM_ [("Build failed: no space left on device", ""), ("Missing protobuf source (tried: /w/src/protobuf)", "\n  Or set PROTOBUF_VERSION."), ("Error: no such schema: ledger.json", "\nMissing files are listed in build.log.")] $ \(line, later) ->
         ended 0 (line <> later <> "\n[dfreview] build exited 1\nSyntaxError: Unexpected end of JSON input\nconnect ECONNREFUSED 127.0.0.1:3975\nok 1 - gives the error of a refused call\n# pass 3\n# fail 0\n# duration_ms 1464.9")
-          `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> line)
+          `shouldBe` (Unverified, "the project's build step did not end cleanly: " <> line)
 
     it "passes a run whose tests passed after a Node build that ended with 0, though it printed a compiler's error" $
       fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Pass
@@ -447,8 +449,8 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 0 "allocator: out of memory, as the test expects\ntest result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
       killed 137 "Killed" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
-      ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Killed")
-      ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
+      ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly: Killed")
+      ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
 
     it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
       ended 1 "connecting to localhost:5012\nconnection refused"
@@ -459,7 +461,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
           services = ["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000"]
           loopback = ["127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "ipv6:%5B::1%5D:3975", "/[0:0:0:0:0:0:0:1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"]
       forM_ (nodes <> services <> loopback) $ \address ->
-        snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly, "
+        snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly: "
 
     it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
       let noFonts = "Error: getaddrinfo EAI_AGAIN fonts.example.org"
