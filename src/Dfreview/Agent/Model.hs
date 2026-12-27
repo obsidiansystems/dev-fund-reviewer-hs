@@ -80,9 +80,10 @@ modelKey _ key = case T.strip . T.pack <$> key of
   _ -> Left "no model credentials"
 
 -- | The seconds to wait before each new try of a request that failed in
--- a way that may pass.
+-- a way that may pass, about four minutes in all: a pass that gives up can
+-- cost the review its verdicts.
 retryWaits :: [Int]
-retryWaits = [2, 4, 8, 16]
+retryWaits = [2, 4, 8, 16, 32, 60, 60, 60]
 
 -- | POST one request to the Messages API, with a ten-minute timeout.
 --

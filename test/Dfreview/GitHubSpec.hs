@@ -93,7 +93,7 @@ spec = do
       sent `shouldReturn` 1
 
   describe "graphqlWaits" $ do
-    it "sends a query again after 2, 4, 8 and 16 seconds, as with the model's API, and a mutation once" $ do
+    it "sends a query again after 2, 4, 8 and 16 seconds, and a mutation once" $ do
       graphqlWaits "query { viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
 
