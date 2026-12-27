@@ -246,7 +246,7 @@ spec = do
 
   describe "citedTarget" $ do
     it "leaves the check unverified and names the other citation when that one could not be looked up, whether or not GitHub shows the chosen one" $ do
-      let said shownBy = outcome (snd (citedTarget Map.empty "acme/sdk" unread (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) shownBy))
+      let said shownBy = outcome (snd (citedTarget Map.empty "acme/sdk" unread (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) (Right shownBy)))
           other = " The delivery report also names tag v1.4.0, which could not be looked up in acme/sdk, so a later version may be the delivered one: GitHub answered 502: Bad Gateway"
       said (Just GitHubRecords)
         `shouldBe` (Unverified, "tag v1.2.0 of acme/sdk is commit bbb, and GitHub's own records show it was there by the report's last change." <> other)
@@ -256,17 +256,28 @@ spec = do
     it "gives the commit of a tag, and says a commit once that the report names by its hash" $ do
       let inWords cited = (targetHow target, checkDetail refCheck)
             where
-              (target, refCheck) = citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) (Just GitHubRecords)
+              (target, refCheck) = citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) (Right (Just GitHubRecords))
       inWords (CitedRef "v1.2.0" "tag v1.2.0")
         `shouldBe` ("tag v1.2.0 named in the delivery report", "tag v1.2.0 of acme/sdk is commit 0123456789ab, and GitHub's own records show it was there by the report's last change.")
       inWords (CitedRef "0123456" "commit 0123456")
         `shouldBe` ("named in the delivery report", "The delivery report names commit 0123456789ab of acme/sdk, and GitHub's own records show it was there by the report's last change.")
 
     it "says that only the commit's own date shows it, and leaves the check unverified, when GitHub's records do not" $ do
-      let said cited = outcome (snd (citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) Nothing))
+      let said cited = outcome (snd (citedTarget Map.empty "acme/sdk" [] (ResolvedRef cited "0123456789abcdef" (at "2026-01-03T00:00:00Z")) (Right Nothing)))
           byDate = ", but only the commit's own date, which anyone can set, shows it was there by the report's last change."
       said (CitedRef "v1.2.0" "tag v1.2.0") `shouldBe` (Unverified, "tag v1.2.0 of acme/sdk is commit 0123456789ab" <> byDate)
       said (CitedRef "0123456" "commit 0123456") `shouldBe` (Unverified, "The delivery report names commit 0123456789ab of acme/sdk" <> byDate)
+
+    it "says why GitHub's records of the commit could not be read, and leaves the check unverified, also beside another citation that could not be looked up" $ do
+      let said others = (targetBeforeReport target, outcome refCheck)
+            where
+              (target, refCheck) = citedTarget Map.empty "acme/sdk" others (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) (Left (GhStatus 500 ""))
+          notRead = "tag v1.2.0 of acme/sdk is commit bbb, but the review could not read all of GitHub's records of it, so it is not known whether it was there by the report's last change: GitHub answered 500."
+      said [] `shouldBe` (False, (Unverified, notRead))
+      said unread
+        `shouldBe` (False, (Unverified, notRead <> " The delivery report also names tag v1.4.0, which could not be looked up in acme/sdk, so a later version may be the delivered one: GitHub answered 502: Bad Gateway"))
+      outcome (snd (citedTarget Map.empty "acme/sdk" [] (ResolvedRef (CitedRef "0123456" "commit 0123456") "0123456789abcdef" (at "2026-01-03T00:00:00Z")) (Left (GhStatus 500 ""))))
+        `shouldBe` (Unverified, "The delivery report names commit 0123456789ab of acme/sdk, but the review could not read all of GitHub's records of it, so it is not known whether it was there by the report's last change: GitHub answered 500.")
 
   describe "unreadTarget" $ do
     it "says the delivered version is not known when a citation could not be looked up" $
@@ -302,6 +313,10 @@ spec = do
             | otherwise = listing lastCommit call
           shownBy created = fmap headShown . fst <$> asking (checkedAt created) (\gh -> headAtReport gh "acme/widget" beforePushes)
       mapM shownBy ["2026-01-01T12:00:00Z", "2026-01-01T12:00:01Z"] `shouldReturn` [Just True, Just False]
+
+    it "takes the last commit GitHub lists when its record of pushes cannot be read" $ do
+      let noPushes call = if "/activity" `T.isInfixOf` callPath call then (500, Null) else listing lastCommit call
+      fst <$> asking noPushes (\gh -> headAtReport gh "acme/widget" posted) `shouldReturn` Just (BranchHead (whole "aaa") False False posted)
 
   describe "pushedHead" $ do
     it "takes the commit the last push before the report left on the branch, whatever a later push did" $
@@ -351,6 +366,23 @@ spec = do
             | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
       ((target, refCheck), _) <- linking noSuite [] "2026-01-08T00:00:00Z"
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
+
+    it "gives GitHub's answer when the check suites or the pushes could not be read, unless the other of the two shows that the commit was there" $ do
+      let answers (checkSuites, activity) call
+            | "/check-suites" `T.isInfixOf` callPath call = checkSuites
+            | "/activity" `T.isInfixOf` callPath call = activity
+            | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
+          said reportAt records = outcome . snd . fst <$> linking (answers records) [] reportAt
+          noSuites = (200, object ["check_suites" .= ([] :: [Value])])
+          pushed = (200, recorded pushes)
+          refused = (403, object ["message" .= ("API rate limit exceeded." :: Text)])
+          notKnown why =
+            ( Unverified
+            , "release v1.2.0 of acme/widget is commit abc012345678, but the review could not read all of GitHub's records of it, so it is not known whether it was there by the report's last change: " <> why <> "."
+            )
+      mapM (said "2026-01-05T00:00:00Z") [((500, Null), pushed), (noSuites, refused), ((500, Null), refused)]
+        `shouldReturn` map notKnown ["GitHub answered 500", "GitHub answered 403: API rate limit exceeded", "GitHub answered 403: API rate limit exceeded"]
+      fst <$> said "2026-01-08T00:00:00Z" ((500, Null), pushed) `shouldReturn` Pass
 
     it "passes on the commit's full hash in the report, and asks GitHub for no check suite or push" $ do
       let said = ReportComment{reportId = 1, reportAuthor = "grantee-one", reportCreatedAt = at "2026-01-02T12:00:00Z", reportEditedAt = Nothing, reportUrl = "", reportBody = "Built from " <> suiteSha <> "."}
@@ -425,12 +457,17 @@ spec = do
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
         `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
 
-  describe "pushShows" $
+  describe "pushShows" $ do
     it "takes the head the last push before the report left and a commit below it, but none pushed later, none of another branch, none GitHub cannot compare, and none for a report older than the pushes" $ do
       (gh, _) <- answering compared
       let shown day sha = pushShows gh "acme/widget" (whole sha) (at (day <> "T00:00:00Z"))
-      mapM (shown "2026-01-05") ["bbb", "ddd", "ccc", "eee", "fff"] `shouldReturn` [True, True, False, False, False]
-      shown "2026-01-01" "ddd" `shouldReturn` False
+      mapM (shown "2026-01-05") ["bbb", "ddd", "ccc", "eee", "fff"] `shouldReturn` map Right [True, True, False, False, False]
+      shown "2026-01-01" "ddd" `shouldReturn` Right False
+
+    it "gives GitHub's answer when its record of pushes or its comparison of the two commits could not be read" $ do
+      let failing part call = if part `T.isInfixOf` callPath call then (500, Null) else compared call
+          shown part = fst <$> asking (failing part) (\gh -> pushShows gh "acme/widget" (whole "ddd") posted)
+      forM_ ["/activity", "/compare/"] $ \part -> shown part `shouldReturn` Left (GhStatus 500 "")
 
   describe "pushesTo" $ do
     it "gives the pushes to a branch, for HEAD those to the one that GitHub names as the default, and the error when it names none" $ do
