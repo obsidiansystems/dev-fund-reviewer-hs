@@ -6,6 +6,7 @@
 module Dfreview.Post.Render.Quotes (quotesSection) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -18,16 +19,19 @@ import Dfreview.Post.Render.Fold (folded)
 import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..))
-import Dfreview.Types.Verdict (ItemVerdict (..))
+import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
 
 -- | The fold, as lines: each confirmed claim a criterion's verdict cites
 -- that holds a quote, once, in the order the criteria first cite it, with
--- the criteria that cite it and its source. A review without such a claim
--- has no fold.
+-- the criteria that cite it and its source. The claims of the verdicts that
+-- are not Met come before the others, since a comment cut to fit loses the
+-- end of the fold. A review without such a claim has no fold.
 quotesSection :: ReviewData -> Rechecked -> [Text]
-quotesSection review rechecked = folded "What the sources say" (mapMaybe quoteLine (nubOrd (concatMap snd citing)))
+quotesSection review rechecked = folded "What the sources say" (mapMaybe quoteLine cited)
   where
-    citing = [(criterionId c, verdictClaims v) | (c, Just v) <- judgedCriteria review rechecked]
+    judged = judgedCriteria review rechecked
+    citing = [(criterionId c, verdictClaims v) | (c, Just v) <- judged]
+    cited = nubOrd (concatMap verdictClaims (sortOn ((== Met) . verdictVerdict) (mapMaybe snd judged)))
     quoteLine ident = line ident <$> (claimQuote =<< Map.lookup ident (recheckedClaims rechecked))
     line ident quote = "- " <> citedBy ident <> " " <> sourceWords (numberedSources rechecked [ident]) <> ": \"" <> plain 400 quote <> "\""
     citedBy ident = T.intercalate ", " ["**" <> item <> "**" | (item, ids) <- citing, ident `elem` ids]

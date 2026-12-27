@@ -64,7 +64,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Importing runs from Actions artifacts | Worth having (provenance of measured runs) | Yes | No, because people outside both teams start the runs on other grants' milestones (`eval/METHOD.md`) |
 | `/wrong` marks and acknowledgement | Required | Yes | Yes |
 | Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | Yes; the export without some fields, the reports without the price check |
-| Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Body, title, comments |
+| Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Body, title, comments, package versions, releases |
 | Model credentials by federation | Worth having (no stored key) | Yes | No; stored key |
 | Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | Step contract only (`docs/steps.md`) |
 | Pre-flight checks, page recorder, generated schemas, HTTP cache | Extraneous | Yes | No |
@@ -205,7 +205,7 @@ The last two rows are the most important difference. The prototype is large and 
 - **Prototype** (`eval/*` 8,700): frame, ledger, draw, beacon with a full BLS12-381 pairing, runner, grader sheets, scorer, guard with file-name folding for macOS and Windows, and an importer of Actions run artifacts with signature and digest checks. The scorer checks the measurement's composition.
 - **Haskell** (`Eval.*` 2,700, `AsOf`): frame, ledger, draw, beacon checked by two relays and `randomness = sha256(signature)`, runner, sheets with blind and reveal hashes, scorer, guard and tolerance gate in CI. Review fixed the sent-back confidence comparison and joined words on the grader's sheets.
 - **Required:** the composition check (REQ-2). `Eval.Composition` says whether the scored milestones include this grant's own delivery, at least ten milestones of other grants that are neither held out nor the teams', each counted once and from a run that names its starter and that no staff of either team started, and at least three of those with a LocalNet run, and it lists milestones with no second sheet. The prototype had the grader record whether LocalNet steps were needed and run; this version reads that from the run folder.
-- **Required:** under a cutoff, both versions read the issue's title, body and comments as they were then, and leave out what cannot be read at that time (`Dfreview.AsOf`).
+- **Required:** under a cutoff, both versions read the issue's title, body and comments as they were then, and leave out what cannot be read at that time (`Dfreview.AsOf`). The Haskell version also leaves out the package versions and releases published after the cutoff.
 - **Worth having, dropped:** the BLS check, and importing runs from Actions artifacts, which proves that a measured run happened in the Fund's workflows. The Milestone 1 measurement does not need the import, because the grader, or someone outside both teams whom the grader names, starts the runs on other grants' milestones (`eval/METHOD.md`).
 - **Extraneous, dropped:** file-name folding, and most of the guard's Git plumbing.
 

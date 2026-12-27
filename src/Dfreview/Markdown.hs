@@ -23,6 +23,7 @@ module Dfreview.Markdown
   , seenWithLines
   , Outline (..)
   , outline
+  , linesOutsideCode
   , codeSpans
   , codeBlocks
   , codeTexts
@@ -42,6 +43,7 @@ module Dfreview.Markdown
 
 import CMarkGFM (NodeType (..))
 import Data.Char (isDigit, isLetter)
+import Data.Ix (inRange)
 import Data.List (group, nub, sort, tails)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -173,6 +175,14 @@ outline text =
     }
   where
     root = parse text
+
+-- | The lines of a text that no code block holds, each with its number,
+-- counted from 1.
+linesOutsideCode :: Text -> [(Int, Text)]
+linesOutsideCode text = filter (not . inCode . fst) (zip [1 ..] (T.lines text))
+  where
+    inCode number = any (`inRange` number) ranges
+    ranges = outlineCodeBlocks (outline text)
 
 -- | What a reader sees of a piece of Markdown, and the same with its
 -- inline code blanked ('Seen').
