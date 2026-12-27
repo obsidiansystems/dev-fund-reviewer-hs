@@ -16,10 +16,12 @@ module Dfreview.Sandbox.Project
   , holds
   , folderFiles
   , projectFolders
+  , foldersNotBuilt
   ) where
 
 import Data.Char (isAlphaNum, isAscii)
-import Data.List (isPrefixOf, nubBy, sortOn, stripPrefix)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (isPrefixOf, nubBy, sortOn, stripPrefix, (\\))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
@@ -116,7 +118,18 @@ damlInRoot files = any (`hasFile` files) damlFiles
 
 -- | The build files of a Rust, Python, Go, Maven, Gradle or sbt project.
 buildFiles :: [FilePath]
-buildFiles = ["Cargo.toml", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"]
+buildFiles = concat buildKinds
+
+-- | These build files, those of each kind of project in a list of their own.
+buildKinds :: [[FilePath]]
+buildKinds =
+  [ ["Cargo.toml"]
+  , ["pyproject.toml", "setup.py"]
+  , ["go.mod"]
+  , ["pom.xml"]
+  , ["build.gradle", "build.gradle.kts"]
+  , ["build.sbt"]
+  ]
 
 -- | The lock files of a Node project, which a package of a workspace or a
 -- template seldom has.
@@ -156,17 +169,35 @@ folderFiles paths = daml <> [folder </> name | folder <- projectFolders paths, n
       | otherwise = take packageCap (map (</> "multi-package.yaml") projects <> map (</> "daml.yaml") packages)
 
 -- | The folders of the projects of Node, Rust, Python, Go, Maven, Gradle or
--- sbt that the review runs, 'folderCap' at most, given every path of a
--- repository, the fewest path parts first; none when its root holds a build
--- file. A Node project needs one of 'lockFiles'. A folder inside one taken
--- is not taken again.
+-- sbt that the review runs, given every path of a repository: the first
+-- 'folderCap' of its 'foldersWithProject', or none when its root holds a
+-- build file.
 projectFolders :: Set FilePath -> [FilePath]
 projectFolders paths
   | any (`Set.member` paths) ("package.json" : buildFiles <> damlFiles) = []
-  | otherwise = take folderCap (nubBy holds (filter project (folders paths)))
+  | otherwise = take folderCap (foldersWithProject paths)
+
+-- | The folders of a repository with a project other than a Daml one, given
+-- its paths, the fewest path parts first. A Node project needs one of
+-- 'lockFiles', and any other a build file of a kind that the root does not
+-- hold, since the root's own build may take in the folders of its kind. That
+-- of a Go module does not: @go test .\/...@ leaves out a module in a folder.
+-- A folder inside one taken is not taken again.
+foldersWithProject :: Set FilePath -> [FilePath]
+foldersWithProject paths = nubBy holds (filter project (folders paths))
   where
     has = holdsFile paths
-    project folder = any (has folder) buildFiles || has folder "package.json" && any (has folder) lockFiles
+    notInRoot = [file | kind <- buildKinds, not (any (`Set.member` paths) kind), file <- kind]
+    project folder = any (has folder) ("go.mod" : notInRoot) || has folder "package.json" && any (has folder) lockFiles
+
+-- | The folders with a project that the review does not build by itself, given
+-- those of the Daml packages that it builds and every path of a repository:
+-- the folders of the other Daml packages, and those of 'foldersWithProject'
+-- that 'projectFolders' does not take.
+foldersNotBuilt :: [FilePath] -> Set FilePath -> [FilePath]
+foldersNotBuilt built paths = nubOrd ((packages \\ built) <> (foldersWithProject paths \\ projectFolders paths))
+  where
+    packages = [folder | folder <- folders paths, holdsFile paths folder "daml.yaml"]
 
 -- | The folders of a repository that the review may take, given its paths:
 -- the fewest path parts first, then by name. A hidden folder is not taken,

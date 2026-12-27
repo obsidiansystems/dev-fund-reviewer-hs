@@ -12,6 +12,7 @@ module Dfreview.Sandbox.Plan.Daml
   , foldersPlan
   , withDaml
   , damlPackages
+  , packageFolders
   , packageFiles
   ) where
 
@@ -195,7 +196,7 @@ foldersPlan imageSdks files
     notThere package =
       "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
     inFolders = damlPaths files
-    packages = take packageCap (packagesAmong inFolders)
+    packages = packageFolders files
     listing = "packages:" : ["  - ./" <> T.pack package | package <- packages]
     plan = damlPlan imageSdks files{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap files)}
     written = "printf '%s\\n' " <> T.unwords (map shellQuote listing) <> " > multi-package.yaml"
@@ -210,7 +211,7 @@ folderPlan imageSdks files folder
   | otherwise = Nothing
   where
     package = resolve folder
-    packages = packagesAmong (Map.keys (projectMap files))
+    packages = packagesRead files
     kept path _ = takeDirectory path `elem` needed
     needed = withBuilders [package]
     -- these packages and, step by step, the others that build a DAR which one of them takes
@@ -219,6 +220,20 @@ folderPlan imageSdks files folder
       others -> withBuilders (found <> others)
       where
         dars = pathsIn darsOf files found
+
+-- | The folders of the Daml packages that the review builds by itself, of
+-- those whose @daml.yaml@ it read: all that a project in the root lists, or
+-- 'packageCap' at most when the root holds none.
+packageFolders :: ProjectFiles -> [FilePath]
+packageFolders files
+  | damlInRoot files = packages
+  | otherwise = take packageCap packages
+  where
+    packages = packagesRead files
+
+-- | The folders of the Daml packages whose @daml.yaml@ the review read.
+packagesRead :: ProjectFiles -> [FilePath]
+packagesRead = packagesAmong . Map.keys . projectMap
 
 -- | The folders of the Daml packages among the paths of a repository.
 packagesAmong :: [FilePath] -> [FilePath]

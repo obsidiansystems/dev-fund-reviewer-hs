@@ -40,17 +40,17 @@ import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
-import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, withDaml)
+import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesIn, filesOf, hasFile, projectFolders)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
-import Dfreview.Text (plural)
+import Dfreview.Text (more, plural, upTo)
 import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), ownIdOf, queuedIdOf, subjectOf)
@@ -174,23 +174,34 @@ planRepo imageSdks target files
       where
         enter = "cd " <> shellQuote (T.pack folder)
 
--- | Why the review runs nothing of a delivered repository by itself, when it
--- runs nothing, given every run of the review's plan. A run the model asked
--- for that the plan refused has no command for either phase, and runs
--- nothing of it. The reason calls it the repository: the line of its record
--- names it and its commit.
+-- | Why the review runs nothing of a delivered repository by itself, or what
+-- it leaves out, if anything, when it runs some of it, given every run of the
+-- review's plan. A run the model asked for that the plan refused has no
+-- command for either phase, and runs nothing of it. The words call it the
+-- repository: the line of its record names it and its commit.
 unbuilt :: TestLimits -> [Text] -> [PlannedRun] -> Target -> ProjectFiles -> Maybe Text
 unbuilt limits imageSdks planned target files
   | not (cloneable target) = Just notCloned
-  | any ofTarget planned = Nothing
-  | not (null (planRepo imageSdks target files)) =
+  | any ofTarget planned = if null leftOut then Nothing else Just (T.intercalate "; " leftOut)
+  | not (null own) =
       Just ("the review's limit of " <> plural (testPlannedRuns limits) "run" <> " was reached before any run of the repository")
-  | isNothing (projectPaths files) = Just ("GitHub did not list the folders of the repository, and its root holds no " <> kinds)
+  | unlisted = Just ("GitHub did not list the folders of the repository, and its root holds no " <> kinds)
   | otherwise = Just ("neither the root nor the folders of the repository hold a " <> kinds)
   where
     -- a planned run is named by its repository and commit, a refused one by its repository alone
     ofTarget run = plannedSha run == targetSha target && subjectOf target `T.isPrefixOf` plannedRepo run
     kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+    own = planRepo imageSdks target files
+    paths = projectPaths files
+    unlisted = isNothing paths
+    leftOut =
+      ["any other project in the folders of the repository, which GitHub did not list" | unlisted]
+        <> [plural (length names) "project" <> " of the repository (" <> upTo 3 more names <> "), which the review does not build by itself" | not (null names)]
+    names =
+      [labelOf run | run <- own, plannedId run `notElem` map plannedId planned]
+        <> map T.pack (maybe [] (foldersNotBuilt (packageFolders files)) paths)
+    -- the first run of the root has no label that tells it apart
+    labelOf = maybe "the root" (T.dropEnd 1) . T.stripPrefix (subjectOf target <> " (") . plannedRepo
 
 -- | Whether the repository and the commit have names that are safe to put on
 -- a command line, so that the test environment clones them.
