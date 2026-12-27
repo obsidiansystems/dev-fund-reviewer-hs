@@ -15,7 +15,7 @@ module Dfreview.Evidence.Checklist
   , loadChecklist
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericToJSON, object, withObject, withText, (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericToJSON, object, withObject, withText, (.!=), (.:), (.:?), (.=))
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.Set (Set)
@@ -72,6 +72,8 @@ data ChecklistItem = ChecklistItem
   , itemAsk :: Text
   -- ^ What the grantee is asked to add, when the item is missing.
   , itemPresentIf :: [Signal]
+  , itemNotMissingIf :: [Text]
+  -- ^ What is no miss of the item, in the checklist's words.
   }
   deriving stock (Eq, Show, Generic)
 
@@ -86,6 +88,7 @@ instance ToJSON ChecklistItem where
       , "blocks" .= itemBlocks item
       , "ask" .= itemAsk item
       , "present_if" .= itemPresentIf item
+      , "not_missing_if" .= itemNotMissingIf item
       ]
 
 instance FromJSON ChecklistItem where
@@ -98,6 +101,8 @@ instance FromJSON ChecklistItem where
     blocks <- o .: "blocks"
     ask <- o .: "ask"
     presentIf <- o .: "present_if"
+    -- the checklist in an older run's checks does not hold it
+    notMissingIf <- o .:? "not_missing_if" .!= []
     pure
       ChecklistItem
         { itemId = ident
@@ -108,6 +113,7 @@ instance FromJSON ChecklistItem where
         , itemBlocks = blocks
         , itemAsk = ask
         , itemPresentIf = presentIf
+        , itemNotMissingIf = notMissingIf
         }
 
 -- | The whole checklist file.

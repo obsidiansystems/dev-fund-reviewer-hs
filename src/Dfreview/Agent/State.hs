@@ -1,10 +1,12 @@
 -- | What the tools of a pass share and thread between turns: the claims
--- code accepted, the verdicts the model set, the evidence map, the runs
--- the model asked for, and whether the pass is done.
+-- code accepted, the verdicts the model set, the evidence map, the asks
+-- and those dropped, the runs the model asked for, and whether the pass is
+-- done.
 module Dfreview.Agent.State
   ( AgentState (..)
   , emptyState
   , setEvidence
+  , dropAsk
   , setVerdict
   , confirmVerdict
   , reviseVerdict
@@ -17,8 +19,9 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Dfreview.Evidence.Decide (Ask)
 import Dfreview.Types.Claim (ClaimInput, VerifiedClaim)
-import Dfreview.Types.Evidence (Mapping (..))
+import Dfreview.Types.Evidence (DroppedAsk (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), queuedIdOf)
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..))
 import Dfreview.Verify.Sources (Facts, Sources)
@@ -30,6 +33,10 @@ data AgentState = AgentState
   , agentClaims :: Map Text VerifiedClaim
   , agentVerdicts :: Map Text ItemVerdict
   , agentMappings :: [Mapping]
+  , agentAsks :: [Ask]
+  -- ^ What the review would ask the team to add, which the evidence pass may drop.
+  , agentDropped :: [DroppedAsk]
+  -- ^ Those that the pass dropped, each with the claims that show why.
   , agentQueued :: [QueuedRun]
   , agentSteps :: Map Text ClaimInput
   -- ^ The line of the team's that each queued run follows, by the run's id.
@@ -55,6 +62,8 @@ emptyState sources facts runsOpen =
     , agentClaims = Map.empty
     , agentVerdicts = Map.empty
     , agentMappings = []
+    , agentAsks = []
+    , agentDropped = []
     , agentQueued = []
     , agentSteps = Map.empty
     , agentSearches = 0
@@ -67,6 +76,11 @@ emptyState sources facts runsOpen =
 setEvidence :: Text -> Mapping -> AgentState -> AgentState
 setEvidence item mapping state =
   state{agentMappings = mapping : filter ((/= item) . mappingItem) (agentMappings state)}
+
+-- | Record a dropped ask; a second answer for the item replaces the first.
+dropAsk :: DroppedAsk -> AgentState -> AgentState
+dropAsk dropped state =
+  state{agentDropped = dropped : filter ((/= droppedItem dropped) . droppedItem) (agentDropped state)}
 
 -- | Record a verdict.
 setVerdict :: ItemVerdict -> AgentState -> AgentState

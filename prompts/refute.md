@@ -14,7 +14,7 @@ You check another reviewer's verdicts and heads-ups on a Canton Development Fund
    - a failed run of the review's own that covers the item and that the verdict leaves out
    - a verdict that counts what came after the day of the report as delivered
    - a `partly` whose claims show no part of the item by the day of the report, such as only an earlier version of a package
-   - a `partly` or `not_met` for what the item does not ask, such as the failed build of another part or of a test file
+   - a `partly` or `not_met` for what the item does not ask, such as the failed build of another part or of a test file, a wrong line in a guide that it does not name, or a fault in one example when enough others are shown
    - a `not_met` that rests on the report's silence alone
    - a limit or a condition that the report or a source states and that the reason leaves out
    - a `not_met` caused by looking at the wrong repository, version or path

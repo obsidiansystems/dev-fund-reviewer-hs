@@ -1,11 +1,11 @@
 -- | The comment the bot posts: the body under the marker and the state
 -- line. The sections are in 'Dfreview.Post.Render.Header',
--- 'Dfreview.Post.Render.Notices', 'Dfreview.Post.Render.Gates',
--- 'Dfreview.Post.Render.Evidence', 'Dfreview.Post.Render.Criteria',
--- 'Dfreview.Post.Render.Checks', 'Dfreview.Post.Render.Runs' and
--- 'Dfreview.Post.Render.Quotes'; this module puts them together, adds the
--- counts per verdict and the footer, and keeps the whole to a comment's
--- size.
+-- 'Dfreview.Post.Render.Notices', 'Dfreview.Post.Render.Summary',
+-- 'Dfreview.Post.Render.Gates', 'Dfreview.Post.Render.Evidence',
+-- 'Dfreview.Post.Render.Criteria', 'Dfreview.Post.Render.Checks',
+-- 'Dfreview.Post.Render.Runs' and 'Dfreview.Post.Render.Quotes'; this
+-- module puts them together, adds the footer, and keeps the whole to a
+-- comment's size.
 module Dfreview.Post.Render
   ( renderComment
   , fitComment
@@ -19,7 +19,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Post.Recheck (Rechecked (..))
+import Dfreview.Post.Recheck (Rechecked)
 import Dfreview.Post.Render.Checks (findingsSection)
 import Dfreview.Post.Render.Criteria (criteriaSection)
 import Dfreview.Post.Render.Evidence (evidenceSection)
@@ -28,8 +28,8 @@ import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Quotes (quotesSection)
 import Dfreview.Post.Render.Runs (runArtifact, runsSection)
+import Dfreview.Post.Render.Summary (summary)
 import Dfreview.Types.Run (RunInfo)
-import Dfreview.Types.Verdict (Verdict (..), verdictCounts)
 import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The most characters a comment takes, below GitHub's own.
@@ -43,7 +43,7 @@ fits body = T.length body < maxChars
 -- | The comment's body, without the marker and the state line, which the
 -- state's own writer puts around it.
 renderComment :: ReviewData -> Rechecked -> Text
-renderComment review rechecked = joinBlocks (header review <> notices review <> sections <> tailLines)
+renderComment review rechecked = joinBlocks (header review <> notices review <> summary review rechecked <> sections <> ["", footer])
   where
     issue = startIssue (reviewStart review)
     sections =
@@ -53,16 +53,6 @@ renderComment review rechecked = joinBlocks (header review <> notices review <> 
         <> findingsSection review
         <> runsSection issue review
         <> quotesSection review rechecked
-    tailLines = ["" | counted] <> ["**Counts per verdict:** " <> countsLine <> "." | counted] <> ["", footer]
-    -- a review whose criteria got no verdict shows no line of zeros
-    counted = not (null (recheckedVerdicts rechecked))
-    countsLine = T.intercalate " · " [labelWord v <> " " <> T.pack (show n) | (v, n) <- verdictCounts (recheckedVerdicts rechecked)]
-    labelWord v = case v of
-      Met -> "Met"
-      Partly -> "Partly met"
-      NotMet -> "Not met"
-      CannotVerify -> "Can't verify"
-      HeadsUp -> "Heads-up"
 
 -- | How to mark a line wrong.
 footer :: Text
@@ -94,11 +84,11 @@ cutToFit :: Text -> Text
 cutToFit = cutWith cutNote
 
 -- | A whole comment as it is or, when it is too long for a comment, cut
--- before the counts line with this note, which says that it was cut and
--- where it is kept whole. Its first lines stay, so the marker, the state
--- line and a status line under it do. An open code fence and an open
--- @details@ fold are closed first, and the counts line and footer stay, so
--- a reader still sees how the criteria were judged.
+-- before the footer with this note, which says that it was cut and where
+-- it is kept whole. Its first lines stay, so the marker, the state line, a
+-- status line under it and the summary do, and a reader still sees how the
+-- criteria were judged. An open code fence and an open @details@ fold are
+-- closed first, and the footer stays.
 cutWith :: Text -> Text -> Text
 cutWith note whole
   | fits whole = whole
@@ -134,16 +124,9 @@ cutNote = "_Cut to fit a comment. The full report is in the artifacts of the run
 budget :: Text -> [Text] -> Int
 budget note suffix = max 0 (maxChars - T.length note - T.length (T.intercalate "\n" suffix) - 1024)
 
--- | The lines that must stay: the counts line and the footer, and whatever
--- follows them.
+-- | The lines that must stay: the footer, and whatever follows it.
 breakAtTail :: [Text] -> ([Text], [Text])
-breakAtTail lines0 = case break isTail lines0 of
-  (_, []) -> (lines0, [])
-  (prefix, suffix) -> (prefix, suffix)
-  where
-    isTail line = isCounts line || isFooter line
-    isCounts line = "**Counts per verdict:**" `T.isPrefixOf` line
-    isFooter line = "<sub>To mark a line wrong" `T.isPrefixOf` line
+breakAtTail = break ("<sub>To mark a line wrong" `T.isPrefixOf`)
 
 -- | The lines that fit the budget, keeping the first ones.
 takeWithin :: Int -> [Text] -> [Text]

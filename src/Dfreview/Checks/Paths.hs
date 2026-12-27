@@ -7,7 +7,7 @@ module Dfreview.Checks.Paths
   , knownExtensions
   , pathInFiles
   , exactPathInFiles
-  , licenseFile
+  , licenseFiles
   , isReadme
   , isCodePath
   , containerFile
@@ -21,7 +21,7 @@ module Dfreview.Checks.Paths
 
 import Data.Char (isUpper)
 import Data.Containers.ListUtils (nubOrd)
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -203,10 +203,10 @@ exactPathInFiles files path = any holds files
   where
     holds file = T.pack file == path || (path <> "/") `T.isPrefixOf` T.pack file
 
--- | The root license file of a tree, if it has one. Any extension counts:
+-- | The license files at the root of a tree. Any extension counts:
 -- @LICENSE@, @LICENCE.md@, @COPYING.LESSER@.
-licenseFile :: [FilePath] -> Maybe FilePath
-licenseFile files = listToMaybe [file | file <- files, notElem '/' file, isLicense (T.pack file)]
+licenseFiles :: [FilePath] -> [FilePath]
+licenseFiles files = [file | file <- files, notElem '/' file, isLicense (T.pack file)]
 
 isLicense :: Text -> Bool
 isLicense name = matches (regexI "^(licen[cs]e|copying)([.-][^/]*)?$") name

@@ -4,7 +4,7 @@
 -- editing the report, within the daily run limit. A review that read no
 -- report says whether a report by an account not linked to the grant is
 -- on the issue.
-module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle, undecidedTitle, itemWhy, askWords) where
+module Dfreview.Post.Render.Evidence (evidenceSection, evidenceState, alsoAskedTitle, undecidedTitle, itemWhy, askWords) where
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -31,10 +31,8 @@ evidenceSection issue review = case reviewEvidence review of
       completeness = evidenceCompleteness evidence
       checks = reviewChecks review
       criteria = specCriteria (contextSpec (checksContext checks))
-      unlinked = checksUnlinked checks
       unmapped = leftToReview review evidence
-      undecided = isJust unmapped || not (null (undecidedItems completeness))
-      heading = ["### Evidence check: " <> stateWord completeness unlinked undecided]
+      heading = ["### Evidence check: " <> evidenceState review evidence]
       body
         | completenessNoReport completeness = noReportLines review <> [""]
         | otherwise =
@@ -46,6 +44,14 @@ evidenceSection issue review = case reviewEvidence review of
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
               <> undecidedLines issue completeness
+
+-- | What the evidence check found, as its heading and the comment's summary
+-- say it.
+evidenceState :: ReviewData -> EvidenceArtifact -> Text
+evidenceState review evidence = stateWord completeness (checksUnlinked (reviewChecks review)) undecided
+  where
+    completeness = evidenceCompleteness evidence
+    undecided = isJust (leftToReview review evidence) || not (null (undecidedItems completeness))
 
 -- | The heading's word: what the evidence check found. A review that read
 -- no report says whether only accounts not linked to the grant posted one.

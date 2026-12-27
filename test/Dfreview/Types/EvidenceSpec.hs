@@ -1,10 +1,12 @@
 -- | "Dfreview.Types.Evidence": which criteria need evidence of their own,
 -- which missing items the evidence check asks for without stopping the
--- review, and which items code could not decide.
+-- review, which items code could not decide, and the evidence map of an
+-- older run.
 module Dfreview.Types.EvidenceSpec (spec) where
 
+import Data.Aeson (decode)
 import Data.Text (Text)
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionState (..), ItemState (..), alsoAskedItems, needsEvidence, undecidedItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionState (..), EvidenceMap (..), ItemState (..), alsoAskedItems, needsEvidence, undecidedItems)
 import Test.Hspec
 
 spec :: Spec
@@ -20,6 +22,11 @@ spec = do
     it "gives the items that could stop the review and that code could not decide, in the checklist's order, but not EC-G2" $
       map checkedId (undecidedItems (completeness [("EC-G1", NotDecided, True), ("EC-G2", NotDecided, True), ("EC-02", NotDecided, False), ("EC-08", Missing, True), ("EC-16", NotDecided, True)]))
         `shouldBe` ["EC-G1", "EC-16"]
+
+  describe "EvidenceMap" $
+    it "reads a map that an older build wrote, which holds no dropped asks, as one with none" $
+      decode "{\"finished\":true,\"mappings\":[],\"claims\":[]}"
+        `shouldBe` Just EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [], evidenceMapClaims = [], evidenceMapDropped = []}
 
 -- | The result of an evidence check with these items, each with its state
 -- and whether a miss of it stops the review.

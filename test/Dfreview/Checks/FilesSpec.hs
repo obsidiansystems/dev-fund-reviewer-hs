@@ -9,9 +9,9 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, licenseChecks, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
+import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFile, looseNames, mayBeBuilt, mayBeServed, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, looseNames, mayBeBuilt, mayBeServed, pathInFiles, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
@@ -75,13 +75,13 @@ spec = do
     it "holds a file or a folder at the whole path a link names, not at its tail" $
       map (exactPathInFiles ["services/a/src/Main.hs", "README.md"]) ["README.md", "services/a", "src/Main.hs", "service"]
         `shouldBe` [True, True, False, False]
-  describe "licenseFile" $ do
+  describe "licenseFiles" $ do
     it "finds a root license file with any extension" $
-      licenseFile ["LICENSE", "src/Main.hs", "COPYING.LESSER"] `shouldBe` Just "LICENSE"
+      licenseFiles ["LICENSE", "src/Main.hs", "COPYING.LESSER"] `shouldBe` ["LICENSE", "COPYING.LESSER"]
     it "ignores a license file below the root" $
-      licenseFile ["vendor/dep/LICENSE"] `shouldBe` Nothing
+      licenseFiles ["vendor/dep/LICENSE"] `shouldBe` []
     it "finds a licence spelled with a c" $
-      licenseFile ["LICENCE.md"] `shouldBe` Just "LICENCE.md"
+      licenseFiles ["LICENCE.md"] `shouldBe` ["LICENCE.md"]
   describe "isCodePath" $ do
     it "leaves out a changelog, a README or another document, a .env file, a sample, and what lies in a folder of documentation or dependencies, where a setting is only named" $
       filter isCodePath ["src/config.rs", "CHANGELOG", "packages/cli/README", "CONTRIBUTING.md", ".env.local", "config/prod.env", "env.sample", "config.example.json", "docs/setup.sh", "node_modules/pkg/index.js"]
@@ -274,10 +274,6 @@ spec = do
           unread = [gitHub [] [(targetSha sdk, cutShort)], gitHub [laterSha] [whole, (laterSha, cutShort)], gitHub [] [whole]]
       mapM (fmap fst . said fileChecks sdk "See `docs/usage.md` and `notes.md`.") unread
         `shouldReturn` replicate 3 [(Unverified, "The delivery report names docs/usage.md and notes.md, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole.")]
-  describe "licenseChecks" $
-    it "links the license file at the delivered commit, also one with a space in its name, and leaves the license of a delivered tree that could not be read unverified" $
-      map (\c -> (checkStatus c, checkUrl c)) (licenseChecks Map.empty [(delivered "acme/sdk", Just ["LICENSE"]), (delivered "acme/web", Just ["LICENSE-Apache 2.0"]), (delivered "acme/cli", Nothing)])
-        `shouldBe` [(Pass, Just "https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/LICENSE"), (Pass, Just "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/LICENSE-Apache%202.0"), (Unverified, Nothing)]
   where
     delivered repo =
       Target

@@ -125,6 +125,10 @@ spec = do
           upTo cutoff = map outcome . fst <$> checking (\input -> linkChecks input{inputAsOf = cutoff}) ["See https://www.npmjs.com/package/@acme/sdk."] [] (const (200, answer))
       upTo (Just (UTCTime (fromGregorian 2026 1 5) 0)) `shouldReturn` [(Fail, "The delivery report cites a package page on npm, which has no such package.")]
       upTo Nothing `shouldReturn` [(Pass, "the package is on npm")]
+    it "passes a link to a package that its registry has, and leaves one that names a version of it to the check of claimed versions, as that version may never have been published" $ do
+      let answer = recorded "{\"time\": {\"1.0.0\": \"2026-01-03T00:00:00.000Z\"}}"
+      (checks, _) <- checking linkChecks ["See https://www.npmjs.com/package/@acme/sdk and https://www.npmjs.com/package/@acme/sdk/v/1.2.0."] [] (const (200, answer))
+      map outcome checks `shouldBe` [(Pass, "the package is on npm")]
     it "says how many files are attached to the report, as pictures or as links, and on which lines, opens none, and leaves out one that is only quoted" $ do
       let video = "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
           picture = "<img alt=\"Image\" src=\"https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f\" />"

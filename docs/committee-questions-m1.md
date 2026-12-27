@@ -30,7 +30,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Verdicts and the report
 
 14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, clarity of documentation, fitness for purpose) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
-15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and counts instead of an overall label. What do you read first? Is anything missing or too long?
+15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and a table on top with the criteria under each verdict instead of an overall label. What do you read first? Is anything missing or too long?
 
 ## Runs and limits
 

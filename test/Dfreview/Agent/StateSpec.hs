@@ -9,7 +9,7 @@ import Data.Text (Text)
 import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.State
 import Dfreview.Config (ThirdParties (..))
-import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as MS
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
@@ -23,6 +23,12 @@ spec = do
     it "replaces an earlier mapping for the same item" $
       let state = setEvidence "D1" (mapping "D1" MapEvidence) (emptyState'{agentMappings = [mapping "D1" MapNone]})
        in map mappingItem (agentMappings state) `shouldBe` ["D1"]
+
+  describe "dropAsk" $
+    it "replaces an earlier drop of the same item and keeps the others" $
+      let dropping item cited = DroppedAsk{droppedItem = item, droppedClaims = [cited]}
+          state = dropAsk (dropping "EC-06" "bbb222") emptyState'{agentDropped = [dropping "EC-06" "aaa111", dropping "EC-12" "aaa111"]}
+       in agentDropped state `shouldBe` [dropping "EC-06" "bbb222", dropping "EC-12" "aaa111"]
 
   describe "setVerdict and reviseVerdict" $ do
     it "records a verdict by item" $

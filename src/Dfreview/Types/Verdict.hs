@@ -7,7 +7,6 @@ module Dfreview.Types.Verdict
   , Refutation (..)
   , ItemVerdict (..)
   , Assessment (..)
-  , verdictCounts
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -89,9 +88,3 @@ data Assessment = Assessment
 
 instance ToJSON Assessment where toJSON = genericToJSON (recordOptions "assessment")
 instance FromJSON Assessment where parseJSON = genericParseJSON (recordOptions "assessment")
-
--- | How many criteria got each verdict. The report shows these counts and
--- no overall label.
-verdictCounts :: [ItemVerdict] -> [(Verdict, Int)]
-verdictCounts verdicts =
-  [(v, length (filter ((== v) . verdictVerdict) verdicts)) | v <- [minBound .. maxBound]]
