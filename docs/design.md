@@ -23,7 +23,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | write start | (a GitHub comment) | The writer posts a status line saying that a review has started. |
 | checks | `checks.json` | Runs the committee's gates and then the code checks. No model is involved. |
 | evidence | `evidence.json` | Decides whether the delivery report contains enough evidence to review. It uses one short model pass plus code. If evidence is missing, the review stops here. |
-| investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for builds and tests to be run. |
+| investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for other steps of the delivery to be run. |
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
 | assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
 | verify | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
