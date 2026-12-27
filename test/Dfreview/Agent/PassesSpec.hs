@@ -6,10 +6,11 @@
 -- runs started, which did not start or did not pass and why, and which
 -- have no record; the refute pass shows the runs, and the verdicts in the
 -- same words, each with its item's own words and its claims, and at its
--- limit asks only to confirm or revise them; a verdict is set as not yet
--- checked, and only the runs pass refuses a change that cites no run; no
--- pass takes a Not met on a run that could show nothing; only the first
--- pass is asked, once, about the claims that no verdict cites; the
+-- limit asks only to confirm or revise them; the answer to a revised
+-- verdict names the other items that cite its claims; a verdict is set as
+-- not yet checked, and only the runs pass refuses a change that cites no
+-- run; no pass takes a Not met on a run that could show nothing; only the
+-- first pass is asked, once, about the claims that no verdict cites; the
 -- evidence pass maps the milestone's criteria and nothing else, is shown
 -- the asks and hands over those it dropped, and ends only once each
 -- criterion that needs evidence has a status; a run is queued only for a
@@ -33,7 +34,7 @@ import Dfreview.Agent.TestModel (answer, ask, budget, caps, said, scripted)
 import Dfreview.Agent.Tools.Common (accepted)
 import Dfreview.Agent.Tools.Decide (requestRunTool)
 import Dfreview.Agent.Tools.Verdicts (reviseVerdictTool, runsRefusal, setVerdictTool)
-import Dfreview.Agent.Wire (refusal)
+import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Config (Root (..), ThirdParties (..))
 import Dfreview.Config.Limits (loadLimits)
 import Dfreview.Evidence.Checklist (ChecklistItem (..))
@@ -41,7 +42,7 @@ import Dfreview.Evidence.Decide (Ask (..))
 import Dfreview.Evidence.TestAsk (docsEntry)
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
-import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (RunNotAvailable), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (DroppedAsk (..), EvidenceMap (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
@@ -356,6 +357,21 @@ spec = do
           let known = facts{factsRuns = [runRecord{recordStatus = status}]}
           state <- callVerdictTool tool (stateWith standing){agentFacts = known} (revised [claimId runResult])
           fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just stands
+
+  describe "revise_verdict" $ do
+    it "names the other items that cite a claim of a verdict whose word changed, and none when only its reason did or when they share no more than why something could not be verified" $ do
+      let citing item cited = (draft item Met){verdictClaims = cited}
+          notRun = claim "c4" (NotVerifiable RunNotAvailable []) Independent Unverifiable
+          verdicts = Map.fromList [(verdictItem v, v) | v <- [citing "D1" ["c1", "c4"], citing "D2" ["c2"], citing "A1" ["c1", "c3"], citing "A2" ["c4"], citing "A3" ["c3"]]]
+          answered verdict = callTool [reviseVerdictTool] "revise_verdict" (stateWith verdicts){agentClaims = Map.insert "c4" notRun claims} [("verdict", said verdict), ("why", "one test failed")]
+      answered (citing "D1" ["c2"]){verdictVerdict = Partly}
+        `shouldReturn` [(False, object ["ok" .= True, "also" .= ("other items that cite a claim of D1: A1 and D2. Revise each that this fact counts under, also one that you confirmed" :: Text)])]
+      answered (citing "D1" ["c2"]){verdictReason = "Another reason."} `shouldReturn` [(False, accepted)]
+      answered (citing "A2" ["c4"]){verdictVerdict = CannotVerify} `shouldReturn` [(False, accepted)]
+
+    it "refuses an item that has no verdict yet" $
+      callTool [reviseVerdictTool] "revise_verdict" (stateWith Map.empty) [("verdict", said (draft "D1" Met)), ("why", "one test failed")]
+        `shouldReturn` [(False, failure "no verdict for D1 to revise")]
 
   describe "set_evidence" $
     it "refuses an item that is no criterion of the milestone, and names those there are" $ do
