@@ -482,6 +482,14 @@ spec = do
       renderComment measured (rechecked verdicts)
         `shouldSatisfy` T.isInfixOf "### Gates\n\nThe gates are not run for a measurement with a cutoff, since they read the issue as it is now.\n\n###"
 
+    it "says of a measurement that it posts nothing, and of one with a cutoff, and of no other review, that web pages are read as they are now" $ do
+      let said = T.isInfixOf "\n\nA web page is read as it is now, not as it was at the cutoff.\n\n" . (`renderComment` rechecked verdicts)
+      said (review Open verdicts){reviewStart = start{startAsOf = Just at}} `shouldBe` True
+      said (review Open verdicts) `shouldBe` False
+      let measured cutoff = filter (/= "") (notices (review Open []){reviewStart = start{startRun = (startRun start){runMode = Measure}, startAsOf = cutoff}})
+          posting = "This is a measurement run: every criterion is checked, nothing is posted and the board is not changed."
+      map measured [Nothing, Just at] `shouldBe` [[posting], [posting, "A web page is read as it is now, not as it was at the cutoff."]]
+
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
