@@ -126,6 +126,12 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       filter ((/= ArtifactOk) . pathState missing) ["src/", "lib.rs", ".ci/test.yml", "report/", "../src/"] `shouldBe` []
       pathState missing{checkStatus = Unverified, checkCode = Nothing} "src/lib.rs" `shouldBe` ArtifactOk
 
+    it "cannot open an update ID that the check of them names, unverified or rejected, and can open any other" $ do
+      let named status = check mempty "MS-ONCHAIN" status "Update IDs" "The configured Scan does not have 1 of the 2 update IDs that the delivery report cites: 1220abababab."
+          updateState status = fst . stateOf theContext [named status] . Artifact KindUpdate
+      map (`updateState` ("1220" <> T.replicate 32 "ab")) [Unverified, Fail] `shouldBe` [ArtifactUnreachable, ArtifactUnreachable]
+      updateState Unverified ("1220" <> T.replicate 32 "cd") `shouldBe` ArtifactOk
+
   describe "artifactsIn" $ do
     it "finds a link" $
       artifactsIn (line 2) `shouldBe` [Artifact KindUrl "https://github.com/acme/sdk/releases/tag/v1.0.0"]

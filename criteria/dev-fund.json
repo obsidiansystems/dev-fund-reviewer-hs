@@ -65,7 +65,7 @@
     {
       "id": "MS-ONCHAIN",
       "severity": "minor",
-      "title": "Update IDs cited as evidence exist on Scan"
+      "title": "The update IDs the delivery report cites are on the configured Scan, and the network rejected none of their transactions"
     },
     {
       "id": "AT-ATTEST",

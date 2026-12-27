@@ -407,9 +407,9 @@ isApi url = classifyLink url == LinkWeb && matches apiPattern url
 apiPattern :: Regex
 apiPattern = regexI "^https?://api\\.|/(?:api|v\\d+)(?:[/?#]|$)"
 
--- | Whether a failed check found the thing may exist, but cannot be opened
--- from outside: a private repository, a sign-in, an update another network
--- holds.
+-- | Whether a check found that the thing may exist, but cannot be opened from
+-- outside: a private repository or a sign-in. An update that the network
+-- rejected counts too, since it shows no delivered work either.
 cannotOpen :: Check -> Bool
 cannotOpen check
   | checkRule check == "MS-EVIDENCE" =
@@ -442,9 +442,9 @@ stateOf context checks artifact = case artifactKind artifact of
           && showsAbsence check
           && namesPath check =
           Just (ArtifactDead, checkDetail check)
+      -- the check names an update ID by its first 12 characters
       | artifactKind artifact == KindUpdate
-          && checkStatus check == Fail
-          && T.isInfixOf ref (checkDetail check) =
+          && T.isInfixOf (T.take 12 ref) (checkDetail check) =
           Just (ArtifactUnreachable, checkDetail check)
       | otherwise = Nothing
       where
