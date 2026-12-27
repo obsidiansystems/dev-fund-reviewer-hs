@@ -16,6 +16,9 @@ spec = do
     it "reads TODO, TBD or TBA, alone or before a mark, at the start of a line, a list item, a table cell or a bracket, and after a colon or a dash" $
       filter (null . unfinishedLines) ["TBD", "- **TODO**: link the demo", "| 2 workshops | TBA |", "The audit (TBD) is next.", "[TODO — link to the demo]", "Case study: TBA.", "Case study — TBA"]
         `shouldBe` []
+    it "reads the marks of a template that nobody filled in, also one that GitHub takes for a tag and hides" $
+      concatMap unfinishedLines ["The run is at <<< FILL: link >>>.", "- [Demo](<<<link>>>)", "- <FILL IN: the team>", "- \\<TODO: 2 links>", "It is live since <TBD>.", "| Audit | <TBA> |", "FILL IN: the date", "FILL: the version", "Fill: the version", "The <TODOList> shows them."]
+        `shouldBe` [(1, "The run is at <<< FILL: link >>>."), (1, "[Demo](<<<link>>>)"), (1, "<FILL IN: the team>"), (1, "<TODO: 2 links>"), (1, "It is live since <TBD>."), (1, "| Audit | <TBA> |"), (1, "FILL IN: the date"), (1, "FILL: the version")]
     it "reads TBD and TBA before more words too, but not TODO, as in \"TODO app\"" $
       concatMap unfinishedLines ["| Audit | TBD by the end of August |", "The workshops (TBA in August)", "TODO app"]
         `shouldBe` [(1, "| Audit | TBD by the end of August |"), (1, "The workshops (TBA in August)")]
