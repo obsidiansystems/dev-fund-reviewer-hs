@@ -124,7 +124,7 @@ The program of this round held the repairs below but those that came from what i
 - **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages. It does not start `dpm sandbox` and `dpm script` by hand, make a new app from a template or run an installer from a release.
 - **Numbers and prices.** The comment gives the number that a milestone asks for and the number found. It does not work out what part of an amount is due.
 - **A change against the approved proposal.** On 555 the generator decodes packages in Rust, where the proposal chose a helper on the JVM. The comment quotes both and does not say that they differ.
-- **Small finds of a careful reader.** The comment does not tell of compiler warnings, of a mark such as `<<< FILL:` that a template left in the report, or of a release published the day before a report that names no version.
+- **Small finds of a careful reader.** The comment does not tell of compiler warnings or of a mark such as `<<< FILL:` that a template left in the report.
 - **The review's own LocalNet.** The comment does not say which version it is. The review gives a run the logical ID of the synchronizer and not the physical one, which some tests of the admin API want. The model is told to leave the variable for that one out.
 - **Dependencies of the day.** A build takes the newest dependencies that a project allows, which can be younger than the report.
 - **Room in a reason.** A reason is one sentence of at most 200 characters, so for an item with many parts it leaves out gaps or what the work has in their place, as on 478. Question 15 to the committee asks about this.

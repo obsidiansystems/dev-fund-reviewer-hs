@@ -12,6 +12,7 @@ module Dfreview.Verify.Sources
   , configuredScan
   , keptLogs
   , sourcesAsOf
+  , publishedReleases
   , fundThread
   , isScanPath
   ) where
@@ -217,19 +218,27 @@ newtype TagEntry = TagEntry {tagEntryName :: Text}
 instance FromJSON TagEntry where
   parseJSON = withObject "tag" $ \o -> TagEntry <$> o .: "name"
 
--- | Every page of a repository's releases and of its tags, at most ten pages
--- of each: a longer list is an error, never a part of it. A draft is not
--- published, so it is left out of the releases.
+-- | Every page of a repository's releases, at most ten: a longer list is an
+-- error, never a part of it. A draft is not published, so it is left out.
+publishedReleases :: GitHub -> Text -> IO (Either GhError [Release])
+publishedReleases gh repo = fmap published <$> ghGetAll gh 10 ("repos/" <> repo <> "/releases")
+  where
+    published entries =
+      [ Release{releaseTag = tag, releaseAt = at, releaseIsRelease = True}
+      | ReleaseEntry{releaseEntryTag = tag, releaseEntryAt = at, releaseEntryDraft = False} <- entries
+      ]
+
+-- | A repository's releases ('publishedReleases') and every page of its tags,
+-- as many at most.
 releaseList :: GitHub -> Text -> IO (Either Text [Release])
 releaseList gh repo = do
-  releases <- ghGetAll gh 10 ("repos/" <> repo <> "/releases")
+  releases <- publishedReleases gh repo
   tags <- ghGetAll gh 10 ("repos/" <> repo <> "/tags")
   pure $ case (releases, tags) of
     (Left err, _) -> Left (describeError err)
     (_, Left err) -> Left (describeError err)
-    (Right rs, Right ts) -> Right (map asRelease (filter (not . releaseEntryDraft) rs) <> map asTag ts)
+    (Right rs, Right ts) -> Right (rs <> map asTag ts)
   where
-    asRelease entry = Release{releaseTag = releaseEntryTag entry, releaseAt = releaseEntryAt entry, releaseIsRelease = True}
     asTag (TagEntry name) = Release{releaseTag = name, releaseAt = Nothing, releaseIsRelease = False}
 
 -- Scan -------------------------------------------------------------------
