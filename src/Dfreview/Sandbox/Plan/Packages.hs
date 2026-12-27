@@ -4,8 +4,9 @@
 -- none of their install scripts. Phase 2, with no network, shows that they
 -- installed: npm lists them, Cargo builds a crate that depends on them, and
 -- pip installs them from the downloaded wheels alone. A crate without a
--- library is only downloaded: Cargo leaves it out of the build and warns.
-module Dfreview.Sandbox.Plan.Packages (packagePlans) where
+-- library is only downloaded: Cargo leaves it out of the build and warns,
+-- and the run's result names it ("Dfreview.Sandbox.Output").
+module Dfreview.Sandbox.Plan.Packages (packagePlans, probeCrate) where
 
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Map.Strict qualified as Map
@@ -45,13 +46,17 @@ packagePlan ecosystem packages = case ecosystem of
   Crates ->
     (testedBy "cargo build --offline")
       { langSources = ["rust"]
-      , langFetch = ["cargo init -q --vcs none --name dfreview-probe", T.unwords ("cargo add" : quoted "@="), "cargo fetch"]
+      , langFetch = ["cargo init -q --vcs none --name " <> probeCrate, T.unwords ("cargo add" : quoted "@="), "cargo fetch"]
       }
   Pypi -> (wheelPlan (pythonMinor Nothing) (pinned "==" packages)){langCommand = "pip install --no-index"}
   where
     -- a plan whose test is one command, which the comment shows as it is
     testedBy command = emptyPlan{langTest = [command], langCommand = command}
     quoted between = map shellQuote (pinned between packages)
+
+-- | The name of the empty crate that depends on the claimed ones.
+probeCrate :: Text
+probeCrate = "dfreview-probe"
 
 -- | Each package at its version, with what its registry's tool puts between
 -- the two.

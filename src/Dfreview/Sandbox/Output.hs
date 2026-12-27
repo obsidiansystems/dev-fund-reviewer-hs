@@ -9,8 +9,9 @@
 -- limit, a full disk or @\/tmp@, a tool or a toolchain version the image
 -- lacks, a DAR the repository does not hold, or a node, Docker, a browser,
 -- credentials, the network or another service that the run or each of its
--- failed tests needed ("Dfreview.Sandbox.Output.Needs"). What the review
--- could not run is never held against the delivery.
+-- failed tests needed ("Dfreview.Sandbox.Output.Needs"). So is a run that
+-- ended well when Cargo left a published crate out of its build. What the
+-- review could not run is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -29,13 +30,14 @@ import Data.List (find)
 import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (failedReports)
 import Dfreview.Sandbox.Plan.Daml (fetchWords)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
-import Dfreview.Text (cut, linesOf, more, upTo)
+import Dfreview.Sandbox.Plan.Packages (probeCrate)
+import Dfreview.Text (cut, linesOf, more, sentenceList, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import Text.Read (readMaybe)
@@ -115,7 +117,8 @@ summaryLine = regexI "^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed
 -- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python. It names the
 -- crate, or the package of a workspace, that the line is about, when the log
 -- does. A Daml error is a block of fields, so its words are those after
--- @Message:@, up to the next block or to damlc's own line.
+-- @Message:@, up to the next block or to damlc's own line. Of a crate it
+-- also names the target, such as a test, when that is not the library.
 compileError :: Text -> Maybe Text
 compileError logText = case fromError (damlError : jvmErrors <> patterns) (filter (not . noise) (linesOf logText)) of
   line : rest
@@ -129,8 +132,8 @@ compileError logText = case fromError (damlError : jvmErrors <> patterns) (filte
     -- its package's prefix, or cargo's own, names the package itself
     inPackage line rest
       | not (any (`matches` line) [runnerPrefix, failedPackage])
-      , Just [name] <- captures failedPackage (T.unlines rest) =
-          "in " <> name <> ", " <> T.strip line
+      , Just [name, target] <- captures failedPackage (T.unlines rest) =
+          "in " <> name <> target <> ", " <> T.strip line
       | otherwise = line
     patterns =
       [ regex "\\berror\\[E\\d+\\]"
@@ -154,8 +157,23 @@ jvmErrors =
 -- compiler's errors, or the package of a workspace whose script failed, which
 -- @pnpm -r@ and npm's @--workspaces@ name after the script's own output. A
 -- script runs in its package's folder, and a compiler names files from there.
+-- The second group is the target of the crate, as cargo writes it after the
+-- crate, unless that is the library.
 failedPackage :: Regex
-failedPackage = regex "(?:ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL\\s+|npm error workspace\\s+|error: could not compile `)([^\\s`]+)"
+failedPackage = regex "(?:ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL\\s+|npm error workspace\\s+|error: could not compile `)([^\\s`]+)(?:`( \\((?!lib\\))[^)]+\\)))?"
+
+-- | What a run says of the published crates that Cargo left out of its
+-- build, if any.
+notBuiltCrates :: Text -> Maybe Text
+notBuiltCrates logText = case concat (allCaptures leftOutCrate logText) of
+  [] -> Nothing
+  crates -> Just ("the review did not build " <> sentenceList crates <> ", since Cargo builds a dependency only when it has a library")
+
+-- | Cargo's warning that it leaves out a crate that the 'probeCrate' depends
+-- on, after which it builds the others. A project's own build can print such
+-- a warning too, but not in that name.
+leftOutCrate :: Regex
+leftOutCrate = regex ("^warning: " <> probeCrate <> " v\\S+ \\(\\S+\\) ignoring invalid dependency `([^`]+)` which is missing a lib target$")
 
 -- | The field of a Daml error's block that comes before its message.
 damlError :: Regex
@@ -267,12 +285,8 @@ classify network fetch test = case test of
     | Just result <- timeOrTool "the run" outcome -> result
     | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result
     | failedTests > 0 -> failed
-    | endedWell -> passed
-    | Just result <- memoryOrCompiler "the run" compileError unclean -> result
-    | Just need <- logNeed network uncleanLog ->
-        (Unverified, "the run needs " <> notProvided need)
-    | otherwise ->
-        (Unverified, step <> " did not end cleanly: " <> failLine uncleanLog)
+    | endedWell -> maybe passed (Unverified,) notBuilt
+    | otherwise -> (status, why <> foldMap ("; " <>) notBuilt)
     where
       buildLog = failedBuild (phaseLog outcome)
       -- what did not end cleanly, with its own part of the log: the build
@@ -282,6 +296,12 @@ classify network fetch test = case test of
         _ -> ("the run's command", outcome)
       uncleanLog = shownLog unclean
       logText = shownLog outcome
+      notBuilt = notBuiltCrates logText
+      -- why a run did not end well when no test failed
+      (status, why)
+        | Just result <- memoryOrCompiler "the run" compileError unclean = result
+        | Just need <- logNeed network uncleanLog = (Unverified, "the run needs " <> notProvided need)
+        | otherwise = (Unverified, step <> " did not end cleanly: " <> failLine uncleanLog)
       counted = counting (phaseLog outcome)
       counts = countsOf counted
       failedTests = maybe 0 testsFailed counts

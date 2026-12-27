@@ -286,10 +286,28 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       -- an error without a code is told by cargo's own line, which names its crate
       ended 101 "error: expected expression, found `}`\nerror: could not compile `demo` (lib) due to 1 previous error\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `demo-cli` (bin \"demo\") due to 1 previous error"
         `shouldBe` (Fail, "the delivered code did not compile: error: could not compile `demo` (lib) due to 1 previous error")
+      -- of a crate whose library compiles, cargo names the target that does not
+      ended 101 "error[E0599]: no method named `recover` found\nerror: could not compile `demo` (test \"recovery\") due to 1 previous error"
+        `shouldBe` (Fail, "the delivered code did not compile: in demo (test \"recovery\"), error[E0599]: no method named `recover` found")
+      ended 101 "error[E0308]: mismatched types\nerror: could not compile `demo` (lib test) due to 1 previous error"
+        `shouldBe` (Fail, "the delivered code did not compile: in demo (lib test), error[E0308]: mismatched types")
       fst (ended 2 "src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.") `shouldBe` Fail
       fst (ended 1 "./main.go:5:2: undefined: missing") `shouldBe` Fail
       fst (ended 1 "File:     daml/Main.daml\nRange:    10:5-10:8\nSource:   typecheck\nSeverity: DsError\nMessage: Variable not in scope") `shouldBe` Fail
       fst (ended 1 "[ERROR] /w/src/App.java:[12,5] cannot find symbol") `shouldBe` Fail
+
+    it "names the published crates that Cargo left out of a build, which then does not pass, and none that a project's own build leaves out" $ do
+      let leftOut project crate = "warning: " <> project <> " v0.1.0 (/w/src) ignoring invalid dependency `" <> crate <> "` which is missing a lib target\n"
+          both = leftOut "dfreview-probe" "demo-cli" <> leftOut "dfreview-probe" "demo-gen"
+          notBuilt = "the review did not build demo-cli and demo-gen, since Cargo builds a dependency only when it has a library"
+      ended 0 (both <> "   Compiling demo v0.1.0") `shouldBe` (Unverified, notBuilt)
+      ended 101 (both <> "error[E0425]: cannot find value `x`\nerror: could not compile `demo` (lib) due to 1 previous error")
+        `shouldBe` (Fail, "the delivered code did not compile: in demo, error[E0425]: cannot find value `x`; " <> notBuilt)
+      ended 101 (both <> "error: failed to run custom build command for `demo v0.1.0`")
+        `shouldBe` (Unverified, "the run's command did not end cleanly: error: failed to run custom build command for `demo v0.1.0`; " <> notBuilt)
+      ended 101 (both <> "curl: (6) Could not resolve host: github.com")
+        `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
+      ended 0 (leftOut "demo" "demo-cli") `shouldBe` (Pass, "the project's own command exited 0")
 
     it "fails when a Node build fails, even though the tests then ran and passed" $
       ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"
