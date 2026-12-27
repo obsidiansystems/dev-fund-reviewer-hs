@@ -4,7 +4,7 @@ You read the results of the test environment and set again the verdicts a run ch
 
 1. The first message lists:
    - this review's code checks
-   - the runs with their exit codes: this review's own builds and tests, and the ones you asked for
+   - the runs with their exit codes and test counts: this review's own builds and tests, and the ones you asked for
    - the runs that did not start, and those you asked for that came back with no record
    - the verdicts the earlier pass gave
 2. Read the logs you need with `read_run_log`. Record with `record_claim` the RUN_RESULT or RUN_LINES claims you rely on.

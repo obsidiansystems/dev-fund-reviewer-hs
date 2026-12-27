@@ -45,7 +45,7 @@ import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
-import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
+import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords, runText)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims.Common (hasLog)
 import Dfreview.Verify.Sources (Facts (..))
@@ -171,9 +171,9 @@ section :: Text -> [Text] -> [Text]
 section _ [] = []
 section heading rows = heading : map ("  " <>) rows
 
--- | One run as the runs pass's message lists it: how it ended, or why it
--- has no result. A run that did not pass says why, as the test host
--- judged it: a build before the tests can fail a run whose own command
+-- | One run as the runs pass's message lists it: how it ended ('runText'),
+-- or why it has no result. A run that did not pass says why, as the test
+-- host judged it: a build before the tests can fail a run whose own command
 -- exited 0.
 recordLine :: RunRecord -> Text
 recordLine run =
@@ -188,13 +188,7 @@ recordLine run =
     ended = case recordLog run of
       -- the host's own words, which can quote names the team chose
       Nothing -> ", not run: " <> block "test-host" (fromMaybe why (T.stripPrefix "not run: " why))
-      Just _ ->
-        ", exit "
-          <> maybe "unknown" (T.pack . show) (recordExit run)
-          <> (if recordTimedOut run then ", timed out" else "")
-          <> ", "
-          <> networkWords (recordNetwork run)
-          <> judged
+      Just _ -> ", " <> runText run <> ", " <> networkWords (recordNetwork run) <> judged
     judged = case recordStatus run of
       Check.Pass -> ""
       status -> ", " <> enumWord status <> ": " <> block "test-host" why

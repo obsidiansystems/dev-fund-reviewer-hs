@@ -34,7 +34,7 @@ import Dfreview.Agent.Tools.Verdicts (reviseVerdictTool, runsRefusal, setVerdict
 import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (Root (..), ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
@@ -252,9 +252,13 @@ spec = do
       recordLine notStarted{recordDetail = "not run: the repository has no readable <!-- x -->/go.mod at the delivered commit"}
         `shouldBe` "a1: go test -v ./... on acme/widget, not run: <data origin=\"test-host\">\nthe repository has no readable <!-- x -->/go.mod at the delivered commit\n</data>"
 
-    it "gives the exit and the network of a run that started, and says when it timed out" $ do
+    it "gives the exit, the test counts and the network of a run that started, and says when it timed out" $ do
       recordLine runRecord `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network"
-      recordLine runRecord{recordExit = Nothing} `shouldBe` "a1: cargo build on acme/widget, exit unknown, with no network"
+      recordLine runRecord{recordCommand = "cargo test", recordTests = Just TestCounts{testsPassed = 7, testsFailed = 0, testsSkipped = 2, testsPrintedSkip = 0}}
+        `shouldBe` "a1: cargo test on acme/widget, exit 0, 7 passed, 2 skipped, with no network"
+      recordLine runRecord{recordCommand = "cargo test", recordStatus = Fail, recordDetail = "the project's own tests failed: assertion failed: tries == 2", recordExit = Just 101, recordTests = Just TestCounts{testsPassed = 7, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}}
+        `shouldBe` "a1: cargo test on acme/widget, exit 101, 7 passed, 1 failed, with no network, fail: <data origin=\"test-host\">\nthe project's own tests failed: assertion failed: tries == 2\n</data>"
+      recordLine runRecord{recordExit = Nothing} `shouldBe` "a1: cargo build on acme/widget, no exit code, with no network"
       recordLine runRecord{recordExit = Just 124, recordTimedOut = True} `shouldBe` "a1: cargo build on acme/widget, exit 124, timed out, with no network"
 
     it "names no command for a run that has none" $
