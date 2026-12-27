@@ -1,13 +1,15 @@
 -- | What a consumer notices of the pure parts of 'Dfreview.Job.Checks':
--- the comments under a cutoff, the checks a guessed commit softens, and the
--- delivery and spec checks.
+-- the comments under a cutoff, the repositories that were not read, the
+-- checks a guessed commit softens, and the delivery and spec checks.
 module Dfreview.Job.ChecksSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
-import Dfreview.Job.Checks (atGuess, deliveryCheck, resolvedTargets, specChecks)
+import Dfreview.Checks.TestInput (outcome)
+import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Job.Checks (atGuess, deliveryCheck, pastLimitChecks, resolvedTargets, specChecks)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Criterion (..)
@@ -88,10 +90,21 @@ target repo guessed =
 spec :: Hspec.Spec
 spec = do
   describe "resolvedTargets" $
-    it "takes a repository with no commit for unresolved, whether its cited commit or the guessed one could not be read" $ do
+    it "takes a repository with no commit for unresolved, whether its cited commit or the guessed one could not be read, and each one past the limit" $ do
       let known = [target "acme/sdk" True, target "acme/docs" False]
           noCommit = [(target "acme/cli" True){targetSha = ""}, (target "acme/web" False){targetSha = ""}]
-      resolvedTargets (noCommit <> known) `shouldBe` (known, ["acme/cli", "acme/web"])
+      resolvedTargets (noCommit <> known) ["acme/app"] `shouldBe` (known, ["acme/cli", "acme/web", "acme/app"])
+      map (resolvedTargets known) [["acme/app"], []] `shouldBe` [(known, ["acme/app"]), (known, [])]
+
+  describe "pastLimitChecks" $
+    it "names the repositories that the review did not read, and says how many it reads, and nothing when it read every one" $ do
+      let limits = ReadLimits{readLinksPerReport = 10, readReposPerReport = 6, readBodyBytes = 1_000_000}
+          said = map outcome . pastLimitChecks mempty limits
+      said [] `shouldBe` []
+      said ["acme/app"] `shouldBe` [(Unverified, "The review reads at most 6 of the delivered repositories, so it did not read acme/app.")]
+      said ["acme/app", "acme/web"] `shouldBe` [(Unverified, "The review reads at most 6 of the delivered repositories, so it did not read acme/app and acme/web.")]
+      said (map ("acme/" <>) ["a", "b", "c", "d", "e", "f", "g", "h", "i"])
+        `shouldBe` [(Unverified, "The review reads at most 6 of the delivered repositories, so it did not read acme/a, acme/b, acme/c, acme/d, acme/e, acme/f, acme/g, acme/h and 1 more.")]
 
   describe "atGuess" $ do
     it "softens a failure whose subject names a guessed repository" $ do

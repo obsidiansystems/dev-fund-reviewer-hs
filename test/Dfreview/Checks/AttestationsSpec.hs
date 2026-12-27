@@ -138,11 +138,11 @@ spec = do
     it "leaves a test that the code read does not define unverified while the code of a repository is not known, and says nothing of a log's tests while no delivered commit is known" $ do
       let logs = [["--- PASS: TestAdd (0.00s)"]]
       ofTests (\input -> attestationChecks input{inputUnresolved = ["acme/cli"]}) logs [(delivered, [])]
-        `shouldReturn` [(Unverified, "The test log names tests that the delivered code that was read does not define: TestAdd; the delivered code of acme/cli could not be read whole.")]
+        `shouldReturn` [(Unverified, "The test log names tests that the delivered code that was read does not define: TestAdd; the review did not read all the delivered code of acme/cli.")]
       ofTests attestationChecks logs [] `shouldReturn` []
     it "leaves a test unverified while files that may define it could not be read, and names their repository once" $
       ofTests attestationChecks [["test tests::pays ... ok"]] [(delivered, [("src/lib.rs", "fn pays() {}\0"), ("src/pay.rs", "\0")])]
-        `shouldReturn` [(Unverified, "The test log names tests that the delivered code that was read does not define: tests::pays; the delivered code of acme/tool could not be read whole.")]
+        `shouldReturn` [(Unverified, "The test log names tests that the delivered code that was read does not define: tests::pays; the review did not read all the delivered code of acme/tool.")]
   describe "logCommits" $ do
     it "reads the commit a rebuild names" $
       logCommits "HEAD is now at 1234abc Build the client"

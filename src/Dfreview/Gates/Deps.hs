@@ -106,20 +106,28 @@ pullAddress n = "https://github.com/" <> fundRepo <> "/pull/" <> n
 
 -- | Open amendments: open PRs of the Fund repository that change the
 -- proposal's file. Each one is a flag; a list that could not be read
--- makes the check unknown, not clean.
+-- makes the check unknown, not clean, and so does an open PR whose paths
+-- were not all read, when the file is not among those that were.
 checkOpenAmendments :: Maybe Proposal -> Either Text [OpenPull] -> CheckOutcome
 checkOpenAmendments Nothing _ = unknown "The proposal is not known, so open amendments were not looked for."
-checkOpenAmendments (Just proposal) pulls = case pulls of
-  Left why -> unknown ("Open amendments were not looked for: " <> why <> ".")
-  Right openPulls -> case [p | p <- openPulls, T.pack (proposalPath proposal) `elem` openPullFiles p] of
-    [] -> checkOutcome GatePass ["No open PR changes the proposal's file."] []
-    flagged ->
-      checkOutcome
-        GateFlag
-        [plural (length flagged) "open PR" <> " may change the proposal's file: " <> sentenceList (map describe flagged) <> "."]
-        [gateLink (openPullUrl p) "open PR" | p <- flagged]
+checkOpenAmendments _ (Left why) = unknown ("Open amendments were not looked for: " <> why <> ".")
+checkOpenAmendments (Just proposal) (Right openPulls) = case (flagged, unread) of
+  ([], []) -> checkOutcome GatePass ["No open PR changes the proposal's file."] []
+  ([], _) -> checkOutcome GateUnknown [cannotTell] (linksOf unread)
+  (_, []) -> checkOutcome GateFlag [mayChange] (linksOf flagged)
+  _ -> checkOutcome GateFlag [mayChange, cannotTell] (linksOf (flagged <> unread))
   where
-    describe p = "#" <> T.pack (show (openPullNumber p)) <> ", " <> openPullTitle p
+    (flagged, others) = partition (elem (T.pack (proposalPath proposal)) . openPullFiles) openPulls
+    unread = filter (not . openPullAllRead) others
+    mayChange = plural (length flagged) "open PR" <> " may change the proposal's file: " <> namesOf flagged <> "."
+    cannotTell =
+      "The bot could not read the full list of changed files of "
+        <> plural (length unread) "open PR"
+        <> " ("
+        <> namesOf unread
+        <> "), so it cannot tell whether the proposal's file is among them."
+    namesOf prs = sentenceList ["#" <> T.pack (show (openPullNumber p)) <> ", " <> openPullTitle p | p <- prs]
+    linksOf prs = [gateLink (openPullUrl p) "open PR" | p <- prs]
 
 -- | Prior milestones: each has an answer of its own ('checkPrior'). When all
 -- are accepted, one sentence names them.

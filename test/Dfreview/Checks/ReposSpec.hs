@@ -184,11 +184,11 @@ spec = do
         `shouldBe` ["acme/sdk"]
 
   describe "capRepos" $ do
-    it "keeps at most the limit, first linked first" $
-      capRepos limits ["a/one", "b/two", "c/three", "d/four"] `shouldBe` ["a/one", "b/two", "c/three"]
+    it "takes at most the limit, first linked first, and gives the others apart" $
+      capRepos limits ["a/one", "b/two", "c/three", "d/four", "e/five"] `shouldBe` (["a/one", "b/two", "c/three"], ["d/four", "e/five"])
 
     it "counts a repository given twice once" $
-      capRepos limits ["a/one", "a/one", "b/two", "c/three"] `shouldBe` ["a/one", "b/two", "c/three"]
+      capRepos limits ["a/one", "a/one", "b/two", "c/three"] `shouldBe` (["a/one", "b/two", "c/three"], [])
   where
     linksOf text = filter isWebLink (T.words (T.replace "(" " " (T.replace ")" " " text)))
     isWebLink = T.isPrefixOf "https://"

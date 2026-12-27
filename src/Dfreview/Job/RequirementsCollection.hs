@@ -65,6 +65,8 @@ data CollectedRequirements = CollectedRequirements
   -- grant that posted one, which a listed reviewer can link.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
+  , reqsReposPastLimit :: [Text]
+  -- ^ The other delivered repositories, which are past the limit and not read.
   , reqsReportAt :: UTCTime
   -- ^ The time the delivered work is held to.
   , reqsReportLinks :: [Text]
@@ -87,6 +89,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
         , cdLaterComments
         , cdOthers
         , cdRepos
+        , cdReposPastLimit
         , cdReportAt
         , cdReportLinks
         , cdReportText
@@ -108,6 +111,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsOthers = cdOthers
       , reqsUnlinked = unlinkedAuthors gdReviewers cdReports issue gdFilteredComments
       , reqsRepos = cdRepos
+      , reqsReposPastLimit = cdReposPastLimit
       , reqsReportAt = cdReportAt
       , reqsReportLinks = cdReportLinks
       , reqsReportText = cdReportText
@@ -212,6 +216,8 @@ data ChecksData = ChecksData
   -- ^ Who else commented before the report, where an adopter may have confirmed.
   , cdRepos :: [Text]
   -- ^ Where to look for the delivered code.
+  , cdReposPastLimit :: [Text]
+  -- ^ The other delivered repositories, which are past the limit and not read.
   , cdReportAt :: UTCTime
   -- ^ The deadline for evidence: commits after this time do not count as delivered.
   , cdReportLinks :: [Text]
@@ -231,7 +237,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
       reportLinks = concatMap linksOfReport reports
       reportText = ownWords reports
       reportAt = reportTimeOf reports (gdIssue gd)
-      repos =
+      (repos, pastLimit) =
         capRepos
           limits
           (deliveredRepos upstreamOwners (gdSpec gd) (issueRefOf (gdIssue gd)) reportLinks grantees)
@@ -240,6 +246,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         , cdLaterComments = laterComments reports gdFilteredComments
         , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
         , cdRepos = repos
+        , cdReposPastLimit = pastLimit
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks
         , cdReportText = reportText

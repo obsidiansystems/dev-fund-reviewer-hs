@@ -3,7 +3,8 @@
 -- | The checks step: resolve the delivered commits, unpack the delivered
 -- code, and run every code check. It receives a @ChecksInput@ assembled
 -- by the orchestrator and returns the assembled context, all check
--- results, and the notes produced here.
+-- results, the repositories whose code could not be read, and the notes
+-- produced here.
 module Dfreview.Job.Checks
   ( ChecksInput (..)
   , ChecksOutput (..)
@@ -12,6 +13,7 @@ module Dfreview.Job.Checks
   , specChecks
   , atGuess
   , resolvedTargets
+  , pastLimitChecks
   ) where
 
 import Control.Exception (SomeException, try)
@@ -35,11 +37,12 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink, sameRepo)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
 import Dfreview.Config (Root)
-import Dfreview.Config.Limits (ReadLimits)
+import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (day, failureLine, plural, sentenceList)
+import Dfreview.Text (day, failureLine, mentioned, plural, sentenceList)
+import Dfreview.Types.Artifacts (UnreadRepo)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -73,6 +76,8 @@ data ChecksInput = ChecksInput
   , ciLaterComments :: [ReportComment]
   , ciOthers :: [OtherComment]
   , ciRepos :: [Text]
+  , ciReposPastLimit :: [Text]
+  -- ^ The other delivered repositories, past the limit, which no check reads.
   , ciReportAt :: UTCTime
   , ciReportLinks :: [Text]
   , ciReportText :: Text
@@ -81,11 +86,13 @@ data ChecksInput = ChecksInput
   }
 
 -- | What the checks step returns: the assembled context (with resolved
--- targets), all check results with 'atGuess' applied, and the notes
+-- targets), all check results with 'atGuess' applied, the delivered
+-- repositories whose code could not be read, each with why, and the notes
 -- produced here.
 data ChecksOutput = ChecksOutput
   { coContext :: Context
   , coChecks :: [Check]
+  , coUnread :: [UnreadRepo]
   , coNotes :: [Text]
   }
 
@@ -96,7 +103,7 @@ collectChecks :: ChecksInput -> IO ChecksOutput
 collectChecks input = do
   rules <- loadRules (ciRoot input)
   (delivered, msRefChecks) <- unzip <$> forM (ciRepos input) (deliveredOf rules input)
-  let (targets, unresolved) = resolvedTargets delivered
+  let (targets, unresolved) = resolvedTargets delivered (ciReposPastLimit input)
   workspace <- openWorkspace (ciHttp input) (ciDir input </> "workspace") targets
   let context =
         Context
@@ -122,28 +129,42 @@ collectChecks input = do
   ioChecks <- readChecks checkInput
   let allChecks =
         msRefChecks
+          <> pastLimitChecks rules (ciLimits input) (ciReposPastLimit input)
           <> deliveryCheck (ciUnlinked input) (ciReports input)
           <> specChecks (ciSpec input)
           <> hiddenChecks checkInput
           <> unfinishedChecks checkInput
           <> usageChecks checkInput
           <> ioChecks
-      notes = map problemNote (workspaceProblems workspace) <> guessNotes targets
   pure
     ChecksOutput
       { coContext = context
       , coChecks = map (atGuess targets) allChecks
-      , coNotes = notes
+      , coUnread = workspaceProblems workspace
+      , coNotes = guessNotes targets
       }
 
 -- | The delivered repositories whose delivered commit is known, which the
 -- checks read, and the names of the others ('inputUnresolved'): those of a
--- citation that could not be looked up, and those with no commit before
--- the report that could be read.
-resolvedTargets :: [Target] -> ([Target], [Text])
-resolvedTargets delivered = (targets, map targetRepo unresolved)
+-- citation that could not be looked up, those with no commit before the
+-- report that could be read, and the given ones past the limit.
+resolvedTargets :: [Target] -> [Text] -> ([Target], [Text])
+resolvedTargets delivered pastLimit = (targets, map targetRepo unresolved <> pastLimit)
   where
     (unresolved, targets) = partition (T.null . targetSha) delivered
+
+-- | MS-REF of the delivered repositories past the limit of a review: that it
+-- did not read them, and how many it reads.
+pastLimitChecks :: Rules -> ReadLimits -> [Text] -> [Check]
+pastLimitChecks rules limits pastLimit =
+  [ check rules "MS-REF" Unverified "Repositories not read" $
+      "The review reads at most "
+        <> T.pack (show (readReposPerReport limits))
+        <> " of the delivered repositories, so it did not read "
+        <> mentioned pastLimit
+        <> "."
+  | not (null pastLimit)
+  ]
 
 -- | A delivered repository with the commit the review takes as delivered,
 -- and its MS-REF check. A repository whose commit could not be resolved
@@ -325,11 +346,6 @@ atGuess targets c
 -- or holds a posted log to it, and so is a guess whenever every target is.
 treeRules :: [Text]
 treeRules = ["MS-FILES", "MS-LICENSE", "MS-CI", "MS-NAMES", "AT-TRACE"]
-
--- | Why a repository's delivered code could not be read.
-problemNote :: (Text, Text) -> Text
-problemNote (repo, why) =
-  "The delivered code of " <> repo <> " could not be read: " <> why
 
 -- | Why the review names repositories whose delivered version is not fixed.
 guessNotes :: [Target] -> [Text]

@@ -37,6 +37,7 @@ staticAnalysisJob env = do
           , checksChecks = coChecks checksOut
           , checksGates = gates
           , checksNotes = notes
+          , checksUnread = coUnread checksOut
           , checksReportHash = reqsHash reqs
           , checksUnchanged = isUnchanged start (reqsHash reqs)
           }
@@ -93,6 +94,7 @@ checksInputOf env start reqs =
     , ciLaterComments = reqsLaterComments reqs
     , ciOthers = reqsOthers reqs
     , ciRepos = reqsRepos reqs
+    , ciReposPastLimit = reqsReposPastLimit reqs
     , ciReportAt = reqsReportAt reqs
     , ciReportLinks = reqsReportLinks reqs
     , ciReportText = reqsReportText reqs

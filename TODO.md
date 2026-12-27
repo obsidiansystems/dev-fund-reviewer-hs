@@ -99,7 +99,7 @@ These are recorded so that a reader knows what kinds of mistakes to look for in 
 - `Agent.Loop` never counted tool calls, so the limit on tool calls had no effect.
 - `Job.Investigate` and `Job.Assess` never added the cost of a pass to the running total, so the passes did not share one cost limit.
 - `Workspace` tried to rename the first folder of an unpacked archive across file systems. It now unpacks next to the destination and renames the result into place.
-- `Gates.Facts.readOpenPulls` sent one request for every open pull request. It now sends one GraphQL query per hundred pull requests.
+- `Gates.Facts.readOpenPulls` sent one request for every open pull request. It now sends one GraphQL query per hundred pull requests, and asks for the list of files only of a pull request that renames one or changes more than a hundred.
 - `Registry.packagePath` rejected every crate name and every PyPI name.
 - `Post.Policy.filterLinks` and the code that writes the comment disagreed about how a link is written. `filterLinks` has been replaced by `linkProblems`, which parses the finished comment the way GitHub would and reports any link that is not allowed.
 - The blocks of the comment were joined without blank lines, so separate paragraphs ran together.

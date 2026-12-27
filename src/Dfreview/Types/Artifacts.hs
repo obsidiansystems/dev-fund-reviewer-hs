@@ -12,6 +12,7 @@ module Dfreview.Types.Artifacts
 
     -- * One file per job
   , StaticAnalysisArtifact (..)
+  , UnreadRepo (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
   , AssessArtifact (..)
@@ -84,6 +85,8 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
   , checksChecks :: [Check]
   , checksGates :: [GateResult]
   , checksNotes :: [Text]
+  , checksUnread :: [UnreadRepo]
+  -- ^ The delivered repositories whose code the checks could not read.
   , checksReportHash :: Text
   , checksUnchanged :: Bool
   -- ^ A run of the daily pass found the report as the posted review read
@@ -94,8 +97,18 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
 instance ToJSON StaticAnalysisArtifact where toJSON = genericToJSON (recordOptions "checks")
 
 -- | A file written by an older build, which the eval may read from a past
--- run folder, has no @unlinked@; it reads as one with none.
-instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks") . emptyWhenMissing "unlinked"
+-- run folder, has no @unlinked@ or @unread@; it reads as one with none.
+instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks") . emptyWhenMissing "unlinked" . emptyWhenMissing "unread"
+
+-- | A delivered repository whose code the checks could not read, and why.
+data UnreadRepo = UnreadRepo
+  { unreadRepo :: Text
+  , unreadWhy :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON UnreadRepo where toJSON = genericToJSON (recordOptions "unread")
+instance FromJSON UnreadRepo where parseJSON = genericParseJSON (recordOptions "unread")
 
 -- | @evidence.json@
 data EvidenceArtifact = EvidenceArtifact

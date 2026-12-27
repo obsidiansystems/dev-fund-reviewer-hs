@@ -53,14 +53,30 @@ spec = do
 
   describe "checkOpenAmendments" $ do
     it "flags an open PR that changes the proposal's file" $ do
-      let outcome = checkOpenAmendments (Just mergedProposal) (Right [amendment])
-       in do
-            checkLevel outcome `shouldBe` GateFlag
-            "#9" `T.isInfixOf` T.unwords (checkSentences outcome) `shouldBe` True
+      let outcome = checkOpenAmendments (Just mergedProposal) (Right [amendment, unrelated])
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome `shouldBe` ["1 open PR may change the proposal's file: #9, Amend the grant."]
     it "passes when no open PR changes the proposal's file" $ do
       checkLevel (checkOpenAmendments (Just mergedProposal) (Right [unrelated])) `shouldBe` GatePass
     it "is unknown when the open PRs could not be read" $ do
       checkLevel (checkOpenAmendments (Just mergedProposal) (Left "GitHub answered 500")) `shouldBe` GateUnknown
+    it "is unknown when the full list of files of an open PR was not read, and names and links each such PR" $ do
+      let one = checkOpenAmendments (Just mergedProposal) (Right [unrelated, unreadPull])
+          two = checkOpenAmendments (Just mergedProposal) (Right [unreadPull, unreadPull{openPullNumber = 11, openPullTitle = "Move the proposals"}])
+      map checkLevel [one, two] `shouldBe` [GateUnknown, GateUnknown]
+      concatMap checkSentences [one, two]
+        `shouldBe` [ "The bot could not read the full list of changed files of 1 open PR (#10, Fix the header), so it cannot tell whether the proposal's file is among them."
+                   , "The bot could not read the full list of changed files of 2 open PRs (#10, Fix the header and #11, Move the proposals), so it cannot tell whether the proposal's file is among them."
+                   ]
+      concatMap (map gateLinkUrl . checkLinks) [one, two] `shouldBe` replicate 3 (openPullUrl unreadPull)
+    it "flags an open PR when the part of its list that was read has the proposal's file, and says which other PR was not read" $ do
+      let outcome = checkOpenAmendments (Just mergedProposal) (Right [unreadPull, amendment{openPullAllRead = False}])
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome
+        `shouldBe` [ "1 open PR may change the proposal's file: #9, Amend the grant."
+                   , "The bot could not read the full list of changed files of 1 open PR (#10, Fix the header), so it cannot tell whether the proposal's file is among them."
+                   ]
+      map gateLinkUrl (checkLinks outcome) `shouldBe` [openPullUrl amendment, openPullUrl unreadPull]
 
   describe "checkPriorMilestones" $ do
     it "passes when the milestone names no prior milestone" $ do
@@ -261,9 +277,23 @@ mergedProposal =
     }
 openProposal = mergedProposal{proposalMergedAt = Nothing}
 
-amendment, unrelated :: OpenPull
-amendment = OpenPull 9 "Amend the grant" "https://github.com/canton-foundation/canton-dev-fund/pull/9" ["proposals/grant.md"]
-unrelated = OpenPull 10 "Fix the header" "https://github.com/canton-foundation/canton-dev-fund/pull/10" ["README.md"]
+amendment, unrelated, unreadPull :: OpenPull
+amendment =
+  OpenPull
+    { openPullNumber = 9
+    , openPullTitle = "Amend the grant"
+    , openPullUrl = "https://github.com/canton-foundation/canton-dev-fund/pull/9"
+    , openPullFiles = ["proposals/grant.md"]
+    , openPullAllRead = True
+    }
+unrelated =
+  amendment
+    { openPullNumber = 10
+    , openPullTitle = "Fix the header"
+    , openPullUrl = "https://github.com/canton-foundation/canton-dev-fund/pull/10"
+    , openPullFiles = ["README.md"]
+    }
+unreadPull = unrelated{openPullAllRead = False}
 
 issueRef :: Text -> PriorRef
 issueRef key =

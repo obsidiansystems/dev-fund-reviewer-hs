@@ -2,9 +2,9 @@
 --
 -- Every gate is a pure function of what was read; this module does the
 -- reads. Each gatherer is small, catches every failure of its own reads
--- into an @Either Text@, or gives a linked PR as unread, and never throws: a
--- failed read is part of what a gate reports as unknown, not an end of the
--- run.
+-- into an @Either Text@, or gives a PR as unread, wholly or in part, and never
+-- throws: a failed read is part of what a gate reports as unknown, not an end
+-- of the run.
 module Dfreview.Gates.Facts
   ( -- * The Fund repository's API
     fundRepo
@@ -20,13 +20,14 @@ module Dfreview.Gates.Facts
 
 import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (..), object, withObject, (.:), (.:?), (.=))
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Deps.Types (Blocker (..), LinkedPr (..), OpenPull (..), Prior (..), PriorRef (..))
 import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet, ghGetAll, ghGraphql, logUnread)
 import Dfreview.Kind (isMilestoneIssue)
+import Dfreview.Spec.Proposal.File (CommitFile (..))
 import Dfreview.Spec.Reference qualified as Reference
 import Dfreview.Spec.Title (milestoneNumbers)
 import Dfreview.Text (lineRange)
@@ -37,7 +38,7 @@ around read_ = either (Left . describeError) Right <$> read_
 
 -- | The open pull requests of the Fund repository with the paths each
 -- changes: one GraphQL query per hundred pull requests, at most three, and
--- at most one hundred paths of each. Why the read failed, when it did.
+-- 'readAllPaths' for each. Why the read failed, when it did.
 readOpenPulls :: GitHub -> IO (Either Text [OpenPull])
 readOpenPulls gh = go (3 :: Int) Nothing []
   where
@@ -51,7 +52,7 @@ readOpenPulls gh = go (3 :: Int) Nothing []
           case answer of
             Left err -> pure (Left (describeError err))
             Right (OpenPullsPage pulls next) -> case next of
-              Nothing -> pure (Right (found <> pulls))
+              Nothing -> Right <$> mapM (readAllPaths gh) (found <> pulls)
               Just more -> go (pagesLeft - 1) (Just more) (found <> pulls)
 
 openPullsQuery :: Text
@@ -60,7 +61,7 @@ openPullsQuery =
   \ repository(owner: $owner, name: $name) {\
   \ pullRequests(states: OPEN, first: 100, after: $after) {\
   \ pageInfo { hasNextPage endCursor }\
-  \ nodes { number title url files(first: 100) { nodes { path } } } } } }"
+  \ nodes { number title url files(first: 100) { totalCount nodes { path changeType } } } } } }"
 
 -- | One page of open pull requests, and the cursor of the next page.
 data OpenPullsPage = OpenPullsPage [OpenPull] (Maybe Text)
@@ -75,12 +76,33 @@ instance FromJSON OpenPullsPage where
     pure (OpenPullsPage pulls (if hasNext then cursor else Nothing))
     where
       pull = withObject "pull request" $ \p -> do
-        files <- p .:? "files"
-        paths <- maybe (pure []) (\f -> f .: "nodes" >>= mapM (withObject "file" (.: "path"))) files
         number <- p .: "number"
         title <- p .: "title"
         url <- p .: "url"
-        pure OpenPull{openPullNumber = number, openPullTitle = title, openPullUrl = url, openPullFiles = paths}
+        let bare = OpenPull{openPullNumber = number, openPullTitle = title, openPullUrl = url, openPullFiles = [], openPullAllRead = False}
+        p .:? "files" >>= maybe (pure bare) (withFiles bare)
+      withFiles bare files = do
+        total <- files .: "totalCount"
+        nodes <- files .: "nodes"
+        paths <- mapM (.: "path") nodes
+        changes <- mapM (.: "changeType") nodes
+        -- of a renamed file GraphQL gives the new path alone
+        pure bare{openPullFiles = paths, openPullAllRead = total <= length paths && notElem ("RENAMED" :: Text) changes}
+
+-- | The pull request with the paths of all files it changes. Where the query
+-- did not give them all, GitHub's list of the files does. When that list
+-- cannot be read, or holds the 3,000 files that GitHub gives at most, the pull
+-- request keeps the paths that the query gave.
+readAllPaths :: GitHub -> OpenPull -> IO OpenPull
+readAllPaths gh found
+  | openPullAllRead found = pure found
+  | otherwise = do
+      answer <- ghGetAll gh 30 ("repos/" <> fundRepo <> "/pulls/" <> T.pack (show (openPullNumber found)) <> "/files")
+      case answer of
+        Left err -> found <$ logUnread (openPullUrl found <> "/files") "the dependencies gate does not know every path it changes" err
+        Right files -> pure found{openPullFiles = concatMap pathsOf files, openPullAllRead = True}
+  where
+    pathsOf file = commitFileName file : maybeToList (commitFilePrevious file)
 
 -- | The prior milestones that this issue depends on, each with its issues, for
 -- the prior-milestones check. The Fund's issues are searched once, and only
