@@ -173,10 +173,9 @@ withRun digest =
 spec :: Spec
 spec = do
   describe "applyRecheck" $ do
-    it "keeps a confirmed Met whose claim passed" $
-      case recheckWith [claim] [] of
-        [kept] -> verdictVerdict kept `shouldBe` Met
-        other -> expectationFailure ("expected one verdict, got " <> show (length other))
+    it "keeps a confirmed Met whose claim passed, also beside a dropped claim that it does not cite" $
+      forM_ [[], [Dropped "def456" "the source changed"]] $ \dropped ->
+        map verdictVerdict (recheckWith [claim] dropped) `shouldBe` [Met]
 
     it "demotes a verdict whose claim was dropped, and says that a source changed" $
       case recheckWith [] [Dropped "abc123" "the source changed"] of
@@ -222,10 +221,17 @@ spec = do
     it "keeps a Scan fact whose value is the same" $
       droppedIds (scanSources 3) (citing (scanClaim "3")) `shouldReturn` []
 
+    it "reads again a claim of the assessment that no verdict cites, and keeps it only when it reads the same" $ do
+      let uncited = (citing (scanClaim "3")){assessmentVerdicts = []}
+          keptAt count = Map.keys . recheckedClaims <$> recheck (scanSources count) facts [criterion] uncited
+      keptAt 3 `shouldReturn` [claimId (scanClaim "3")]
+      keptAt 4 `shouldReturn` []
+
     describe "when the delivered code could not be downloaded again" $ do
       let target = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "tag v1.0.0 named in the report", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
           delivered = facts{factsContext = (factsContext facts){contextTargets = [target, target{targetRepo = "acme/lib"}]}}
-          droppedAfter err = droppedKnowing delivered (scanSources 3){sourceFile = \repo _ -> pure (lookup repo [("acme/lib", "one\ntwo\n")]), sourceUnread = (`lookup` [("acme/widget", err)])} . citing
+          rereadAfter err = droppedKnowing delivered (scanSources 3){sourceFile = \repo _ -> pure (lookup repo [("acme/lib", "one\ntwo\n")]), sourceUnread = (`lookup` [("acme/widget", err)])}
+          droppedAfter err = rereadAfter err . citing
           onCode input = claim{claimId = claimIdOf input, claimInput = input}
 
       it "stops at a claim on its lines, a path or a name in it, whatever the letter case of the repository in the claim, and says why it was not read" $
@@ -235,6 +241,10 @@ spec = do
       it "drops the claim when GitHub no longer shows the repository" $ do
         let cited = onCode (TextAtRef "acme/widget" "README.md" 1 2)
         droppedAfter GhNotFound cited `shouldReturn` [claimId cited]
+
+      it "drops a claim on it that no verdict cites, and goes on" $ do
+        let uncited = onCode (TextAtRef "acme/widget" "README.md" 1 2)
+        rereadAfter (GhStatus 503 "") (citing uncited){assessmentVerdicts = []} `shouldReturn` [claimId uncited]
 
       it "goes on at a claim that does not read that code" $ do
         let elsewhere = onCode (TextAtRef "acme/sdk" "README.md" 1 2)

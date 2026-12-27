@@ -1,11 +1,21 @@
 -- | The @### Evidence check@ section: whether the delivery report holds
 -- what a reviewer needs, what is missing and what the grantee is asked to
--- add, why the review stopped or went on, and how to start it again by
--- editing the report, within the daily run limit. A review that read no
--- report says whether a report by an account not linked to the grant is
--- on the issue.
-module Dfreview.Post.Render.Evidence (evidenceSection, evidenceState, alsoAskedTitle, undecidedTitle, itemWhy, askWords) where
+-- add, what the report need not add, why the review stopped or went on, and
+-- how to start it again by editing the report, within the daily run limit.
+-- A review that read no report says whether a report by an account not
+-- linked to the grant is on the issue.
+module Dfreview.Post.Render.Evidence
+  ( evidenceSection
+  , evidenceState
+  , alsoAskedTitle
+  , undecidedTitle
+  , droppedTitle
+  , itemWhy
+  , askWords
+  , droppedWords
+  ) where
 
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -13,19 +23,22 @@ import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf)
+import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
 import Dfreview.Text (code, plural)
 import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
-import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
+import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound, undecidedItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The section, as lines. A review with no evidence check has no section.
-evidenceSection :: Int -> ReviewData -> [Text]
-evidenceSection issue review = case reviewEvidence review of
+evidenceSection :: Int -> ReviewData -> Rechecked -> [Text]
+evidenceSection issue review rechecked = case reviewEvidence review of
   Nothing -> []
   Just evidence -> heading <> [""] <> body
     where
@@ -45,6 +58,7 @@ evidenceSection issue review = case reviewEvidence review of
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
               <> undecidedLines issue completeness
+              <> droppedLines issue rechecked evidence
 
 -- | What the evidence check found, as its heading and the comment's summary
 -- say it.
@@ -154,6 +168,17 @@ undecidedLines issue = notStopping undecidedTitle . map (missingLine issue) . un
 undecidedTitle :: Text
 undecidedTitle = "The evidence check did not decide these"
 
+-- | The items that the evidence check dropped from its asks, in a fold: each
+-- with its title and what shows that the report need not add it.
+droppedLines :: Int -> Rechecked -> EvidenceArtifact -> [Text]
+droppedLines issue rechecked evidence =
+  notStopping droppedTitle [itemStart issue item <> droppedWords rechecked claims | (item, claims) <- droppedAsks evidence]
+
+-- | The title of the fold of dropped items, before its count, which the
+-- grader's sheet shows as it shows 'alsoAskedTitle'.
+droppedTitle :: Text
+droppedTitle = "The evidence check found that the report need not add these"
+
 -- | A fold of items that do not stop the review, with their count in its
 -- title.
 notStopping :: Text -> [Text] -> [Text]
@@ -174,6 +199,15 @@ itemWhy item = sentence (plain 400 (fromMaybe "" (checkedWhy item)))
 -- grader's sheet show it.
 askWords :: CheckedItem -> Text
 askWords item = sentence (plain 300 (checkedAsk item))
+
+-- | What shows that the report need not add an item, as its line and the
+-- grader's sheet show it: the sources of the claims cited for it. When the
+-- second read did not confirm all of them, the words say so first.
+droppedWords :: Rechecked -> [VerifiedClaim] -> Text
+droppedWords rechecked claims = T.stripStart (lost <> sourcesEnd (numberedSources rechecked cited))
+  where
+    cited = map claimId claims
+    lost = if all (`Map.member` recheckedClaims rechecked) cited then "" else sourceChanged
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.

@@ -1,13 +1,15 @@
 -- | Whether a run is refunded: no delivery report found, or the AI review
 -- did not run for a chargeable reason. And whether a run made an
 -- assessment, what the comment says of one without it, what such a run asks
--- of the board, and whether the review read a report.
+-- of the board, whether the review read a report, and which claims are
+-- checked again.
 module Dfreview.Post.InputSpec (spec) where
 
 import Data.Aeson (eitherDecodeFileStrict')
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, reportRead, unjudged, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, outcomeOf, reportRead, unjudged, wasRefunded)
+import Dfreview.Post.RenderSpec (claim, deciding, unfinished)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
@@ -16,9 +18,11 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   , noSpend
   )
-import Dfreview.Types.Evidence (Completeness (..))
+import Dfreview.Types.Claim (VerifiedClaim (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Milestone (Context (..))
 import Dfreview.Types.Run (Mode (..))
+import Dfreview.Types.Verdict (Assessment (..))
 import Test.Hspec
 
 -- | A minimal ReviewData with the two optional fields under test varied by
@@ -82,6 +86,20 @@ spec = do
   describe "assessmentOf" $
     it "is Nothing when the assess job did not run or made no assessment" $
       map (isJust . assessmentOf . review Nothing) [Nothing, Just noAssessment, Just someAssessment] `shouldBe` [False, False, True]
+
+  describe "claimsToReread" $
+    it "gives the claims of the assessment, then those of the dropped asks, also when the review has only one of the two or neither" $ do
+      let item = CheckedItem{checkedId = "EC-12", checkedTitle = "", checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = ""}
+          dropping =
+            unfinished
+              { evidenceMapClaims = [claim{claimId = "c2"}]
+              , evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedClaims = ["c2"]}]
+              }
+          judged = Assessment{assessmentVerdicts = [], assessmentClaims = [claim{claimId = "c1"}], assessmentModel = "", assessmentStopped = Nothing}
+          evidences = [Nothing, Just (deciding (Just dropping) [item] [])]
+          assesses = [Nothing, Just noAssessment{assessAssessment = Just judged}]
+      [map claimId (claimsToReread (review evidence assess)) | evidence <- evidences, assess <- assesses]
+        `shouldBe` [[], ["c1"], ["c2"], ["c1", "c2"]]
 
   describe "reportRead" $
     it "holds when the review read a comment of the delivery report, and not when it read none" $ do

@@ -17,7 +17,7 @@ import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, outcomeOf, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
 import Dfreview.Post.Render (fitComment, fullComment, renderComment)
@@ -122,16 +122,19 @@ retrospective :: ReviewData -> Bool
 retrospective review = issueRefState (contextIssue (checksContext (reviewChecks review))) == Closed
 
 -- | The second read: the sources and facts of the review, then the
--- recheck of every cited claim.
+-- recheck of every claim that a verdict cites or that shows why the
+-- evidence check dropped an ask.
 recheckedOf :: Env -> ReviewData -> IO Rechecked
 recheckedOf env review = do
   thirdParties <- loadThirdParties (envRoot env)
   let facts = factsOf review thirdParties
+      assessment = fromMaybe emptyAssessment (assessmentOf review)
   sources <- passSources env (reviewStart review) facts
-  recheck sources facts (criteriaOf review) (fromMaybe emptyAssessment (assessmentOf review))
+  recheck sources facts (criteriaOf review) assessment{assessmentClaims = claimsToReread review}
 
--- | The verdicts as the comment posts them, with the claims they cite that
--- the second read confirmed: what the eval scores and shows the grader.
+-- | The verdicts as the comment posts them, with the claims that the second
+-- read confirmed, those of the dropped asks included: what the eval scores
+-- and shows the grader.
 postedAssessment :: ReviewData -> Rechecked -> Assessment
 postedAssessment review rechecked =
   (fromMaybe emptyAssessment (assessmentOf review))

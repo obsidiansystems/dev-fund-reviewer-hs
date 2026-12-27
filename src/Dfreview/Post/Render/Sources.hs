@@ -90,9 +90,10 @@ sourcesEnd = \case
   [] -> ""
   sources -> " Sources: " <> sourceWords sources <> "."
 
--- | The sources of a criterion's line, in the order the verdict cites its
--- claims. A claim's first address is its source. A source in the same
--- words at the same address is named once; the verdict keeps every claim.
+-- | The sources of the claims a line cites, a criterion's or a dropped
+-- ask's, in the order it cites them. A claim's first address is its source.
+-- A source in the same words at the same address is named once; the verdict
+-- keeps every claim.
 numberedSources :: Rechecked -> [Text] -> [Source]
 numberedSources rechecked ids =
   nubOrd

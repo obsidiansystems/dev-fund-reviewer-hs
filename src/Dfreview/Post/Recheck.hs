@@ -1,7 +1,7 @@
 -- | The pure core of the verify job: what the second read of every cited
--- source did to the verdicts. Every claim a verdict cites is checked again
--- in IO; this module decides, without the world, which verdicts stand on
--- what is left.
+-- source did to the verdicts. Every claim that a verdict cites, or that
+-- shows why the evidence check dropped an ask, is checked again in IO; this
+-- module decides, without the world, which verdicts stand on what is left.
 --
 -- A claim that fails the second read, or that reads with another standing
 -- than the model pass recorded, is dropped, and so is a Scan fact whose
@@ -49,7 +49,7 @@ data Dropped = Dropped
   deriving stock (Eq, Show)
 
 -- | The outcome of the second read: the verdicts as the comment posts
--- them, the claims of the verdicts that passed it, and what was dropped.
+-- them, the claims that passed it, and what was dropped.
 data Rechecked = Rechecked
   { recheckedVerdicts :: [ItemVerdict]
   , recheckedClaims :: Map Text VerifiedClaim
@@ -57,8 +57,9 @@ data Rechecked = Rechecked
   , recheckedDropped :: [Dropped]
   }
 
--- | The reason of a verdict that lost a claim. It names no claim, since
--- the comment shows no claim's id.
+-- | The reason of a verdict that lost a claim, and what the comment says of
+-- a dropped ask that did. It names no claim, since the comment shows no
+-- claim's id.
 sourceChanged :: Text
 sourceChanged = "A source changed or could not be read again at the final check."
 
@@ -68,27 +69,29 @@ sourceChanged = "A source changed or could not be read again at the final check.
 keptClaims :: [Text] -> [Dropped] -> [Text]
 keptClaims cited dropped = [ident | ident <- cited, ident `notElem` map droppedId dropped]
 
--- | Check every claim the verdicts cite again. A claim that fails, that is
--- not among the assessment's claims, whose id is not the hash of its
--- location, or that reads with another standing than the one recorded, is
--- dropped with why. A Scan fact names a path and a pointer but not the
--- value there, so it is dropped too when that value is not the one
--- recorded. A claim on delivered code that could not be downloaded again
--- ('lostCode') stops the job.
+-- | Check again every claim that the verdicts cite or the assessment holds.
+-- A claim that fails, that is not among the assessment's claims, whose id
+-- is not the hash of its location, or that reads with another standing than
+-- the one recorded, is dropped with why. A Scan fact names a path and a
+-- pointer but not the value there, so it is dropped too when that value is
+-- not the one recorded. A verdict's claim on delivered code that could not
+-- be downloaded again ('lostCode') stops the job.
 recheck :: Sources -> Facts -> [Criterion] -> Assessment -> IO Rechecked
 recheck sources facts criteria assessment = do
-  let cited = nubOrd (concatMap verdictClaims (assessmentVerdicts assessment))
-  checked <- mapM (reread (assessmentClaims assessment)) cited
+  checked <- mapM reread (nubOrd (cited <> map claimId claims))
   let dropped = lefts checked
       confirmed = [(claimId claim, claim) | Right claim <- checked]
   pure (applyRecheck criteria (factsRuns facts) assessment (Map.fromList confirmed) dropped)
   where
-    reread stored ident = case findClaim stored ident of
+    cited = concatMap verdictClaims (assessmentVerdicts assessment)
+    claims = assessmentClaims assessment
+    reread ident = case findClaim claims ident of
       Nothing -> pure (Left (droppedFor ident "not among the claims of the assessment"))
       Just claim@VerifiedClaim{claimInput = input}
         | claimIdOf input /= ident ->
             pure (Left (droppedFor ident "its id is not the hash of its location"))
-        | Just (repo, err) <- lostCode sources facts input ->
+        | ident `elem` cited
+        , Just (repo, err) <- lostCode sources facts input ->
             failRead ("the delivered code of " <> repo <> ", which a verdict cites,") err
         | otherwise -> do
             again <- verifyClaim sources facts input
@@ -149,11 +152,10 @@ applyRecheck
 applyRecheck criteria runs assessment passed dropped =
   Rechecked
     { recheckedVerdicts = map verdict (assessmentVerdicts assessment)
-    , recheckedClaims = Map.filterWithKey (\ident _ -> ident `elem` cited) passed
+    , recheckedClaims = passed
     , recheckedDropped = dropped
     }
   where
-    cited = nubOrd (concatMap verdictClaims (assessmentVerdicts assessment))
     droppedIds = map droppedId dropped
     verdict v
       | Nothing <- verdictRefutation v = demoted v (if verdictReason v == notReached then notReached else notRefuted)

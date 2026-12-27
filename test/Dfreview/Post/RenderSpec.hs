@@ -1,7 +1,7 @@
 -- | What a reader of the posted comment sees: the summary, the criteria,
 -- the evidence ask, the gates, the runs and the footer, with the text a
 -- submission or the model wrote shown safely.
-module Dfreview.Post.RenderSpec (spec, checks, start) where
+module Dfreview.Post.RenderSpec (spec, checks, start, claim, deciding, unfinished) where
 
 import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
@@ -20,6 +20,7 @@ import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Checks (checkWords)
+import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
@@ -36,7 +37,7 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), EvidenceMap (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -438,6 +439,22 @@ spec = do
       comment `shouldSatisfy` T.isInfixOf "` **The delivered version.** The review read no delivered repository. Name a release, a tag or a full commit for each repository."
       withEvidence [version{checkedWhy = Nothing}] [] `shouldSatisfy` T.isInfixOf "` **The delivered version.** Name a release, a tag or a full commit for each repository."
 
+    describe "when the evidence check dropped items from its asks" $ do
+      let item ident title = CheckedItem{checkedId = ident, checkedTitle = title, checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Add it"}
+          items = [item "EC-02" "Which versions are supported?", item "EC-12" "One hosted docs entry point"]
+          -- the comment when it dropped these items, each for the same claim
+          dropping idents = withMap (Just unfinished{evidenceMapClaims = [claim], evidenceMapDropped = [DroppedAsk{droppedItem = ident, droppedClaims = [claimId claim]} | ident <- idents]}) items []
+
+      it "lists them in a fold of their own, in the checklist's order, each with the sources cited for it" $ do
+        let comment = dropping ["EC-12", "EC-02"]
+            -- the lines of their fold, without the ids
+            listed = map (T.drop 11) (filter (T.isPrefixOf "- `") (takeWhile (/= "</details>") (T.lines (snd (T.breakOn "need not add these" comment)))))
+        comment `shouldSatisfy` T.isInfixOf "<summary>The evidence check found that the report need not add these (2). They do not stop the review.</summary>"
+        listed `shouldBe` [title <> " Sources: [README says it runs](<https://source.example/readme>)." | title <- ["**Which versions are supported?**", "**One hosted docs entry point.**"]]
+
+      it "has no such fold when it dropped none" $
+        dropping [] `shouldSatisfy` (not . T.isInfixOf "need not add these")
+
     it "cuts why an item is missing at 400 characters, in the fold too" $ do
       let long blocks = CheckedItem{checkedId = "EC-07", checkedTitle = "Docs agree with the delivery", checkedState = Missing, checkedBlocks = blocks, checkedWhy = Just (T.replicate 401 "a"), checkedAsk = "Make the names match"}
       [withEvidence [long blocks] [] | blocks <- [True, False]] `shouldSatisfy` all (T.isInfixOf ("** " <> T.replicate 399 "a" <> "…."))
@@ -756,6 +773,13 @@ spec = do
     it "names the repository of a finding on its CI or on the settings its README names, whose words leave it out, and of no other finding" $
       [checkWords (check Map.empty rule Fail "acme/sdk" "The words of the finding.") | rule <- ["MS-CI", "MS-NAMES", "MS-REF"]]
         `shouldBe` ["**acme/sdk.** The words of the finding. MS-CI, a tool rule", "**acme/sdk.** The words of the finding. MS-NAMES, a tool rule", "The words of the finding. MS-REF, a tool rule"]
+
+  describe "droppedWords" $
+    it "names the sources cited for a dropped item, and says first that a source changed where the second read did not confirm every claim" $ do
+      let lost = claim{claimId = "def456"}
+          sources = "Sources: [README says it runs](<https://source.example/readme>)."
+          changed = "A source changed or could not be read again at the final check."
+      map (droppedWords (confirming [claim] [])) [[claim], [lost], [lost, claim], []] `shouldBe` [sources, changed, changed <> " " <> sources, ""]
 
   describe "a link to a confirmed source" $ do
     it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do

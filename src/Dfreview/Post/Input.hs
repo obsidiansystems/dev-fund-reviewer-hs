@@ -10,6 +10,7 @@ module Dfreview.Post.Input
   ( ReviewData (..)
   , reportRead
   , assessmentOf
+  , claimsToReread
   , outcomeOf
   , wasRefunded
   , unjudged
@@ -24,13 +25,15 @@ import Dfreview.Types.Artifacts
   , InvestigateArtifact (..)
   , PassCost (..)
   , StaticAnalysisArtifact (..)
+  , droppedAsks
   , judgingPasses
   )
+import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Milestone (contextDelivery)
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
-import Dfreview.Types.Verdict (Assessment)
+import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 
 -- | Everything the comment is made from. The accepted result is the test
@@ -65,6 +68,13 @@ reportRead = not . null . contextDelivery . checksContext . reviewChecks
 -- | The assessment the model passes made, when one was made.
 assessmentOf :: ReviewData -> Maybe Assessment
 assessmentOf review = reviewAssess review >>= assessAssessment
+
+-- | The claims that the verify job checks again: those of the assessment,
+-- and those that show why the evidence check dropped an ask.
+claimsToReread :: ReviewData -> [VerifiedClaim]
+claimsToReread review =
+  foldMap assessmentClaims (assessmentOf review)
+    <> foldMap (concatMap snd . droppedAsks) (reviewEvidence review)
 
 -- | The board outcome of a run: a measurement moves nothing, a review the
 -- evidence check stopped for wants the evidence-incomplete column, and a

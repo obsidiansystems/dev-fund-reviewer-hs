@@ -18,7 +18,7 @@ import Dfreview.Post.Recheck (notRefuted)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), noSpend)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Test.Hspec
@@ -137,6 +137,18 @@ withUndecided rec = rec{recordEvidence = (\e -> e{evidenceCompleteness = (eviden
   where
     version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Just "The report links acme/widget at what may be a branch, and a branch can change.", checkedAsk = "Name a release."}
 
+-- | The record with one more evidence item, before the others in the
+-- checklist, which the evidence check dropped for the one claim of 'shown'.
+withDropped :: EvalRecord -> EvalRecord
+withDropped rec = rec{recordEvidence = dropping <$> recordEvidence rec}
+  where
+    dropping e =
+      e
+        { evidenceCompleteness = (evidenceCompleteness e){completenessItems = docs : completenessItems (evidenceCompleteness e)}
+        , evidenceMap = Just EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [], evidenceMapClaims = foldMap assessmentClaims (recordAssessment shown), evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedClaims = ["abc123"]}]}
+        }
+    docs = CheckedItem{checkedId = "EC-12", checkedTitle = "One hosted docs entry point", checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Give one docs URL."}
+
 -- | A verdict of the bot that cites the one claim of 'shown'.
 botVerdict :: Text -> Verdict -> Text -> ItemVerdict
 botVerdict ident kind reason =
@@ -254,6 +266,10 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       [(botLineId l, botLineText l) | l <- botLines (withUndecided rec), botLineKind l == EvidenceLine]
         `shouldBe` [("evidence:EC-G1", "The evidence check did not decide these. The delivered version: not decided. The report links acme/widget at what may be a branch, and a branch can change. Name a release.")]
 
+    it "shows an item that the evidence check dropped after those that code could not decide, with the title of its fold and the sources cited for it" $
+      drop 1 [(botLineId l, botLineText l) | l <- botLines (withDropped (withUndecided shown)), botLineKind l == EvidenceLine]
+        `shouldBe` [("evidence:EC-12", "The evidence check found that the report need not add these. One hosted docs entry point: need not be added. Sources: [README.md says it runs](<https://example.test/readme>).")]
+
     it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
       rec <- fixtureRecord
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence *each*", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "It names a_b <here>.", checkedAsk = "Give it."}
@@ -283,11 +299,12 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       rec <- fixtureRecord
       let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
           passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
-          gated = rec{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
+          gated = shown{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
           -- the verdict, the heads-up and the first evidence item of 'shown',
-          -- an item that code could not decide, a gate and a code check; of a
-          -- Can't verify the page gives only a reason
-          written = take 3 (botLines shown) <> filter ((/= VerdictLine) . botLineKind) (botLines (withUndecided gated))
+          -- an item that code could not decide, one that the evidence check
+          -- dropped, a gate and a code check; of a Can't verify the page gives
+          -- only a reason
+          written = take 3 (botLines shown) <> filter ((/= VerdictLine) . botLineKind) (botLines (withDropped (withUndecided gated)))
           onPage field value = ("\"" <> field <> "\": " <> TL.toStrict (encodeToLazyText value)) `T.isInfixOf` page
       [l | l <- written, not (onPage "text" (botLineText l))] `shouldBe` []
       (("`" <> notRefuted <> "`") `T.isInfixOf` page) `shouldBe` True

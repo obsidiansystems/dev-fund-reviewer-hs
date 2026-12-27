@@ -30,10 +30,10 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords)
 import Dfreview.Post.Render.Criteria (verdictWords)
-import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, itemWhy, undecidedTitle)
+import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, droppedTitle, droppedWords, itemWhy, undecidedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Check (findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, undecidedItems)
@@ -212,7 +212,8 @@ botLines rec =
     -- the items the comment's evidence check lists, in its order: those
     -- missing that stop the review, under EC-G2 the criteria with no
     -- evidence, then those it can't verify, then those of its folds, missing
-    -- and not stopping it or not decided; none where no report was found
+    -- and not stopping it, not decided or dropped; none where no report was
+    -- found
     evidenceLines =
       [ line
       | Just evidence <- [recordEvidence rec]
@@ -221,12 +222,13 @@ botLines rec =
       , line <-
           concatMap (missingLines completeness) (missingItems completeness)
             <> [evidenceLine (checkedId item) (itemText item "can't verify") | item <- completenessItems completeness, checkedState item == CantVerify]
-            <> [askedLine (alsoAskedTitle <> ". ") item "missing; it does not stop the review" | item <- alsoAskedItems completeness]
-            <> [askedLine (undecidedTitle <> ". ") item "not decided" | item <- undecidedItems completeness]
+            <> [inFold alsoAskedTitle item (askText item "missing; it does not stop the review") | item <- alsoAskedItems completeness]
+            <> [inFold undecidedTitle item (askText item "not decided") | item <- undecidedItems completeness]
+            <> [inFold droppedTitle item (itemText item "need not be added" <> " " <> droppedWords posted claims) | (item, claims) <- droppedAsks evidence]
       ]
     -- the words are escaped and cut as the comment shows them ('plain')
     missingLines completeness item =
-      askedLine "" item "missing"
+      evidenceLine (checkedId item) (askText item "missing")
         : [ evidenceLine
               ("EC-G2|" <> criterionId criterion)
               (criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy found))))
@@ -236,7 +238,8 @@ botLines rec =
           , criterionEvidenceItem found == criterionId criterion
           , criterionEvidenceState found == NoEvidence
           ]
-    askedLine heading item state = evidenceLine (checkedId item) (heading <> itemText item state <> " " <> askWords item)
+    inFold title item text = evidenceLine (checkedId item) (title <> ". " <> text)
+    askText item state = itemText item state <> " " <> askWords item
     itemText item state = T.stripEnd (plain 160 (checkedTitle item) <> ": " <> state <> ". " <> itemWhy item)
     evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
     gateLines =
