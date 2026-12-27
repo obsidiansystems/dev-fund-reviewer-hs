@@ -176,14 +176,12 @@ withinDailyLimits cap facts readRuns = case decideStart facts of
 -- newer one is dispatched. When the run of that @/verify@ still waits behind
 -- this one, the review is made twice, and no @/verify@ is lost.
 decideStart :: StartFacts -> Decision
-decideStart facts
+decideStart StartFacts{startFactsOptions = options, startFactsWho = who, startFactsComments = comments}
   | forced own = own
   | otherwise = fromMaybe own (find forced (map asked (reverse unanswered)))
   where
-    options = startFactsOptions facts
-    who = startFactsWho facts
-    own = redecide who (optTrigger options) (optActor options) comment (optMode options)
-    comment = startingComment (optActor options) (startFactsComments facts) (optComment options)
+    StartOptions{optTrigger = trigger, optActor = actor, optComment = asking, optMode = mode} = options
+    own = redecide who trigger actor (startingComment actor comments asking) mode
     forced = \case
       Start request -> requestForce request
       _ -> False
@@ -192,7 +190,7 @@ decideStart facts
     -- as after the bot comment was deleted, does not tell what was answered
     unanswered = case stateRuns (whoState who) of
       [] -> []
-      runs -> [written | written <- startFactsComments facts, all ((< commentCreatedAt written) . entryAt) runs]
+      runs -> [written | written <- comments, all ((< commentCreatedAt written) . entryAt) runs]
 
 -- | The facts with a state rebuilt from the issue's runs among these, when
 -- the bot comment's cannot be read. The comment gets the new state line, so
