@@ -39,7 +39,7 @@ oneTarget input (target, held) = case licenseFiles <$> held of
   Just [] ->
     pure
       (verdict Fail (repo <> " has no license file at the delivered commit " <> short <> "."))
-        { checkUrl = Just (treeUrl repo (targetSha target))
+        { checkUrl = Just (treeUrl repo sha)
         }
   Just (file : others) -> do
     -- of a repository with a file for each of two licenses GitHub names one alone
@@ -47,12 +47,13 @@ oneTarget input (target, held) = case licenseFiles <$> held of
     pure (ofFile (T.pack file) found){checkUrl = Just (fileUrl target file Nothing)}
   where
     readByGitHub =
-      ghGet (inputGitHub input) ("repos/" <> repo <> "/license?ref=" <> targetSha target) >>= \case
+      ghGet (inputGitHub input) ("repos/" <> repo <> "/license?ref=" <> sha) >>= \case
         Right (LicenseAnswer name) | name `elem` map fst knownLicenses -> pure (Just name)
         Right _ -> pure Nothing
         Left err -> Nothing <$ logUnread ("the license of " <> commit) "the review does not say which one it is" err
     repo = targetRepo target
-    short = T.take 12 (targetSha target)
+    sha = targetSha target
+    short = T.take 12 sha
     commit = repo <> " at " <> short
     verdict status = check (inputRules input) "MS-LICENSE" status repo
     named = namedLicenses (reportText (inputContext input))
