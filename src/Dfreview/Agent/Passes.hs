@@ -34,7 +34,7 @@ import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader, readingOrigin)
-import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
+import Dfreview.Agent.Tools.Decide (finishClaimsTool, finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, criteriaOf, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
@@ -53,9 +53,10 @@ import Dfreview.Verify.Sources (Facts (..))
 
 -- | The tools of the first pass: the reads, the claims, request_run, set_verdict and finish.
 investigateTools :: [Tool AgentState]
-investigateTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool False, finishTool]
+investigateTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool False, finishClaimsTool]
 
--- | The tools of the runs pass: the same, but set_verdict sets again only what a run changes.
+-- | The tools of the runs pass: the same, but set_verdict sets again only
+-- what a run changes, and finish ends the pass at once.
 runsTools :: [Tool AgentState]
 runsTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool True, finishTool]
 
@@ -79,6 +80,7 @@ assessmentPass root name caps transcript tools first = do
       , passCaps = caps
       , passFinished = agentFinished
       , passReopen = \state -> state{agentFinished = False}
+      , passAtLimit = \state -> state{agentFinishEnds = True}
       , passLimitNote = "Tool call limit reached. Set the remaining verdicts from what you have, then call finish."
       , passTranscript = Just transcript
       }

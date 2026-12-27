@@ -1,7 +1,7 @@
 -- | What the tools of a pass share and thread between turns: the claims
 -- code accepted, the verdicts the model set, the evidence map, the asks
 -- and those dropped, the runs the model asked for, and whether the pass is
--- done.
+-- done or its next finish ends it.
 module Dfreview.Agent.State
   ( AgentState (..)
   , emptyState
@@ -44,6 +44,9 @@ data AgentState = AgentState
   -- ^ How many searches the passes that share this state have made. A
   -- NOT_VERIFIABLE claim recorded with this state may cite only their ids.
   , agentFinished :: Bool
+  , agentFinishEnds :: Bool
+  -- ^ Whether the next finish ends the first pass even while no verdict
+  -- cites some of its claims: it was told of them once, or is at a limit.
   , agentRunsOpen :: Bool
   -- ^ Whether the test environment still takes runs; False once its
   -- session has closed or its result is in.
@@ -68,6 +71,7 @@ emptyState sources facts runsOpen =
     , agentSteps = Map.empty
     , agentSearches = 0
     , agentFinished = False
+    , agentFinishEnds = False
     , agentRunsOpen = runsOpen
     , agentPageLinks = Set.empty
     }

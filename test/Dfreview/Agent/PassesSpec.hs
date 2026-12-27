@@ -8,7 +8,8 @@
 -- same words, each with its item's own words and its claims, and at its
 -- limit asks only to confirm or revise them; a verdict is set as not yet
 -- checked, and only the runs pass refuses a change that cites no run; no
--- pass takes a Not met on a run that could show nothing; the
+-- pass takes a Not met on a run that could show nothing; only the first
+-- pass is asked, once, about the claims that no verdict cites; the
 -- evidence pass maps the milestone's criteria and nothing else, is shown
 -- the asks and hands over those it dropped, and ends only once each
 -- criterion that needs evidence has a status; a run is queued only for a
@@ -25,8 +26,8 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.EvidencePass (evidenceTools, firstMessage, runEvidencePass)
-import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.Passes (finishAssessment, investigateFirst, investigateTools, notReached, notRefuted, recordLine, refuteFirst, refutePass, runRows, runsFirst, runsTools)
+import Dfreview.Agent.Pass (PassResult (..), Tool (..))
+import Dfreview.Agent.Passes (finishAssessment, investigateFirst, investigatePass, investigateTools, notReached, notRefuted, recordLine, refuteFirst, refutePass, runRows, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.TestModel (answer, ask, budget, caps, said, scripted)
 import Dfreview.Agent.Tools.Common (accepted)
@@ -266,6 +267,15 @@ spec = do
         evidenceMapDropped made `shouldBe` [dropping "EC-06", dropping "EC-12"]
         map (T.isInfixOf "EC-12 One docs entry point" . said) <$> requests `shouldReturn` [True]
 
+  describe "investigatePass" $
+    it "ends at its second finish while no verdict cites two of its claims, and at the first one in its last turn" $
+      withSystemTempDirectory "dfreview-passes" $ \dir ->
+        forM_ [(3, 2), (1, 1)] $ \(most, taken) -> do
+          (model, _) <- scripted (repeat (answer [ask "t1" "finish"]))
+          result <- investigatePass (Root ".") model (budget 10) (caps most 10) (dir </> "transcript.jsonl") (stateWith standing)
+          resultTurns result `shouldBe` taken
+          resultStopped result `shouldBe` Nothing
+
   describe "refutePass" $
     it "shows a standing verdict as the model writes it, and past the limit on tool calls asks to confirm or revise, not to set" $
       withSystemTempDirectory "dfreview-passes" $ \dir -> do
@@ -349,16 +359,20 @@ spec = do
 
   describe "set_evidence" $
     it "refuses an item that is no criterion of the milestone, and names those there are" $ do
-      let mapped item = callEvidenceTool "set_evidence" (stateWith Map.empty) [("item", item), ("status", "none")]
+      let mapped item = callTool evidenceTools "set_evidence" (stateWith Map.empty) [("item", item), ("status", "none")]
       mapped "A9" `shouldReturn` [(False, refusal "no criterion A9 among the items to map (D1, A1, A2 and A3)")]
       mapped "A1" `shouldReturn` [(False, accepted)]
 
   describe "finish of the evidence pass" $
     it "is refused while a criterion has no status, and names it, but asks none for one that says how the Fund decides or only asks for the deliverables" $ do
-      let finished items = callEvidenceTool "finish" (stateWith Map.empty){agentMappings = [Mapping item MapNone [] | item <- items]} []
+      let finished items = callTool evidenceTools "finish" (stateWith Map.empty){agentMappings = [Mapping item MapNone [] | item <- items]} []
       finished ["D1"]
         `shouldReturn` [(False, refusal "no status yet for A1: call set_evidence for each, with status none where the report gives nothing")]
       finished ["D1", "A1"] `shouldReturn` [(True, accepted)]
+
+  describe "finish of the runs pass" $
+    it "ends the pass at the first call, though no verdict cites two of its claims" $
+      callTool runsTools "finish" (stateWith standing) [] `shouldReturn` [(True, accepted)]
 
   describe "evidenceTools" $
     it "still map a criterion, drop an ask and finish once the pass may read no more" $
@@ -491,11 +505,11 @@ callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName)
 callVerdictTool :: Tool AgentState -> AgentState -> ItemVerdict -> IO AgentState
 callVerdictTool tool state verdict = fst <$> toolRun tool state (object ["verdict" .= said verdict])
 
--- | Whether the evidence pass is done after a call of its tool of this
--- name, and what the tool answered.
-callEvidenceTool :: Text -> AgentState -> [(Key, Text)] -> IO [(Bool, Value)]
-callEvidenceTool name state fields =
-  sequence [first agentFinished <$> toolRun tool state (object [key .= value | (key, value) <- fields]) | tool <- evidenceTools, toolName tool == name]
+-- | Whether a pass that has these tools is done after a call of the one of
+-- this name, and what the tool answered.
+callTool :: [Tool AgentState] -> Text -> AgentState -> [(Key, Text)] -> IO [(Bool, Value)]
+callTool tools name state fields =
+  sequence [first agentFinished <$> toolRun tool state (object [key .= value | (key, value) <- fields]) | tool <- tools, toolName tool == name]
 
 -- | The state after the model asks for a run of acme/widget, or of the
 -- repository the fields name, in a review of acme/widget whose files,

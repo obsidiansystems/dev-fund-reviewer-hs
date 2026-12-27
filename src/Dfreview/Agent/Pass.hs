@@ -42,6 +42,8 @@ data Pass s = Pass
   , passFinished :: s -> Bool
   , passReopen :: s -> s
   -- ^ Takes a finish back.
+  , passAtLimit :: s -> s
+  -- ^ Tells the tools, through the state, that the pass has reached a limit.
   , passLimitNote :: Text
   -- ^ The answer to a read past the tool-call cap: what the model should still decide.
   , passTranscript :: Maybe FilePath

@@ -7,7 +7,7 @@
 -- until a limit stops it: the pass's turns or tokens, the review's
 -- deadline, the review's cost limit, or the model's context window.
 --
--- Three rules protect what a pass decides:
+-- Four rules protect what a pass decides:
 --
 -- * No turn starts that could cost more than the review has left, or that
 --   could overflow the context window ('turnCost', 'limitReached').
@@ -15,6 +15,9 @@
 --   the model can still say what it concluded.
 -- * A finish does not count when a decision in the same answer was
 --   refused: the pass goes on, so that the model reads the refusal.
+-- * Once a limit is reached, the tools learn it from the state
+--   ('passAtLimit'), so that a finish which could ask for one more look
+--   ends the pass.
 --
 -- A test replays a scripted model, so the loop itself needs no network.
 module Dfreview.Agent.Loop (runPass) where
@@ -26,7 +29,7 @@ import Data.Aeson.Types (Pair)
 import Data.ByteString.Lazy qualified as BL
 import Data.Foldable (for_)
 import Data.List (find)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (getCurrentTime)
@@ -176,21 +179,24 @@ runPass model budget pass state0 = do
           , runningAdded = message : runningAdded r
           }
 
-    runCall r cutCall done call = do
+    runCall r cutCall done@Round{roundCalls = made} call = do
       now <- getCurrentTime
-      let refused tool why = done{roundResults = ToolResult call (failure why) (left r (roundCalls done)) : roundResults done, roundRefused = roundRefused done || maybe False toolDecision tool}
+      let refused tool why = done{roundResults = ToolResult call (failure why) (left r made) : roundResults done, roundRefused = roundRefused done || maybe False toolDecision tool}
+          capped = made >= capToolCalls caps
+          -- the results of this answer are not all in yet, so their size is not counted
+          atLimit = capped || isJust (limitReached now (runningKnown r) r)
+          before = (if atLimit then passAtLimit pass else id) (roundState done)
       case find ((== callTool call) . toolName) (passTools pass) of
         -- the name as the model gave it, which the team's text may have led it to
         Nothing -> pure (refused Nothing ("no tool " <> callTool call <> " in this pass"))
         Just tool
           | Just (callId call) == cutCall -> pure (refused (Just tool) "This call was cut off at the output limit; send it again.")
-          | toolDecision tool -> ran tool
+          | toolDecision tool -> ran before tool
           | now > budgetDeadline budget -> pure (refused (Just tool) "Time limit reached; this call was not run.")
-          | roundCalls done >= capToolCalls caps -> pure (refused (Just tool) (passLimitNote pass)){roundToolLimit = True}
-          | otherwise -> ran tool
+          | capped -> pure (refused (Just tool) (passLimitNote pass)){roundToolLimit = True}
+          | otherwise -> ran before tool
       where
-        ran tool = do
-          let before = roundState done
+        ran before tool = do
           -- a tool that throws changes nothing, and the model is told what failed
           outcome <- try (toolRun tool before (callInput call))
           let (after, value) = case outcome of
@@ -200,8 +206,8 @@ runPass model budget pass state0 = do
           pure
             done
               { roundState = after
-              , roundResults = ToolResult call value (left r (roundCalls done + 1)) : roundResults done
-              , roundCalls = roundCalls done + 1
+              , roundResults = ToolResult call value (left r (made + 1)) : roundResults done
+              , roundCalls = made + 1
               , roundRefused = roundRefused done || (toolDecision tool && notDone value && not finishing)
               , roundFinishing = [callId call | finishing] <> roundFinishing done
               }

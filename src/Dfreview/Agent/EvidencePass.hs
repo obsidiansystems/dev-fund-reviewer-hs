@@ -48,6 +48,8 @@ runEvidencePass root limits model budget transcript state0 = do
           , passCaps = caps
           , passFinished = agentFinished
           , passReopen = \state -> state{agentFinished = False}
+          , -- its finish stays refused at a limit while a criterion has no status
+            passAtLimit = id
           , passLimitNote = "Tool call limit reached. Set the status of the remaining items from what you have, then call finish."
           , passTranscript = Just transcript
           }
