@@ -15,6 +15,7 @@ import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Markdown (Link (..), links)
+import Dfreview.MonthlyTotalsSpec (costing)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
@@ -153,6 +154,7 @@ evidence =
           , completenessChecklist = "1"
           }
     , evidenceMap = Nothing
+    , evidenceModel = Nothing
     , evidenceStop = True
     , evidenceAiSkipped = Nothing
     , evidenceSpend = memptySpend
@@ -367,6 +369,13 @@ spec = do
         begun `shouldSatisfy` T.isInfixOf "\n> Model: none, the AI review did not finish."
         begun `shouldSatisfy` T.isInfixOf "The AI review did not finish (the model's API answered 401), so no criterion has a verdict."
 
+      it "names in the header the model that looked for the evidence, when the review stopped there and when it did not finish" $ do
+        let asked = evidence{evidenceModel = Just "claude-opus-5-5", evidenceSpend = Spend [costing 0.1]}
+        renderComment (review Open []){reviewEvidence = Just asked, reviewAssess = Nothing} (rechecked [])
+          `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not run."
+        renderComment (review Open []){reviewEvidence = Just asked{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [(costing 0.5){passCostName = "investigate"}]}} (rechecked [])
+          `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not finish."
+
       it "says that a new review starts when the report changes or on `/verify`" $
         afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the report changes, or on `/verify`."]
 
@@ -559,7 +568,7 @@ spec = do
       followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"
 
     it "keeps the disclaimer and the footer, and gives no overall label" $ do
-      body `shouldSatisfy` T.isInfixOf disclaimer
+      body `shouldSatisfy` T.isInfixOf ("> " <> disclaimer <> "\n> Model: `test-model`. Bot commit: `0123456789ab`.\n")
       body `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       body `shouldSatisfy` (not . T.isInfixOf "Overall")
 

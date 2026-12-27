@@ -1,9 +1,12 @@
--- | The manifest's pure decisions: the digest of a folder's files and the
--- word the monthly counts give a run.
+-- | The manifest's pure decisions: the digest of a folder's files, the word
+-- the monthly counts give a run and the model that the manifest names.
 module Dfreview.Job.ManifestSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Dfreview.Job.Manifest
+import Dfreview.Post.InputSpec (goneOn, noAssessment)
+import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..))
+import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (PublishRecord (..), reviewWrite, writeLine)
 import Test.Hspec
 
@@ -50,6 +53,13 @@ spec = do
 
     it "says anything else could not finish" $
       manifestOutcomeOf facts `shouldBe` "could-not-finish"
+
+  describe "modelUsed" $
+    it "names the model that judged, else the one that was asked for the evidence, else none" $ do
+      let judged = Assessment{assessmentVerdicts = [], assessmentClaims = [], assessmentModel = "the model that judged", assessmentStopped = Nothing}
+          assesses = [Nothing, Just noAssessment, Just noAssessment{assessAssessment = Just judged}]
+      [modelUsed evidence assess | evidence <- [Nothing, Just goneOn{evidenceModel = Nothing}, Just goneOn], assess <- assesses]
+        `shouldBe` [Nothing, Nothing, Just "the model that judged", Nothing, Nothing, Just "the model that judged", Just "claude-opus-5-5", Just "claude-opus-5-5", Just "the model that judged"]
 
   describe "wroteReview" $ do
     let refused =

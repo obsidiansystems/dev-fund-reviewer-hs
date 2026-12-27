@@ -13,7 +13,7 @@ import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
 import Dfreview.Checks.Repos (codeRepos, sameRepo)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead, unjudged)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, evidenceReader, reportRead, unjudged)
 import Dfreview.Text (code, cut, more, sentenceList, upTo)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..), UnreadRepo (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
@@ -112,8 +112,10 @@ startLine review = case runStarter run of
   where
     run = startRun (reviewStart review)
 
--- | The model that served the review, or that none did.
+-- | The model that served the review. A review without an assessment names
+-- the model that looked for the evidence, or none, and says that the AI
+-- review did not run or did not finish.
 modelLine :: ReviewData -> Text
 modelLine review = case assessmentOf review of
-  Just assessment -> "`" <> assessmentModel assessment <> "`"
-  Nothing -> "none, the AI review " <> unjudged review
+  Just assessment -> code (assessmentModel assessment)
+  Nothing -> maybe "none" ((<> " for the evidence check") . code) (evidenceReader review) <> ", the AI review " <> unjudged review

@@ -97,6 +97,7 @@ shown =
                   , completenessChecklist = "1"
                   }
             , evidenceMap = Nothing
+            , evidenceModel = Nothing
             , evidenceStop = False
             , evidenceAiSkipped = Nothing
             , evidenceSpend = noSpend

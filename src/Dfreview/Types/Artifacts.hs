@@ -115,6 +115,8 @@ instance FromJSON UnreadRepo where parseJSON = genericParseJSON (recordOptions "
 data EvidenceArtifact = EvidenceArtifact
   { evidenceCompleteness :: Completeness
   , evidenceMap :: Maybe EvidenceMap
+  , evidenceModel :: Maybe Text
+  -- ^ The model that was asked for the map, if one was.
   , evidenceStop :: Bool
   -- ^ The evidence falls short and the run may not go past that: the
   -- review ends here and posts what is missing.

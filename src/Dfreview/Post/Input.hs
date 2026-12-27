@@ -14,8 +14,10 @@ module Dfreview.Post.Input
   , outcomeOf
   , wasRefunded
   , unjudged
+  , evidenceReader
   ) where
 
+import Control.Monad (guard)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -24,6 +26,7 @@ import Dfreview.Types.Artifacts
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
   , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
   , droppedAsks
   , judgingPasses
@@ -107,7 +110,18 @@ unjudged review
 
 -- | Whether the model answered a pass that judges the criteria.
 startedJudging :: AssessArtifact -> Bool
-startedJudging = any ((> 0) . passCostTurns) . judgingPasses . assessSpend
+startedJudging = answered . judgingPasses . assessSpend
+
+-- | The model that looked for the evidence, if it answered.
+evidenceReader :: ReviewData -> Maybe Text
+evidenceReader review = do
+  evidence <- reviewEvidence review
+  guard (answered (spendPasses (evidenceSpend evidence)))
+  evidenceModel evidence
+
+-- | Whether the model answered one of these passes.
+answered :: [PassCost] -> Bool
+answered = any ((> 0) . passCostTurns)
 
 -- A stop the evidence check itself asked for is no fault of the bot.
 noteOr :: Bool -> Text -> Bool
