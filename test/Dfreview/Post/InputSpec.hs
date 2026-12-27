@@ -1,16 +1,18 @@
 -- | Whether a run is refunded: no delivery report found, or the AI review
 -- did not run for a chargeable reason. And whether a run made an
--- assessment, what one without it asks of the board, and whether the
--- review read a report.
+-- assessment, what the comment says of one without it, what such a run asks
+-- of the board, and whether the review read a report.
 module Dfreview.Post.InputSpec (spec) where
 
 import Data.Aeson (eitherDecodeFileStrict')
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, reportRead, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, reportRead, unjudged, wasRefunded)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
   , noSpend
   )
@@ -64,6 +66,13 @@ goneOn = (skipped False ""){evidenceAiSkipped = Nothing}
 noAssessment :: AssessArtifact
 noAssessment = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = noSpend}
 
+-- | An assess job without an assessment after the evidence pass, which
+-- judges nothing, had ten answers from the model and the next pass this many.
+stoppedAfter :: Int -> AssessArtifact
+stoppedAfter turns = noAssessment{assessSpend = Spend [pass "evidence" 10, pass "investigate" turns]}
+  where
+    pass name answers = PassCost{passCostName = name, passCostUsd = 0.5, passCostTurns = answers, passCostStopped = Just "the model's API answered 529"}
+
 -- | The artifact of an assess job that made an assessment.
 someAssessment :: AssessArtifact
 someAssessment = noAssessment{assessAssessment = Just (error "assessment value")}
@@ -102,8 +111,16 @@ spec = do
     it "is True when the evidence check called the model and the assess produced no assessment" $
       wasRefunded (review (Just goneOn) (Just noAssessment)) `shouldBe` True
 
+    it "is True when the model answered no pass that judges, and False when it answered one and the review still has no assessment" $
+      map (wasRefunded . review (Just goneOn) . Just . stoppedAfter) [0, 1] `shouldBe` [True, False]
+
     it "is False with no evidence and an assess that produced an assessment" $
       wasRefunded (review Nothing (Just someAssessment)) `shouldBe` False
+
+  describe "unjudged" $
+    it "says that a review without a verdict did not run, or did not finish once the model had answered a pass that judges" $
+      map (unjudged . review (Just goneOn)) [Nothing, Just noAssessment, Just (stoppedAfter 0), Just (stoppedAfter 1)]
+        `shouldBe` ["did not run", "did not run", "did not run", "did not finish"]
 
   describe "outcomeOf" $
     it "leaves the board as it is when the review went on and no assessment was made" $

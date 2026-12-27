@@ -1,15 +1,14 @@
 -- | The notices a comment carries before its sections: that a measurement
--- posts nothing, that the issue is closed, that the AI review did not run or
--- stopped early, that the test host's result was not used or that it gave
--- none, and that the review stopped at the evidence check. Each notice is
--- its own paragraph.
+-- posts nothing, that the issue is closed, that the AI review gave no
+-- verdict or stopped early, that the test host's result was not used or that
+-- it gave none, and how a review that lacks one of these is repeated. Each
+-- notice is its own paragraph.
 module Dfreview.Post.Render.Notices (notices) where
 
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead, unjudged)
 import Dfreview.Trigger.Status (whoCanVerify)
 import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (Completeness (..))
@@ -20,20 +19,21 @@ import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The notices of a review, each followed by a blank line.
 notices :: ReviewData -> [Text]
-notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stopped, sandbox])
+notices review = concatMap withBlank (concat [measure, closed, lacks, again])
   where
     withBlank notice = [notice, ""]
     start = reviewStart review
     state = issueRefState (contextIssue (checksContext (reviewChecks review)))
     measure = [measureLine | runMode (startRun start) == Measure]
     closed = [closedLine | state == Closed]
+    lacks = aiSkipped <> stopped <> sandbox
+    -- without a report there is no review to repeat
+    again = [repeatLine state (startChampions start) | not (null lacks), reportRead review]
     aiSkipped
       | isJust (assessmentOf review) = []
       | otherwise = case aiSkippedWhy review of
-          Just why -> [T.unwords ("The AI review did not run (" <> plain 200 why <> "), so no criterion has a verdict." : again)]
+          Just why -> ["The AI review " <> unjudged review <> " (" <> plain 200 why <> "), so no criterion has a verdict."]
           Nothing -> []
-    -- without a report there is no review to repeat
-    again = [repeatLine state (startChampions start) | reportRead review]
     stopped = case assessmentOf review >>= assessmentStopped of
       Just why ->
         ["The AI review stopped early (" <> plain 200 why <> "). A criterion it did not reach is Can't verify."]
@@ -44,8 +44,8 @@ notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stoppe
       -- test host gave none
       Nothing -> [why <> " " <> untestedLine | Just why <- [reviewAssess review >>= assessSandboxRefused]]
 
--- | Why the AI review did not run, when it did not: the evidence check's
--- word first, unless it found no report, then the assess job's.
+-- | Why the AI review gave no verdict, when it gave none: the evidence
+-- check's word first, unless it found no report, then the assess job's.
 aiSkippedWhy :: ReviewData -> Maybe Text
 aiSkippedWhy review = case reviewEvidence review of
   Just evidence
@@ -54,7 +54,7 @@ aiSkippedWhy review = case reviewEvidence review of
         Just why
   _ -> reviewAssess review >>= assessAiSkipped
 
--- | How a review without its AI part is started again, on an issue in this
+-- | How a review that lacks a part is started again, on an issue in this
 -- state whose milestone has these champions. The review's state holds the
 -- report's hash, so the daily pass repeats no review of an open issue while
 -- the report is unchanged, and it skips closed issues.

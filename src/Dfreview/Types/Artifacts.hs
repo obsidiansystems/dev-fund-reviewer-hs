@@ -7,6 +7,7 @@ module Dfreview.Types.Artifacts
   , Spend (..)
   , noSpend
   , addPass
+  , judgingPasses
   , spendUsd
 
     -- * One file per job
@@ -61,6 +62,11 @@ noSpend = Spend []
 -- | Add one pass's cost to the spend.
 addPass :: PassCost -> Spend -> Spend
 addPass pass (Spend passes) = Spend (passes <> [pass])
+
+-- | The passes that judge the criteria, in the order they ran. The evidence
+-- pass judges none.
+judgingPasses :: Spend -> [PassCost]
+judgingPasses = filter ((/= "evidence") . passCostName) . spendPasses
 
 -- | What the passes cost together, in US dollars.
 spendUsd :: Spend -> Double
