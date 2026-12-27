@@ -560,17 +560,17 @@ spec = do
       longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
       longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
 
-    it "names the repositories the report links as code that the review did not read, at most five" $ do
+    it "names the repositories the report links as code that the review did not check as delivered code, at most five" $ do
       let linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
           linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
           others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
-        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/toolkit` · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Started by"
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Also linked")
       linkedBody (T.unwords (take 5 others))
-        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
       linkedBody (T.unwords others)
-        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
       let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" (Just "main") True True at))

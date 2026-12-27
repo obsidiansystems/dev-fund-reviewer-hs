@@ -297,7 +297,7 @@ The number after a cause is its count.
 
 - **Repositories at cited releases (12).** On one milestone the prototype finds no delivered repository, though the report links releases of two that the proposal names. The bot takes both at those releases (`Checks.Repos.deliveredRepos`).
 - **Folders, patterns and bare file names (11).** The prototype passes over a folder with no slash at its end, a pattern, and some bare names such as `install.sh`. The bot looks them up (`Checks.Paths`). It also lists the paths of a report that links no repository, and asks the linked sites for a document that no tree holds (`Checks.Files`).
-- **A third party's repository (9).** On one milestone the prototype takes as the delivery a third party's repository that uses the team's API. The bot names it as linked and not read, so only the prototype confirms the two files that the report names there.
+- **A third party's repository (9).** On one milestone the prototype takes as the delivery a third party's repository that uses the team's API. The bot names it as linked and not checked as delivered code, so only the prototype confirms the two files that the report names there.
 - **The checklist's words (7).** Both bots share the checklist. Only the bot keeps to its words on branch links, party IDs, hosted docs, published packages and proof that steps on a node ran.
 - **Usage counts (6).** Only the bot lists a count that stands after its label or counts projects (`Checks.Usage`).
 - **A version stated for a list (4).** Only the bot reads one version given for three packages (`Checks.Versions.listedPackages`). It takes the commit of that version's tag as the delivered one (`Checks.Delivered.publishedVersions`).
