@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
+import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, pagesRepo, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
@@ -89,6 +89,13 @@ spec = do
       let shown = check Map.empty "MS-EVIDENCE" Pass "https://github.com/acme/tool/tree/release/1.2" "link opens"
           private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
       map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
+  describe "notTried" $
+    it "says of a deployment whose page opens that the review did not try it out, and leaves the check of one that does not open and of any other page as it is" $ do
+      let opens = check Map.empty "MS-EVIDENCE" Pass "https://app.acme.example/" "link opens"
+          refused = opens{checkStatus = Unverified, checkDetail = "the page answered 503"}
+          other = opens{checkSubject = "https://acme.example/blog"}
+      map (checkDetail . notTried ["https://app.acme.example"]) [opens, refused, other]
+        `shouldBe` ["the page opens, but the review did not try out what runs there", "the page answered 503", "link opens"]
   describe "reportLinks" $ do
     it "gives each address once, with or without a slash at its end, where the report cites it first" $
       map citedLink (reportLinks [postedOn 5 "The [tool](https://github.com/acme/tool) and the\n[docs](https://acme.example/docs/), see https://github.com/acme/tool/", postedOn 6 "https://acme.example/docs"])
@@ -215,6 +222,9 @@ spec = do
       map outcome checks
         `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
       paths `shouldBe` ["/guide"]
+    it "says that the review did not try out what runs at a page that the report calls live, also on another line than the first that cites it, and not of any other page" $ do
+      (checks, _) <- opening "The [app](https://93.184.216.34/app) and the [blog](https://93.184.216.34/blog).\n\nThe app is live at https://93.184.216.34/app/." (const (200, Null))
+      map outcome checks `shouldBe` [(Pass, "the page opens, but the review did not try out what runs there"), (Pass, "link opens")]
     it "fails a video that is not there, though its page opens" $ do
       (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
       map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone.")]

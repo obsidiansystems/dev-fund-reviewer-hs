@@ -339,7 +339,7 @@ docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b
 videoPattern :: Regex
 videoPattern =
   regexI
-    ( "youtube\\.com/watch|youtu\\.be/|vimeo\\.com/|loom\\.com/share|drive\\.google\\.com/file/"
+    ( "youtube\\.com/(?:watch|live/|shorts/)|youtu\\.be/|vimeo\\.com/|loom\\.com/share|drive\\.google\\.com/file/"
         <> "|github\\.com/user-attachments/assets/|\\.(?:mp4|mov|webm|gif)\\b"
     )
 
