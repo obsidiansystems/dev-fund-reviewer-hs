@@ -14,6 +14,7 @@ module Dfreview.Sandbox.Plan.Daml
   , damlPackages
   , packageFolders
   , packageFiles
+  , fetchWords
   ) where
 
 import Data.Aeson (Object, Value (..))
@@ -246,14 +247,25 @@ darNotHeld files packages = notHeld <$> find (not . held) dars
   where
     notHeld dar
       | elsewhere dar = taken <> ", which comes from a package that the review does not build"
-      | otherwise = notAtCommit taken
+      | otherwise = notAtCommit taken <> fetchWords name
       where
-        taken = "a Daml package takes " <> T.pack dar
+        taken = "a Daml package takes " <> name
+        name = T.pack dar
     dars = pathsIn darsOf files packages
     paths = fromMaybe Set.empty (projectPaths files)
     held dar = Set.member dar paths || any (`builds` dar) packages
     -- another package of the repository builds it: one past the cap, or in a folder that is left out
     elsewhere dar = any (`builds` dar) (packagesAmong (Set.toList paths))
+
+-- | What a reason adds once it has named a DAR that the repository does not
+-- hold: that the project may fetch it, and what follows from that. It adds
+-- nothing for a DAR in a @.daml\/dist@, which a build puts there.
+fetchWords :: Text -> Text
+fetchWords dar
+  | ".daml/dist/" `T.isInfixOf` dar = ""
+  | otherwise =
+      "; the project may fetch it in a step that the review does not run, "
+        <> "so the review neither built nor tested the code that needs it"
 
 -- | Whether the package in a folder builds the DAR at a path. A package
 -- writes its DAR to its folder's @.daml\/dist@.

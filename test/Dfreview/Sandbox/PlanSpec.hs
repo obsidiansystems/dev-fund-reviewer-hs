@@ -15,7 +15,7 @@ import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), emptyPlan)
-import Dfreview.Sandbox.Plan.Daml (damlPackages, folderPlan, foldersPlan, packageFiles, packageFolders, withDaml)
+import Dfreview.Sandbox.Plan.Daml (damlPackages, fetchWords, folderPlan, foldersPlan, packageFiles, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -182,11 +182,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isInfixOf "(cd './trading' && dpm test)"
 
     it "does not run the Daml packages of folders when one takes a DAR that the repository does not hold, and says when a package left out builds it" $ do
-      let absent dar = [Just ("a Daml package takes " <> dar <> ", which the repository does not hold at the delivered commit")]
+      let absent dar = [Just ("a Daml package takes " <> dar <> ", which the repository does not hold at the delivered commit" <> fetchWords dar)]
           packages = ("a/daml.yaml", "data-dependencies:\n  - ../k/.daml/dist/k-1.0.0.dar\n") : [(name : "/daml.yaml", "") | name <- "bcdefghijk"]
       map plannedSkip (listed [] [("dapp/daml/daml.yaml", "data-dependencies:\n  - ./deps/token.dar\n")]) `shouldBe` absent "dapp/daml/deps/token.dar"
       map plannedSkip (listed ["token.dar"] [("a/daml.yaml", "dependencies:\n  - ../../../token.dar\n")]) `shouldBe` absent "../../token.dar"
       map plannedSkip (planned [("a/daml.yaml", "dependencies:\n  - token.dar\n")]) `shouldBe` absent "a/token.dar"
+      map plannedSkip (listed [] [("a/daml.yaml", "dependencies:\n  - ../k/.daml/dist/k-1.0.0.dar\n")]) `shouldBe` absent "k/.daml/dist/k-1.0.0.dar"
       map plannedSkip (listed [] packages)
         `shouldBe` [Just "a Daml package takes k/.daml/dist/k-1.0.0.dar, which comes from a package that the review does not build"]
 
@@ -265,8 +266,13 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
           planOf = folderPlan ["3.6.3"] (filesWith (project <> [(name : "/daml.yaml", "") | name <- ['a' .. 'k']]))
           listing folders = Just [T.unwords ("printf '%s\\n' 'packages:'" : ["'  - ./" <> folder <> "'" | folder <- folders]) <> " > multi-package.yaml"]
       map (fmap langSetup . planOf) ["app", "./app/../lib/", "k"] `shouldBe` [listing ["app", "lib", "model"], listing ["lib", "model"], listing ["k"]]
-      (langSkip =<< planOf "other") `shouldBe` Just "a Daml package takes other/token.dar, which the repository does not hold at the delivered commit"
+      (langSkip =<< planOf "other") `shouldBe` Just ("a Daml package takes other/token.dar, which the repository does not hold at the delivered commit" <> fetchWords "other/token.dar")
       planOf "app/src" `shouldBe` Nothing
+
+  describe "fetchWords" $
+    it "says that the project may fetch a DAR and what follows from that, and nothing of one that a package's build makes" $
+      map fetchWords ["deps/token.dar", "../k/.daml/dist/k-1.0.0.dar"]
+        `shouldBe` ["; the project may fetch it in a step that the review does not run, so the review neither built nor tested the code that needs it", ""]
 
   describe "a run the model asked for" $ do
     let asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
