@@ -7,7 +7,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), LinkedRun (..), attestationChecks, commitVerdict, findAttestations, linkedRuns, missingCheck, runVerdict)
+import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), LinkedRun (..), attestationChecks, commitVerdict, findAttestations, linkedRuns, missingCheck, runVerdict, runVerdicts)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.TestInput (checking, checkingCode, outcome)
 import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, testIdent, testSource)
@@ -116,6 +116,15 @@ spec = do
       drop 10 checks
         `shouldBe` [ (Fail, "The posted test log names no commit. The CI run linked beside it ran at 0123456789ab, which is not a delivered commit.")
                    , (Unverified, "No test name could be read in the posted test log.")
+                   ]
+    it "leaves a linked run at another commit to a person when a later comment of the report links a run of its repository that passed" $ do
+      let ciRun number = "https://github.com/acme/tool/actions/runs/" <> number
+          atOther = recorded "{\"head_sha\": \"ffffffffffffffffffffffffffffffffffffffff\", \"conclusion\": \"success\"}"
+          answers call = (200, if callPath call == "/repos/acme/tool/actions/runs/7" then actionsRun else atOther)
+      (checks, _) <- checking (fmap (map outcome) . attestationChecks) ["Our CI is at " <> ciRun "6", "Our CI is now at " <> ciRun "7"] [delivered] answers
+      checks
+        `shouldBe` [ (Unverified, "GitHub records that the linked CI run ran at commit ffffffffffff, which is not a delivered commit. Another linked run of the repository succeeded at one.")
+                   , (Pass, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, and succeeded.")
                    ]
     it "looks for each test that a posted log lists, or for the function of a generated case, as a whole word in every Rust and Python file and every Go test file, also beside a log that lists none" $ do
       let cargo = ["test tests::add::case_1 ... ok", "test tests::pays ... ok"]
@@ -230,6 +239,21 @@ spec = do
       let elsewhere repo = checkStatus (runVerdict Map.empty [delivered] ["Acme/cli"] (LinkedRun repo 7 3) (Right CiRun{ciHeadSha = "ffffffffffffffffffffffffffffffffffffffff", ciConclusion = Just "success"}))
       elsewhere "acme/cli" `shouldBe` Unverified
       elsewhere "acme/tool" `shouldBe` Fail
+  describe "runVerdicts" $ do
+    let ran repo sha how = (LinkedRun repo 7 3, Right CiRun{ciHeadSha = sha, ciConclusion = Just how})
+        atOther repo = ran repo "ffffffffffffffffffffffffffffffffffffffff" "success"
+        atDelivered = ran "acme/tool" (targetSha delivered)
+        verdicts = runVerdicts Map.empty [delivered] []
+    it "leaves a run at another commit to a person when another run of its repository passed, and says so" $
+      map outcome (take 1 (verdicts [atOther "Acme/tool", atDelivered "success"]))
+        `shouldBe` [(Unverified, "GitHub records that the linked CI run ran at commit ffffffffffff, which is not a delivered commit. Another linked run of the repository succeeded at one.")]
+    it "fails a run at another commit when only a run of another repository passed, or none did" $ do
+      map checkStatus (verdicts [atOther "acme/cli", atDelivered "success"]) `shouldBe` [Fail, Pass]
+      map checkStatus (verdicts [atOther "acme/tool", atDelivered "failure"]) `shouldBe` [Fail, Fail]
+    it "keeps, although another run passed, the verdict on a run at the delivered commit that did not succeed and the words on one at another version that the report names" $ do
+      map checkStatus (verdicts [atDelivered "failure", atDelivered "success"]) `shouldBe` [Fail, Pass]
+      map outcome (take 1 (runVerdicts Map.empty [delivered{targetAlsoNamed = [earlier]}] [] [ran "acme/tool" (namedSha earlier) "success", atDelivered "success"]))
+        `shouldBe` [(Unverified, "GitHub records that the linked CI run ran at release v1.1.0, which the delivery report names beside the delivered version, and succeeded.")]
   describe "commitVerdict" $ do
     let verdict named runCommits = checkStatus (commitVerdict Map.empty 5 [delivered] [] named runCommits)
     it "holds a log that names no commit to the commit of the CI run linked beside it" $ do

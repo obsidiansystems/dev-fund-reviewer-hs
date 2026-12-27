@@ -10,6 +10,7 @@ module Dfreview.Checks.Attestations
   , linkedRuns
   , CiRun (..)
   , runVerdict
+  , runVerdicts
   , commitVerdict
   , isDelivered
   , missingCheck
@@ -183,21 +184,23 @@ reviewComment = regex "#(?:discussion_)?r([0-9]+)$"
 -- held to the commits of the runs its comment links.
 traceChecks :: CheckInput -> IO [Check]
 traceChecks input = do
-  commits <- concat <$> mapM commentTrace comments
+  (linked, logs) <- unzip <$> traverse commentTrace comments
   tests <- testChecks input (concatMap snd comments)
-  pure (commits <> tests)
+  pure (runVerdicts rules targets unresolved (concat linked) <> concat logs <> tests)
   where
     rules = inputRules input
     targets = contextTargets (inputContext input)
     unresolved = inputUnresolved input
     -- the text of each comment, with the test logs in it
     comments = [(text, logBlocks text) | comment <- contextDelivery (inputContext input), let text = ownText (reportBody comment)]
+    -- the runs that a comment links, each with GitHub's answer, and the
+    -- verdicts on its test logs
     commentTrace (text, blocks) = do
       let linked = take 10 (linkedRuns text)
       answers <- mapM (readRun input) linked
       let runCommits = nubOrd [ciHeadSha run | Right run <- answers]
           logs = [commitVerdict rules line targets unresolved (logCommits block) runCommits | (line, block) <- blocks]
-      pure (zipWith (runVerdict rules targets unresolved) linked answers <> logs)
+      pure (zip linked answers, logs)
 
 -- | An Actions run that a comment links.
 data LinkedRun = LinkedRun
@@ -259,6 +262,24 @@ alsoNamed targets commits =
 -- | Whether a commit, full or short, is the one with this full hash.
 isShortOf :: Text -> Text -> Bool
 isShortOf full sha = T.toLower sha `T.isPrefixOf` T.toLower full
+
+-- | The verdicts on the Actions runs that the report links, each run with
+-- GitHub's answer. A report may link the run of a merged pull request, or in
+-- an earlier comment that of an earlier commit, beside the run of the
+-- delivered commit. So when a run of a repository passed, another run of it
+-- does not fail only because it ran at another commit.
+runVerdicts :: Rules -> [Target] -> [Text] -> [(LinkedRun, Either GhError CiRun)] -> [Check]
+runVerdicts rules targets unresolved answered = map besideOthers judged
+  where
+    judged = [(run, uncurry (runVerdict rules targets unresolved) run) | run <- answered]
+    passed = [linkedRepo linked | ((linked, _), verdict) <- judged, checkStatus verdict == Pass]
+    besideOthers ((linked, answer), verdict)
+      | checkStatus verdict == Fail
+      , Right run <- answer
+      , not (isDelivered targets (ciHeadSha run))
+      , any (sameRepo (linkedRepo linked)) passed =
+          verdict{checkStatus = Unverified, checkDetail = checkDetail verdict <> " Another linked run of the repository succeeded at one."}
+      | otherwise = verdict
 
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
 -- run of a repository whose delivered commit is not known may have run at
