@@ -87,6 +87,11 @@ spec = do
       (readState 7 . commentBody =<< found) `shouldBe` Just (emptyState 7)
       findBotComment "dev-fund-reviewer[bot]" [edited "someone-else"] `shouldBe` Nothing
 
+    it "gives a bot comment back without the lines a person added that the writer refuses, also one above the state line" $ do
+      let body = withState (emptyState 7) "The review."
+          edited = T.replace "\n<!-- dfreview:state" "\n@champ please look\n<!-- dfreview:state" body <> "\n/verify"
+      fmap commentBody (findBotComment "dev-fund-reviewer[bot]" [comment 1 "dev-fund-reviewer[bot]" edited]) `shouldBe` Just body
+
     it "counts the charged runs of the UTC day, a refunded one not" $ do
       let state =
             (emptyState 7)

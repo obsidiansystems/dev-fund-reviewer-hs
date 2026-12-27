@@ -3,13 +3,16 @@
 -- Nothing here writes: every refusal of a text is a 'Left' in words, and the
 -- writer stops before its first call. After an error on the review's
 -- comment, 'failureTextDue' says whether the text for a run that could not
--- finish is due instead, or why it is not.
+-- finish is due instead, or why it is not. What these checks would refuse of
+-- the bot comment is left out when it is read ('withoutRefused'), so that a
+-- text made from it passes them.
 --
 -- The writer runs where the App's token is, so it keeps its own small reader
 -- for the few things it must not trust: a live mention, a command on a line
 -- of its own, and the state line a later run may have written.
 module Dfreview.Write.Check
   ( checkComment
+  , withoutRefused
   , maxChars
   , checkCc
   , checkLogin
@@ -62,13 +65,24 @@ checkComment body = do
   case liveMentions body of
     [] -> Right ()
     mentions -> Left ("the comment mentions " <> T.intercalate ", " (map ("@" <>) mentions))
-  case find (\line -> T.isPrefixOf "/" (T.stripStart line)) (T.splitOn "\n" body) of
+  case find startsCommand (T.splitOn "\n" body) of
     Nothing -> Right ()
     Just _ -> Left "a line of the comment starts with a command"
   where
     checkStateLine line
       | T.isPrefixOf stateLineStart line && " -->" `T.isSuffixOf` line = Right ()
       | otherwise = Left "the second line of the comment is not a state line"
+
+-- | Whether a line starts a command, for this bot or another.
+startsCommand :: Text -> Bool
+startsCommand line = "/" `T.isPrefixOf` T.stripStart line
+
+-- | A comment without the lines that make 'checkComment' refuse it, which a
+-- person can add to the bot's: those that mention somebody outside code, and
+-- those that start a command.
+withoutRefused :: Text -> Text
+withoutRefused body =
+  T.intercalate "\n" [line | (line, mentions) <- withMentions body, null mentions, not (startsCommand line)]
 
 -- | How a state line begins. The writer checks the shape only; the state's
 -- own reader does the rest where it is read.
@@ -159,18 +173,18 @@ ackReaction body
 
 -- | The logins mentioned by @\@login@ outside inline and fenced code.
 liveMentions :: Text -> [Text]
-liveMentions body = concatMap mentionsIn (outsideFences (T.splitOn "\n" body))
+liveMentions = concatMap snd . withMentions
 
--- | The lines of a comment that are not inside a fenced code block.
-outsideFences :: [Text] -> [Text]
-outsideFences = go False
+-- | Each line of a comment, with the logins it mentions by @\@login@ outside
+-- inline and fenced code.
+withMentions :: Text -> [(Text, [Text])]
+withMentions = go False . T.splitOn "\n"
   where
     go _ [] = []
     go inside (line : rest)
-      | isFence line = go (not inside) rest
-      | inside = go inside rest
-      | T.isPrefixOf "<!--" (T.stripStart line) = go inside rest
-      | otherwise = line : go inside rest
+      | isFence line = (line, []) : go (not inside) rest
+      | inside || "<!--" `T.isPrefixOf` T.stripStart line = (line, []) : go inside rest
+      | otherwise = (line, mentionsIn line) : go inside rest
     isFence line =
       let stripped = T.dropWhile (== ' ') line
        in T.isPrefixOf "```" stripped || T.isPrefixOf "~~~" stripped

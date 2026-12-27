@@ -254,6 +254,10 @@ unlinkedWriteSpec = do
     written [botComment [review], report]
       `shouldBe` Right CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line, review]}
 
+  it "leaves out of the bot comment a line that a person added and the writer refuses" $
+    written [botComment [review, "@champ please look"], report]
+      `shouldBe` Right CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line, review]}
+
   it "writes nothing while the bot comment shows a review running, as the review's end writes the whole comment" $
     written [botComment ["**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9.", review], report]
       `shouldBe` Left "the bot comment shows a review running"

@@ -1,6 +1,7 @@
--- | Tests of the writer's pure checks: what it accepts, what it refuses, when
--- a later run has written over the bot comment, when the text for a run that
--- could not finish is due in it, and which reaction acknowledges a comment.
+-- | Tests of the writer's pure checks: what it accepts, what it refuses and
+-- what is left of a comment without that, when a later run has written over
+-- the bot comment, when the text for a run that could not finish is due in
+-- it, and which reaction acknowledges a comment.
 module Dfreview.Write.CheckSpec (spec) where
 
 import Data.Text (Text)
@@ -67,6 +68,14 @@ spec = do
       checkComment (comment "The ` key, then @alice.") `shouldSatisfy` isLeft
     it "refuses a line that starts a command" $
       checkComment (comment "/verify @alice") `shouldSatisfy` isLeft
+
+  describe "withoutRefused" $ do
+    let left body = withoutRefused (comment (T.intercalate "\n" body))
+    it "leaves out the lines a person added that mention somebody or start a command, and the writer takes the rest" $ do
+      left ["The review.", "@champ please look", "  /verify", "Its end."] `shouldBe` comment "The review.\nIts end."
+      checkComment (left ["The review.", "@champ please look", "/verify", "```", "/usr/bin/env node", "```"]) `shouldBe` Right ()
+    it "keeps a mention in inline or fenced code, and any comment the writer takes as it is" $
+      left ["`@acme/sdk`", "```", "@acme/sdk 1.0.0", "```"] `shouldBe` comment "`@acme/sdk`\n```\n@acme/sdk 1.0.0\n```"
 
   describe "checkCc" $ do
     it "accepts one to three logins the verify job allowed" $

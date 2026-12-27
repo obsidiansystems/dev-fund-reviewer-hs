@@ -84,6 +84,8 @@ data StartFacts = StartFacts
   , startFactsComments :: [Comment]
   -- ^ The issue's comments, with the one the dispatch names.
   , startFactsBotComment :: Maybe Comment
+  -- ^ The bot comment, without the lines the writer would refuse, which a
+  -- person added to it.
   , startFactsGrantees :: [Text]
   , startFactsChampions :: [Text]
   , startFactsReviewers :: [Text]

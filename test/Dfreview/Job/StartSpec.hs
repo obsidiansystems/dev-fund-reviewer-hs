@@ -1,7 +1,8 @@
 -- | What the start prepares from a decision: the state entry, the comment
 -- bodies and the reaction, on pure inputs; which state and which comment it
 -- decides on, and when the daily limits refuse a review; and, on a GitHub in
--- memory, the bot's daily limit on reviews and the accounts a command links.
+-- memory, the bot's daily limit on reviews, the accounts a command links and
+-- what is left of a bot comment that a person has edited.
 module Dfreview.Job.StartSpec (spec) where
 
 import Data.Aeson (object, (.=))
@@ -18,7 +19,7 @@ import Dfreview.Http (newHttp)
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob, stateWarning, withinDailyLimits)
 import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, issueComment, withReviewers)
-import Dfreview.State (readState, stateLine)
+import Dfreview.State (readState, stateLine, withState)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), Who (..))
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.History (WorkflowRun (..))
@@ -407,6 +408,12 @@ spec = do
                    , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC.")
                    ]
       filter ("run=" `T.isPrefixOf`) (T.lines written) `shouldBe` ["run=true", "run=false"]
+
+    it "leaves out of the bot comment the lines a person added that the writer would refuse" $ do
+      let edited = issueComment at 7 1 "dev-fund-reviewer[bot]" (withState (emptyState 7) "**Status:** Old.\nThe review.\n@champ please look\n/verify\nIts end.")
+      (artifacts, _) <- startsOn (withReviews [] (issueAnswers at 7 "" [edited])) [options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing}]
+      [checkComment (bodyOf write) | artifact <- artifacts, Just write <- [startComment artifact, startOnFailure artifact]] `shouldBe` [Right (), Right ()]
+      [T.isSuffixOf "\nThe review.\nIts end." (bodyOf write) | artifact <- artifacts, Just write <- [startComment artifact]] `shouldBe` [True]
 
     it "gives the workflow the time until which it waits for the test host" $ do
       let start = options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing}
