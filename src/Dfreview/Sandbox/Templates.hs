@@ -32,7 +32,8 @@ maxArgs = 12
 
 -- | The command line of a template with its arguments, or one sentence with
 -- why the arguments are refused. A script of @package.json@ runs as
--- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and its line here is
+-- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and the root of a Daml
+-- project is built and tested as its own plan does. Their lines here are
 -- shown only for a run that the plan refuses or that came back with no
 -- record.
 templateCommand :: RunTemplate -> [Text] -> Either Text Text
@@ -174,13 +175,13 @@ describeTemplates =
     , "cargo_run: `cargo run --offline <flags>`, an example or a binary of the crate; flags: --all-features, --release, or --example, --bin, --features, -p, --package, --profile with one value."
     , "go_test: `go test -v <packages>`; packages are folders of the repository, or none for ./...."
     , "pytest: `python -m pytest -rs <path> --verbosity=0`; one test file or folder."
-    , "daml_test: `dpm build && dpm test`, in the root or in one package folder."
-    , "daml_build: `dpm build`, in the root or in one package folder."
+    , "daml_test: `dpm build && dpm test`, in one package folder, or in the root for all packages of the project."
+    , "daml_build: `dpm build`, in one package folder, or in the root for all packages of the project."
     , "maven_test: `mvn -B -ntp -o <goals>`; phases or goals of the build."
     , "gradle_test: `gradle --offline --no-daemon --console=plain <tasks>`; tasks of the build."
     , "sbt_task: `sbt -batch -no-colors <tasks>`; tasks such as test, run or core/test."
-    , "make_target: `make <target>`; one target that the Makefile in the repository's root defines."
-    , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments."
+    , "make_target: `make <target>`; one target that the Makefile in the repository's root defines, run after the build of a Node or a Daml project in the root."
+    , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments, run after the same build."
     , "cargo_run, sbt_task, make_target and repo_script are for the build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
     , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no Docker, and no network or only the review's LocalNet."
     , "step: for a run with arguments, the one line of the report, a later comment of the team's, the proposal or a file of the repository that tells a reader to run it, with a name of its tool, for a shell script its path, and each argument as words of that line: the JSON of a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim, with start_line and end_line the same. A run without arguments needs none."

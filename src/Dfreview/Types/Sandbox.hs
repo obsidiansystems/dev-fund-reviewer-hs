@@ -190,8 +190,9 @@ instance ToJSON RunRecord where toJSON = genericToJSON (recordOptions "record")
 instance FromJSON RunRecord where parseJSON = genericParseJSON (recordOptions "record")
 
 -- | How a run ended, in the comment's words: its exit, whether its time
--- limit ended it, and its test counts. A run's line and the summary of its
--- @RUN_RESULT@ claim both use these words.
+-- limit ended it, and its test counts, or that a test command that reported
+-- no error printed none. A run's line and the summary of its @RUN_RESULT@
+-- claim both use these words.
 runText :: RunRecord -> Text
 runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
   where
@@ -199,8 +200,14 @@ runText record = end <> (if recordTimedOut record then ", timed out" else "") <>
       Just n -> "exit " <> T.pack (show n)
       Nothing -> "no exit code"
     counts = case recordTests record of
-      Nothing -> ""
       Just tests -> ", " <> testWords tests
+      Nothing
+        | recordExit record == Just 0, testCommand -> ", no test was counted"
+        | otherwise -> ""
+    -- the exit is that of the last command, where a script or a target stands
+    -- in quotes, as in @npm run 'test:e2e'@ or sbt's @'core/test'@
+    testCommand = any isTest (T.split (`elem` (" ':/" :: String)) (snd (T.breakOnEnd "&& " (recordCommand record))))
+    isTest word = word == "test" || word == "pytest"
 
 -- | A log the host kept, by name, with the digest it signed.
 data LogFile = LogFile

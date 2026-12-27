@@ -9,6 +9,7 @@
 module Dfreview.Sandbox.Plan.Daml
   ( damlPlan
   , foldersPlan
+  , withDaml
   , damlPackages
   , packageFiles
   ) where
@@ -37,7 +38,11 @@ import Text.Read (readMaybe)
 -- each once. A version is read as text, so that @3.10@ is not read as a
 -- number.
 damlSdks :: ProjectFiles -> [Text]
-damlSdks files = nubOrd [version | path <- damlFiles <> packageFiles files, Just [version] <- [captures sdkLine =<< filesOf path files]]
+damlSdks files = pinnedIn (damlFiles <> packageFiles files) files
+
+-- | The SDK versions that the Daml build files at these paths pin, each once.
+pinnedIn :: [FilePath] -> ProjectFiles -> [Text]
+pinnedIn paths files = nubOrd [version | path <- paths, Just [version] <- [captures sdkLine =<< filesOf path files]]
 
 -- | The line of a Daml build file that pins the SDK.
 sdkLine :: Regex
@@ -80,7 +85,7 @@ damlPackages yaml = case KeyMap.lookup "packages" (fieldsOf yaml) of
 damlPlan :: [Text] -> ProjectFiles -> LangPlan
 damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
   (pinned, _)
-    | Just old <- find (T.isPrefixOf "2.") pinned ->
+    | Just old <- find isSdk2 pinned ->
         skipped ("the project pins Daml SDK " <> old <> ", and the test environment runs SDK 3 only")
     | not (all plainVersion pinned) ->
         skipped "the project pins a Daml SDK version that the review could not read"
@@ -90,35 +95,85 @@ damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
         skipped why
   (_, Nothing) -> skipped "the test environment's image has no Daml SDK"
   (pinned, Just imageSdk) ->
-    let (home, installed) = case pinned of
-          [] -> ("/opt/dpm/" <> imageSdk, [])
-          [sdk] | sdk `elem` imageSdks -> ("/opt/dpm/" <> sdk, [])
-          _ -> ("/w/dpm", pinned)
-     in emptyPlan
-          { langEnv =
-              [("DPM_HOME", home)]
-                -- dpm has no build command for a package that pins no SDK, unless this names one
-                <> [("DPM_SDK_VERSION", imageSdk) | null pinned]
-                <> [("PATH", "/opt/dpm/" <> imageSdk <> "/bin:$PATH")]
-          , langSources = ["daml" | not (null installed)]
-          , langFetch = ["dpm install " <> sdk | sdk <- installed]
-          , langTest = ownCommands
-          , langCommand = "dpm test"
-          }
+    (sdkPlan imageSdks imageSdk pinned)
+      { langBuild = build
+      , langTest = ownCommands
+      , langCommand = build <> " && dpm test"
+      }
   where
-    plainVersion version = T.all (\c -> isAscii c && (isAlphaNum c || c `elem` (".-" :: String))) version
     packages = fromMaybe [] (damlPackages =<< filesOf "multi-package.yaml" files)
     -- of its packages, or the root alone where that is the one package
     folders
-      | not (null packages) = Just (map T.unpack packages)
+      | several = Just (map T.unpack packages)
       | hasFile "daml.yaml" files = Just ["."]
       | otherwise = Nothing
+    several = not (null packages)
+    build = if several then "dpm build --all" else "dpm build"
     ownCommands = case packages of
-      [] -> ["dpm build", "dpm test"]
+      [] -> [build, "dpm test"]
       _ ->
-        ["dpm build --all", "dfr_failed=0"]
+        [build, "dfr_failed=0"]
           <> ["{ echo '[dfreview] dpm test in " <> package <> "'; (cd " <> shellQuote package <> " && dpm test) || dfr_failed=1; }" | package <- packages]
           <> ["[ \"$dfr_failed\" = 0 ]"]
+
+-- | Whether a version is one of SDK 2, which the image cannot run.
+isSdk2 :: Text -> Bool
+isSdk2 = T.isPrefixOf "2."
+
+-- | A version that is safe on a command line.
+plainVersion :: Text -> Bool
+plainVersion = T.all (\c -> isAscii c && (isAlphaNum c || c `elem` (".-" :: String)))
+
+-- | The SDK for packages that pin these versions, given the versions built
+-- into the run image and the newest of them: the image's own when the
+-- packages pin none or one that it has, else each pinned one, installed in
+-- phase 1 in the one folder where @dpm@ looks.
+sdkPlan :: [Text] -> Text -> [Text] -> LangPlan
+sdkPlan imageSdks imageSdk pinned =
+  emptyPlan
+    { langEnv =
+        [("DPM_HOME", home)]
+          -- dpm has no build command for a package that pins no SDK, unless this names one
+          <> [("DPM_SDK_VERSION", imageSdk) | null pinned]
+          <> [("PATH", "/opt/dpm/" <> imageSdk <> "/bin:$PATH")]
+    , langSources = ["daml" | not (null installed)]
+    , langFetch = ["dpm install " <> sdk | sdk <- installed]
+    }
+  where
+    (home, installed) = case pinned of
+      [] -> ("/opt/dpm/" <> imageSdk, [])
+      [sdk] | sdk `elem` imageSdks -> ("/opt/dpm/" <> sdk, [])
+      _ -> ("/w/dpm", pinned)
+
+-- | The plan with the Daml SDK beside its own tools when the repository
+-- holds a Daml package, for a script of the repository, which may call
+-- @dpm@. A plan that has the SDK stays as it is, and so does every plan of a
+-- repository with a package that pins an SDK the review does not run.
+withDaml :: [Text] -> ProjectFiles -> LangPlan -> LangPlan
+withDaml imageSdks files plan = case newest imageSdks of
+  Just imageSdk
+    | not (null paths)
+    , all runs pinned
+    , isNothing (lookup "DPM_HOME" (langEnv plan)) ->
+        let sdk = sdkPlan imageSdks imageSdk pinned
+            -- in a command of its own, since both plans set PATH
+            onPath = exports (langEnv sdk)
+         in plan
+              { langSources = langSources plan <> langSources sdk
+              , -- a script may call no dpm, so a version that cannot be installed does not stop its run
+                langFetch = langFetch plan <> onPath <> ["{ " <> install <> " || true; }" | install <- langFetch sdk]
+              , langSetup = onPath <> langSetup plan
+              }
+  _ -> plan
+  where
+    paths = damlPaths files
+    pinned = pinnedIn paths files
+    runs version = plainVersion version && not (isSdk2 version)
+
+-- | The paths of the Daml build files that the review read, in the root or
+-- in a folder.
+damlPaths :: ProjectFiles -> [FilePath]
+damlPaths files = [path | path <- Map.keys (projectMap files), takeFileName path `elem` damlFiles]
 
 -- | The plan for the Daml packages in folders of a repository whose root
 -- holds no Daml project, if it has any: 'packageCap' at most, which phase 2
@@ -138,7 +193,7 @@ foldersPlan imageSdks files
   where
     notThere package =
       "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
-    inFolders = [path | path <- Map.keys (projectMap files), takeFileName path `elem` damlFiles]
+    inFolders = damlPaths files
     packages = take packageCap (packagesAmong inFolders)
     listing = "packages:" : ["  - ./" <> T.pack package | package <- packages]
     plan = damlPlan imageSdks files{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap files)}

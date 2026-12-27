@@ -19,11 +19,14 @@ spec = describe "reportError" $ do
     ["org.opentest4j.AssertionFailedError: [open offers] ", "expected: 3", " but was: 2", "\tat com.acme.LedgerTest.offers(LedgerTest.java:23)"]
       `gives` "org.opentest4j.AssertionFailedError: [open offers] expected: 3 but was: 2"
 
-  it "follows a heading with the lines that it stands over, up to a place or to a line further out" $ do
+  it "follows a heading, or the first line of a Go test's message, with the lines that it stands over, up to a place or to a line further out" $ do
     ["  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:", "  ", "  7 !== 8", "  ", "      at TestContext.<anonymous> (file:///w/repo/test/ledger.test.js:9:52) {", "    code: 'ERR_ASSERTION'"]
       `gives` "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: 7 !== 8"
     ["  error: |-", "    Expected values to be strictly equal:", "    ", "    7 !== 8", "    ", "  code: 'ERR_ASSERTION'"] `gives` "Expected values to be strictly equal: 7 !== 8"
     ["    ledger_test.go:36: ", "        no offer"] `gives` "ledger_test.go:36: no offer"
+    ["    forcestop_test.go:26: ForceStop: exit status 1", "        coreutils: unknown program 'docker'", "    forcestop_test.go:31: want 1 call"]
+      `gives` "forcestop_test.go:26: ForceStop: exit status 1 coreutils: unknown program 'docker'"
+    ["    ledger_test.go:36: unexpected offers:", "        + offer 3", "    ledger_test.go:41: want 1 call"] `gives` "ledger_test.go:36: unexpected offers: + offer 3"
 
   it "starts at the error that pytest or a Rust panic marks, else at testify's or at the one that a Rust test returned, and not at what the test printed" $ do
     ["read 2 offers", "Error: invalid amount", "", "thread 'tests::counts' (6) panicked at src/lib.rs:16:53:", "no offer"] `gives` "no offer"

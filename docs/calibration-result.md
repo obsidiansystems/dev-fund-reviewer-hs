@@ -72,7 +72,7 @@ The next table sets what a reader of each comment would have taken from it besid
 
 Of the 52 verdicts among these lines 47 were right. 388 ran again after a repair, and the table gives its second run. In all five the evidence check still found something missing that stops a normal review.
 
-The program of this round held the repairs below but those that came from what it showed. These are the lines between two cited lines, the record of pushes, the flow on LocalNet, the earlier version of a package and the rule for every pass to say who did not run a step. The second run of 388 held all of these but the first and the last. A third run, which was not read line by line, held these too. Its verdicts were the same, and each reason that named a missing run said that the review had not made it. The program also held changes that were not merged yet. By two of them the Daml SDK that each package pins is installed, and a script of the repository runs after the project's build. Without the first nothing of 539 can be built, and three of its five items are `Can't verify`.
+The program of this round held the repairs below but those that came from what it showed. These are the lines between two cited lines, the record of pushes, the flow on LocalNet, the earlier version of a package and the rule for every pass to say who did not run a step. The second run of 388 held all of these but the first and the last. A third run, which was not read line by line, held these too. Its verdicts were the same, and each reason that named a missing run said that the review had not made it. The repairs on `--all`, on a test command without a count and on the message of a failed Go test came after these runs. The program also held changes that were not merged yet. By two of them the Daml SDK that each package pins is installed, and a script of the repository runs after the project's build. Without the first nothing of 539 can be built, and three of its five items are `Can't verify`.
 
 | Issue | What changed for a reader of the comment |
 |---|---|
@@ -106,6 +106,13 @@ The program of this round held the repairs below but those that came from what i
 | A limit that the report or a source states was left out of a verdict | 539, 554, 558 | The reason names it |
 | What the work has in place of an item was not looked for | 478 | The reason names both |
 | An earlier version of a package counted as a part of the promised one | 478 | It is no part of it |
+| A script of the repository ran before anything was built | 539 | It runs after the project's build |
+| A script found no `dpm`, though the repository holds Daml packages in folders | 313, 446 | It has the Daml SDK that a package pins |
+| `dpm build` in the root of a project with several packages stopped, since the SDK that it pins wants `--all` there | 539 | The run takes `--all`, and the review's own run shows it |
+| A run ended with exit 0 after its build step had failed, and the comment did not explain it | 478 | The heading of the runs says that the exit is that of the last command that ran |
+| A reason said that tests skipped for want of a party, though the run had been given one | 554 | The passes that read the logs see the variables of each run |
+| `dpm test` ended with exit 0 and no count, and that read like passed tests | 388 | The line says that no test was counted |
+| Only the first line of a failed Go test's message was quoted | 388 | The further lines of the message are quoted too, and the heading says that the test environment does not provide Docker |
 
 ## What stays open
 
