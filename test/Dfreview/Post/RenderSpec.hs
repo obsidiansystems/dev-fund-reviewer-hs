@@ -475,7 +475,7 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 more passed but only printed that they skipped their work"
 
     it "says above the runs whose they are and what exit 0 means" $
-      body `shouldSatisfy` T.isInfixOf "### Runs\n\nThe review's own runs in its test environment. Exit 0 means that a command reported no error.\n\n- `"
+      body `shouldSatisfy` T.isInfixOf "### Runs\n\nThe review's own runs in its test environment, which does not provide Docker. The exit is that of the last command that ran, and 0 means that it reported no error.\n\n- `"
 
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "

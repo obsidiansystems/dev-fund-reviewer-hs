@@ -74,7 +74,7 @@ assessJob env allowUnsigned = do
       runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript queued state0
       let afterRuns = maybe state0 resultState runsResult
           spendAfterRuns = maybe spend (\result -> addPass (passCostOf "runs" result) spend) runsResult
-      refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript afterRuns
+      refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript queued afterRuns
       let afterRefute = maybe afterRuns resultState refute
           spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
           stopped = stoppedEarly spendAfterRefute

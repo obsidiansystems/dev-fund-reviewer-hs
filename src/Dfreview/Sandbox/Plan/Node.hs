@@ -20,12 +20,12 @@ import Data.Aeson (Value (..), decodeStrict')
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isDigit)
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Regex (Regex, captures, regex)
-import Dfreview.Sandbox.Output.Counts (buildBeforeScript, ownBuild)
+import Dfreview.Regex (Regex, capture, regex)
+import Dfreview.Sandbox.Output.Counts (ownBuild)
 import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote)
@@ -36,13 +36,6 @@ import Text.Read (readMaybe)
 -- release when only @.yarnrc.yml@ names it, which corepack does not read.
 data Manager = Npm | Pnpm | Yarn Int (Maybe Text)
   deriving stock (Eq, Show)
-
--- | Run the build, print its exit code under the given name, and run the
--- tests, or a script, whatever the build did. A project's tests often read
--- what its build writes, and a failed build then shows in both.
--- "Dfreview.Sandbox.Output" reads the code.
-buildThen :: Text -> Text -> Text -> Text
-buildThen name build next = "{ " <> build <> "; echo '[dfreview] " <> name <> " exited' $?; } && " <> next
 
 -- | The top-level fields of @package.json@ and its scripts. 'Nothing' when
 -- the file is not there or is not a JSON object.
@@ -81,7 +74,7 @@ managerOf files fields
     -- a project that has moved to npm can still hold its old .yarnrc.yml
     pointed
       | npmLocked files || isJust packageManager = Nothing
-      | otherwise = listToMaybe =<< captures yarnPath =<< filesOf ".yarnrc.yml" files
+      | otherwise = capture yarnPath =<< filesOf ".yarnrc.yml" files
     majorOf = readMaybe . T.unpack . T.takeWhile isDigit
 
 -- | Whether the project has npm's lock file, under either of its names.
@@ -110,6 +103,7 @@ nodePlan files = do
       , langSources = if manager == Npm || manager == Pnpm then ["npm"] else ["npm", "yarn"]
       , langFetch = shims manager <> [keepLayout, install manager files]
       , langSetup = shimsOnPath manager <> offlineSetup manager files <> [setupDone]
+      , langBuild = if hasBuild then buildScript manager else ""
       , langTest = own
       , langCommand = shown
       }
@@ -217,25 +211,21 @@ toolOf = \case
   Pnpm -> "corepack pnpm"
   Yarn{} -> "corepack yarn"
 
+-- | The project's own build script.
+buildScript :: Manager -> Text
+buildScript manager = toolOf manager <> " run build"
+
 -- | A script of @package.json@ that the model asked for, as the review's
 -- comment shows it and as it runs, or 'Nothing' when there is no such
--- script. The project's own package manager runs it, after the project's
--- build when it has one, since a test, a type check or a size check can read
--- what the build writes. The script alone decides the run, so the comment
--- shows it alone and its build has another name in the log: the
--- repository's own run shows the build.
-scriptRun :: ProjectFiles -> Text -> Maybe (Text, Text)
-scriptRun files script = do
+-- script. The project's own package manager runs it, 'afterBuild' of the
+-- project's plan. The comment shows the script alone: the repository's own
+-- run shows the build.
+scriptRun :: ProjectFiles -> LangPlan -> Text -> Maybe (Text, Text)
+scriptRun files plan script = do
   (fields, scripts) <- packageJson files
   _ <- lookup script scripts
-  let run name = toolOf (managerOf files fields) <> " run " <> name
-      asked = run (shellQuote script)
-  pure
-    ( asked
-    , if script /= "build" && isJust (lookup "build" scripts)
-        then buildThen buildBeforeScript (run "build") asked
-        else asked
-    )
+  let asked = toolOf (managerOf files fields) <> " run " <> shellQuote script
+  pure (asked, if script == "build" then asked else afterBuild plan asked)
 
 -- | The project's own build and test scripts, as the review's comment shows
 -- them and as they run. Of a project with neither, only the dependencies are
@@ -247,5 +237,5 @@ ownCommands manager hasBuild hasTest
   | hasBuild = (build, [build])
   | otherwise = (toolOf manager <> " install", [])
   where
-    build = toolOf manager <> " run build"
+    build = buildScript manager
     test = toolOf manager <> " test"

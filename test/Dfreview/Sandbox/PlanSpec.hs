@@ -14,8 +14,8 @@ import Dfreview.Job.Sandbox (filesAt)
 import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
-import Dfreview.Sandbox.Plan.Common (LangPlan (..))
-import Dfreview.Sandbox.Plan.Daml (damlPackages, foldersPlan, packageFiles)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), emptyPlan)
+import Dfreview.Sandbox.Plan.Daml (damlPackages, foldersPlan, packageFiles, withDaml)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -240,15 +240,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isInfixOf " && for f in 'services/api/.cargo/config' 'services/api/.cargo/config.toml' 'services/api/.npmrc' "
       plannedFetch run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && go mod download"
       plannedTest run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off GOSUMDB=off && go test -v ./..."
-      map plannedCommand (listed [] [("a/daml.yaml", ""), ("a/pom.xml", ""), ("b/go.mod", "module x\n"), ("b/pom.xml", "")]) `shouldBe` ["dpm test", "mvn test", "go test"]
+      map plannedCommand (listed [] [("a/daml.yaml", ""), ("a/pom.xml", ""), ("b/go.mod", "module x\n"), ("b/pom.xml", "")]) `shouldBe` ["dpm build --all && dpm test", "mvn test", "go test"]
 
     it "builds the Daml packages of folders beside a build in the root, and then no other project of a folder" $
-      map plannedCommand (listed [] [("Cargo.toml", "[package]\n"), ("a/daml.yaml", ""), ("b/go.mod", "module x\n")]) `shouldBe` ["cargo test", "dpm test"]
+      map plannedCommand (listed [] [("Cargo.toml", "[package]\n"), ("a/daml.yaml", ""), ("b/go.mod", "module x\n")]) `shouldBe` ["cargo test", "dpm build --all && dpm test"]
 
     it "gives a repository with two builds two runs with different ids" $ do
       let runs = planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")]
           different ids = length ids == 2 && take 1 ids /= drop 1 ids
-      map plannedCommand runs `shouldBe` ["cargo test", "dpm test"]
+      map plannedCommand runs `shouldBe` ["cargo test", "dpm build && dpm test"]
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
 
@@ -276,6 +276,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         Left refusal -> expectationFailure (show refusal)
         Right run -> plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
 
+    it "builds, or builds and tests, all packages of a Daml project when a run in its root is asked for, and one package alone when a run in its folder is" $ do
+      let project = [("multi-package.yaml", "packages:\n  - ./main\n  - ./test\n"), ("main/daml.yaml", "sdk-version: 3.6.3\n"), ("test/daml.yaml", "sdk-version: 3.6.3\n")]
+          commands template = (\run -> (plannedCommand run, plannedTest run)) <$> asked project template []
+      [own] <- pure (planned project)
+      plannedCommand <$> asked [("daml.yaml", "")] DamlBuild [] `shouldBe` Right "dpm build"
+      commands DamlBuild `shouldBe` Right ("dpm build --all", inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build --all")
+      commands DamlTest `shouldBe` Right (plannedCommand own, plannedTest own)
+      [snd . T.breakOnEnd "$PATH && " . plannedTest <$> asked project template ["./main"] | template <- [DamlBuild, DamlTest]] `shouldBe` [Right "cd './main' && dpm build", Right "cd './main' && dpm build && dpm test"]
+
     it "runs a script of package.json with the project's own package manager, after its build when it has one" $ do
       let project = [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"lint\": \"eslint .\"}}"), ("pnpm-lock.yaml", "")]
           commands args = (\run -> (plannedCommand run, snd (T.breakOnEnd "setup done' && " (plannedTest run)))) <$> asked project NodeScript args
@@ -284,8 +293,9 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       commands ["e2e"] `shouldBe` Left "the repository's package.json has no script e2e"
       plannedCommand <$> asked [("package.json", "{\"scripts\": {\"lint\": \"eslint .\"}}")] NodeScript ["lint"] `shouldBe` Right "npm run 'lint'"
 
-    it "refuses a template for a language the repository does not have" $
+    it "refuses a template for a language the repository does not have" $ do
       asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the repository has no readable go.mod at the delivered commit"
+      asked [("Cargo.toml", "[package]\n")] NodeScript ["lint"] `shouldBe` Left "the repository has no readable package.json at the delivered commit"
 
     it "refuses a run of a Daml project that the review does not run by itself, for the same reason" $
       asked [("multi-package.yaml", "packages: []\n")] DamlTest []
@@ -315,6 +325,35 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       case asked [] RepoScript ["scripts/demo.sh"] of
         Left refusal -> expectationFailure (show refusal)
         Right run -> plannedTest run `shouldBe` inRepository <> "bash './scripts/demo.sh'"
+
+    it "runs a script and a make target after the build of the Daml project in the root, and shows them alone" $ do
+      let project = [("multi-package.yaml", "packages:\n  - ./main\n"), ("main/daml.yaml", "sdk-version: 3.6.3\n"), ("Makefile", "demo:\n\t./demo.sh\n")]
+          sdk = "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && "
+          built = "{ dpm build --all; echo '[dfreview] the build before this script exited' $?; } && "
+      map
+        (fmap (\run -> (plannedCommand run, plannedTest run)) . uncurry (asked project))
+        [(RepoScript, ["scripts/demo.sh"]), (MakeTarget, ["demo"])]
+        `shouldBe` [ Right ("bash './scripts/demo.sh'", inRepository <> sdk <> built <> "bash './scripts/demo.sh'")
+                   , Right ("make 'demo'", inRepository <> sdk <> built <> "make 'demo'")
+                   ]
+
+    it "runs a script after the build of the Node project in the root, and alone when that project has no build script" $ do
+      let demo scripts = snd . T.breakOnEnd "setup done' && " . plannedTest <$> asked [("package.json", "{\"scripts\": {" <> scripts <> "}}")] RepoScript ["scripts/demo.sh"]
+      demo "\"build\": \"tsc\"" `shouldBe` Right "{ npm run build; echo '[dfreview] the build before this script exited' $?; } && bash './scripts/demo.sh'"
+      demo "\"test\": \"vitest\"" `shouldBe` Right "bash './scripts/demo.sh'"
+
+    it "gives a script the Daml SDK that a package in a folder or in the root pins, beside the tools of the root's own project, if any" $ do
+      let node = ("package.json", "{\"scripts\": {\"daml:test\": \"./scripts/test.sh\"}}")
+          pinning version = asked [node, ("daml/main/daml.yaml", "sdk-version: " <> version <> "\n")] NodeScript ["daml:test"]
+          onPath home = "npm_config_nodedir=/opt/toolchains/node22 && export DPM_HOME=" <> home <> " PATH=/opt/dpm/3.6.3/bin:$PATH && "
+      fmap plannedTest (pinning "3.6.3") `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/opt/dpm/3.6.3"))
+      fmap plannedTest (asked [("daml/main/daml.yaml", "sdk-version: 3.6.3\n")] RepoScript ["scripts/demo.sh"])
+        `shouldBe` Right (inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && bash './scripts/demo.sh'")
+      fmap plannedTest (asked [node, ("daml.yaml", "sdk-version: 3.6.3\n")] RepoScript ["scripts/demo.sh"]) `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/opt/dpm/3.6.3"))
+      fmap plannedTest (pinning "3.4.9") `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/w/dpm"))
+      fmap plannedFetch (pinning "3.4.9") `shouldSatisfy` either (const False) (T.isSuffixOf " && { dpm install 3.4.9 || true; }")
+      fmap plannedSources (pinning "3.4.9") `shouldBe` Right ["source", "npm", "daml"]
+      fmap plannedTest (pinning "2.10.0") `shouldBe` fmap plannedTest (asked [node] NodeScript ["daml:test"])
 
     it "runs an sbt task in a repository that has an sbt build" $ do
       asked [("build.sbt", "name := \"x\"\n")] SbtTask ["run"] `shouldSatisfy` isRight
@@ -361,10 +400,24 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       let runs = allRuns (replicate 4 (queued CargoTest []) <> [(queued CargoTest []){queuedRepo = "other/repo"}])
       map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the repository is not one this review delivered"]
 
+  describe "withDaml" $
+    it "adds the Daml SDK that the packages of a repository pin, or the image's when they pin none, and leaves a plan as it is when it has one, when there is no package or no SDK in the image, and when a package pins one that the review does not run" $ do
+      let pinning pins = filesWith [("daml/" <> folder <> "/daml.yaml", "sdk-version: " <> pin <> "\n") | (folder, pin) <- zip ["main", "test"] pins]
+          added pins = withDaml ["3.6.3"] (pinning pins) emptyPlan
+          onPath home = "export DPM_HOME=" <> home <> " PATH=/opt/dpm/3.6.3/bin:$PATH"
+          hasSdk = emptyPlan{langEnv = [("DPM_HOME", "/w/dpm")]}
+      added ["3.6.3"] `shouldBe` emptyPlan{langFetch = [onPath "/opt/dpm/3.6.3"], langSetup = [onPath "/opt/dpm/3.6.3"]}
+      added ["3.4.9"] `shouldBe` emptyPlan{langSources = ["daml"], langFetch = [onPath "/w/dpm", "{ dpm install 3.4.9 || true; }"], langSetup = [onPath "/w/dpm"]}
+      langSetup (withDaml ["3.6.3"] (filesWith [("daml/daml.yaml", "name: demo\n")]) emptyPlan) `shouldBe` ["export DPM_HOME=/opt/dpm/3.6.3 DPM_SDK_VERSION=3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH"]
+      map added [["2.10.0"], ["3.6.3;x"], ["3.6.3", "2.10.0"]] `shouldBe` [emptyPlan, emptyPlan, emptyPlan]
+      withDaml ["3.6.3"] (pinning ["3.6.3"]) hasSdk `shouldBe` hasSdk
+      [withDaml ["3.6.3"] emptyFiles emptyPlan, withDaml [] (pinning ["3.6.3"]) emptyPlan] `shouldBe` [emptyPlan, emptyPlan]
+
   describe "scriptRun" $
     it "gives a script as the comment shows it and as it runs, after the build when the project has one, and none for a script that package.json does not have" $ do
       let project = filesWith [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"lint\": \"eslint .\"}}")]
-      map (scriptRun project) ["lint", "build", "e2e"]
+      scriptRun project emptyPlan "lint" `shouldBe` Just ("npm run 'lint'", "npm run 'lint'")
+      map (scriptRun project emptyPlan{langBuild = "npm run build"}) ["lint", "build", "e2e"]
         `shouldBe` [ Just ("npm run 'lint'", "{ npm run build; echo '[dfreview] the build before this script exited' $?; } && npm run 'lint'")
                    , Just ("npm run 'build'", "npm run 'build'")
                    , Nothing

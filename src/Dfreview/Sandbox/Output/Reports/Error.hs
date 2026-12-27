@@ -16,13 +16,14 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex, regexI, replaceAll)
+import Dfreview.Sandbox.Output.Counts.Skip (goPlace)
 import Dfreview.Spec.Page (leadOf)
 
 -- | The error that a report's lines give: the first line that says what
 -- went wrong, with the two values that an assertion compared. A heading,
--- which ends in a colon, is followed by the lines that it stands over.
--- go test prints what a test logs as it prints its errors, so there the
--- first line of either is taken.
+-- which ends in a colon, is followed by the lines that it stands over. go
+-- test prints what a test logs as it prints its errors, so there the first
+-- message of either is taken, with its further lines.
 reportError :: [Text] -> Maybe Text
 reportError printed = case dropWhile (null . snd) [(l, wordsOf l) | l <- started] of
   [] -> Nothing
@@ -33,6 +34,7 @@ reportError printed = case dropWhile (null . snd) [(l, wordsOf l) | l <- started
     wordsOf l = if matches whereItFailed l || matches groupCall l then [] else T.words (replaceAll errorMark "" l)
     goesOn line (l, said)
       | T.all isSpace l = True
+      | matches goPlace line = leadOf l > leadOf line
       | ":" `T.isSuffixOf` T.stripEnd line = leadOf l >= leadOf line && not (null said)
       | otherwise = matches comparedValue l
 

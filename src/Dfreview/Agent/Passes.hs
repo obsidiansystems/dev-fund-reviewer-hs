@@ -18,6 +18,7 @@ module Dfreview.Agent.Passes
   , notRefuted
   , notReached
   , recordLine
+  , runRows
   ) where
 
 import Data.List (partition)
@@ -40,7 +41,7 @@ import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Json (enumWord)
 import Dfreview.Sandbox.Templates (templateCommand)
-import Dfreview.Text (cut)
+import Dfreview.Text (cut, sentenceList)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
@@ -106,11 +107,19 @@ runsPass root model budget caps transcript queued state =
       Just <$> runPass model budget pass state
 
 -- | The pass that tries to break each verdict; 'Nothing' when none stand.
-refutePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (Maybe (PassResult AgentState))
-refutePass root model budget caps transcript state
+refutePass
+  :: Root
+  -> Model
+  -> Budget
+  -> PassCaps
+  -> FilePath
+  -> [QueuedRun]
+  -> AgentState
+  -> IO (Maybe (PassResult AgentState))
+refutePass root model budget caps transcript queued state
   | Map.null (agentVerdicts state) = pure Nothing
   | otherwise = do
-      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst state)
+      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst queued state)
       -- this pass sets no verdict of its own: it confirms or revises the ones it tried to break
       Just <$> runPass model budget pass{passLimitNote = "Tool call limit reached. Confirm or revise the verdicts you tried to break, then call finish."} state
 
@@ -152,7 +161,7 @@ runsFirst queued state
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
         <> [block checksOrigin (T.intercalate "\n" (map checkRow (factsChecks facts)))]
-        <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
+        <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (runRows queued started)
         <> section ("The runs that did not start or left no log" <> noResult) (map recordLine unstarted)
         <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
@@ -199,6 +208,15 @@ recordLine run =
       Check.Pass -> ""
       status -> ", " <> enumWord status <> ": " <> block "test-host" why
 
+-- | The lines of these runs, each as 'recordLine' gives it. Under a run on
+-- LocalNet that started stand the variables that the first pass asked to set
+-- for it, since a test that skips its work can name one of them as missing.
+runRows :: [QueuedRun] -> [RunRecord] -> [Text]
+runRows queued = concatMap rows
+  where
+    rows run = recordLine run : ["  it was given " <> sentenceList given | hasLog run, let given = variablesOf run, not (null given)]
+    variablesOf run = [name <> " from " <> source | asked <- queued, queuedId asked == recordId run, (name, source) <- queuedEnv asked]
+
 -- | A run the earlier pass asked for: its id, its command, or why its
 -- template refuses its arguments, and the repository.
 queuedLine :: QueuedRun -> Text
@@ -206,11 +224,11 @@ queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTe
 
 -- | The refute pass's message: the runs, each as the runs pass's message
 -- lists it, and the verdicts as they stand.
-refuteFirst :: AgentState -> Text
-refuteFirst state =
+refuteFirst :: [QueuedRun] -> AgentState -> Text
+refuteFirst queued state =
   T.unlines
     ( [issueHeader (contextIssue (factsContext facts))]
-        <> section "The runs, this review's own and the ones the first pass asked for (read_run_log):" (map recordLine (factsRuns facts))
+        <> section "The runs, this review's own and the ones the first pass asked for (read_run_log):" (runRows queued (factsRuns facts))
         <> ["The verdicts to check, with the claims they cite. Try to break each one. Call confirm_verdict when it stands and revise_verdict when it does not. Then call finish."]
         <> verdictLines state
     )
