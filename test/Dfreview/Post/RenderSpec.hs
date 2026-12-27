@@ -871,6 +871,8 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "Sources: not verifiable: the review's LocalNet lacks what the step needs."
       body `shouldSatisfy` (not . T.isInfixOf "LACKS")
       body `shouldSatisfy` (not . T.isInfixOf "after s2")
+      sourceWords (numberedSources (confirming [lacking{claimInput = NotVerifiable PrivateRepository []}] []) [claimId lacking])
+        `shouldBe` "not verifiable: no repository that the review can read"
 
   describe "the fold of what the sources say" $ do
     it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do
