@@ -63,8 +63,9 @@ assessJob env allowUnsigned = do
   case modelOr of
     Left why -> writeSkipped spend sandboxNote why
     Right model -> do
-      late <- tooLate start <$> lookupEnv "GITHUB_RUN_ATTEMPT" <*> getCurrentTime
-      for_ late fail
+      attempt <- fmap T.pack <$> lookupEnv "GITHUB_RUN_ATTEMPT"
+      late <- tooLate start attempt <$> getCurrentTime
+      for_ late (fail . T.unpack)
       runsCaps <- capsFor (envLimits env) "runs"
       refuteCaps <- capsFor (envLimits env) "refute"
       facts <- factsOf env checks runs
@@ -110,12 +111,12 @@ assessJob env allowUnsigned = do
 -- | Why these passes make no verdicts, when GitHub runs their job again, in
 -- the given attempt, after the review's time. Each would stop before its
 -- first turn, and a review without a verdict would replace the posted one.
-tooLate :: StartArtifact -> Maybe String -> UTCTime -> Maybe String
+tooLate :: StartArtifact -> Maybe Text -> UTCTime -> Maybe Text
 tooLate start attempt now
   | ranAgain && now > startDeadline start = Just "The time of this review is over. `/verify` starts a new one."
   | otherwise = Nothing
   where
-    ranAgain = maybe False (/= show (runAttempt (startRun start))) attempt
+    ranAgain = maybe False (/= T.pack (show (runAttempt (startRun start)))) attempt
 
 -- | Why the AI review gave no verdict, when it was stopped before the refute
 -- pass had tried to disprove one, as when the API refuses the key. An
