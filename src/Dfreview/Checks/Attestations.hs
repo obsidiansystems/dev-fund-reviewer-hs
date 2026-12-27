@@ -378,7 +378,7 @@ unreadTests rules line names
     unread detail = (check rules "AT-TRACE" Unverified "Tests not looked up" detail){checkLine = Just line}
 
 -- | The tests a log lists that the delivered code does not define. While a
--- delivered tree, or a file of one, could not be read, such a test may be
+-- delivered tree, or a file of one, was not read, such a test may be
 -- defined there, so the check is unverified.
 missingCheck :: Rules -> Int -> [Text] -> [Text] -> [Check]
 missingCheck _ _ _ [] = []
@@ -401,4 +401,4 @@ missingCheck rules line unread missing =
     (status, notDefined, ending)
       | null unread = (Fail, "does not define: ", ".")
       | otherwise =
-          (Unverified, "that was read does not define: ", "; the delivered code of " <> sentenceList unread <> " could not be read whole.")
+          (Unverified, "that was read does not define: ", "; the review did not read all the delivered code of " <> sentenceList unread <> ".")

@@ -202,7 +202,8 @@ deliveredRepos upstreams spec issue reportLinks grantees = case filter isDeliver
         filesLinked = any linksFile intoRepo
         pinned = any pinsVersion intoRepo
 
--- | The repositories a review reads, at most the limit; the rest are not
--- checked. The first linked are kept, so the report's order decides.
-capRepos :: ReadLimits -> [Text] -> [Text]
-capRepos ReadLimits{readReposPerReport} = take readReposPerReport . nubOrd
+-- | The repositories a review reads, at most the limit, and the others,
+-- which it does not read. The first linked are read, so the report's order
+-- decides.
+capRepos :: ReadLimits -> [Text] -> ([Text], [Text])
+capRepos ReadLimits{readReposPerReport} = splitAt readReposPerReport . nubOrd

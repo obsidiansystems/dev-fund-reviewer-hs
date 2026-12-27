@@ -122,9 +122,9 @@ spec = do
       map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (pathChecks Map.empty ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs", "g.rs", "h.rs", "i.rs", "version.txt"] [] [])
         `shouldBe` [(Unverified, "10 paths not known", "The delivery report names a.rs, b.rs, c.rs, d.rs, e.rs, f.rs, g.rs, h.rs and 2 more, and no delivered repository was identified, so nothing was looked up.")]
       map checkDetail (pathChecks Map.empty [] [] []) `shouldBe` []
-    it "says of the only delivered repository, whose cited version could not be looked up, that its code could not be read" $
+    it "says of the only delivered repository, whose cited version could not be looked up, that the review did not read its code" $
       map checkDetail (pathChecks Map.empty ["src/main.rs"] ["acme/cli"] [])
-        `shouldBe` ["The delivery report names src/main.rs; the delivered code of acme/cli could not be read."]
+        `shouldBe` ["The delivery report names src/main.rs; the review did not read the delivered code of acme/cli."]
     it "fails a path that no tree holds when every delivered tree was read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Fail]
@@ -135,7 +135,7 @@ spec = do
                    ]
     it "lists a document named in lower case with no folder among the paths not known while a delivered tree could not be read" $
       map checkDetail (pathChecks Map.empty ["version.txt"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
-        `shouldBe` ["The delivery report names version.txt, which is not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read."]
+        `shouldBe` ["The delivery report names version.txt, which is not in acme/sdk at 0123456789ab; the review did not read the delivered code of acme/cli."]
     it "counts a path that a tree holds also while another delivered tree could not be read" $
       map checkStatus (pathChecks Map.empty ["README.md", "src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
         `shouldBe` [Pass, Unverified]
@@ -159,7 +159,7 @@ spec = do
     it "gives GitHub's list of files as the reason why a path, also one in a folder that a build writes, is not known only when the code of every repository was read" $ do
       let why others = map checkDetail (pathChecks Map.empty ["src/main.rs", "dist/index.js"] ["acme/sdk"] ((delivered "acme/sdk", Just ["README.md"]) : others))
       why [] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole."]
-      why [(delivered "acme/cli", Nothing)] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read."]
+      why [(delivered "acme/cli", Nothing)] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; the review did not read the delivered code of acme/cli."]
   describe "heldByNone" $
     it "holds for a name that no tree has, and for none while a tree could not be read or where no repository was identified" $ do
       let unheld unresolved trees = filter (heldByNone unresolved trees) ["scheme.md", "setup.md"]
@@ -231,7 +231,7 @@ spec = do
       said fileChecks sdk "The page is `App.js`." (gitHub [] [])
         `shouldReturn` ([(Pass, "App.js found in acme/sdk at 0123456789ab.")], [])
       said (\input -> fileChecks input{inputUnresolved = ["acme/cli"]}) sdk "The guide is `docs/usage.md`." (gitHub [] [])
-        `shouldReturn` ([(Unverified, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read.")], [])
+        `shouldReturn` ([(Unverified, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab; the review did not read the delivered code of acme/cli.")], [])
     it "finds a path that the archive lacks, such as a submodule or a document that may be served, in GitHub's list of the commit's files" $
       said fileChecks sdk "`App.js` calls the code in `vendor/dep/`, as `notes.md` says." (gitHub [] [(targetSha sdk, listOf ["src/App.js", "vendor/dep", "notes.md"])])
         `shouldReturn` ([(Pass, "App.js, vendor/dep and notes.md found in acme/sdk at 0123456789ab.")], [listAt (targetSha sdk)])

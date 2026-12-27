@@ -154,7 +154,7 @@ pathChecks rules named unresolved trees
       | null unread = ", and no delivered repository was identified, so nothing was looked up."
       | null noCode =
           "; GitHub's lists of the files of " <> sentenceList noList <> ", at the delivered commit and at the report, could not all be read whole."
-      | otherwise = "; the delivered code of " <> sentenceList noCode <> " could not be read."
+      | otherwise = "; the review did not read the delivered code of " <> sentenceList noCode <> "."
     -- a repository whose archive was read lacks only GitHub's list of files
     (noList, noCode) = partition (`elem` map (targetRepo . fst) (readTrees trees)) unread
 

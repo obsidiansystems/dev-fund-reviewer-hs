@@ -127,6 +127,13 @@ spec =
       delivered "Acme DevKit #18 Milestone 2" `shouldBe` ["acme-labs/acme-devkit"]
       delivered "Milestone 2" `shouldBe` []
 
+    it "gives the delivered repositories past the limit apart from those that the review reads" $ do
+      let released = T.unlines ["https://github.com/acme/" <> name <> "/tree/v1.2.0" | name <- ["cli", "web", "app", "docs", "node"]]
+          c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" (sampleReport <> released)
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
+      cdRepos cd `shouldBe` ["acme/sdk", "acme/cli", "acme/web", "acme/app", "acme/docs"]
+      cdReposPastLimit cd `shouldBe` ["acme/node"]
+
     it "puts a grantee comment posted after the report into laterComments" $ do
       let report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           followUp = comment 11 "grantee-one" "2026-01-11T00:00:00Z" "Here is an update."

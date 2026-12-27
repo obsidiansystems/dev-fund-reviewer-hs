@@ -24,8 +24,9 @@ data CheckInput = CheckInput
   -- ^ The delivered code on disk.
   , inputGrantees :: [Text]
   , inputUnresolved :: [Text]
-  -- ^ The delivered repositories whose delivered commit is not known: a
-  -- cited tag or commit could not be looked up, or no branch head before
+  -- ^ The delivered repositories whose delivered commit is not known: the
+  -- repository is past the limit of a review and was not looked at, a cited
+  -- tag or commit could not be looked up, or no branch head of it before
   -- the report could be read. None of their code was read.
   }
 
