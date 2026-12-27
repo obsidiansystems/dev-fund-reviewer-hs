@@ -12,6 +12,9 @@ module Dfreview.Workspace
   , skipFolders
   , skippedFolders
   , workspaceProblems
+  , workspaceUnread
+  , archiveOf
+  , whyUnread
   , Hit (..)
   ) where
 
@@ -25,7 +28,8 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Http (Http (..), Response (..), httpGet)
+import Dfreview.GitHub (GhError (..), describeError, readWaits)
+import Dfreview.Http (Http (..), Response (..), httpGetWith)
 import Dfreview.Markdown (shownChars, shownFile)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Artifacts (UnreadRepo (..))
@@ -48,7 +52,8 @@ import System.FilePath (isAbsolute, splitDirectories, takeDirectory, (</>))
 archiveCap :: Int
 archiveCap = 150 * 1024 * 1024
 
--- | The longest the download of one archive may take: two minutes.
+-- | The longest the download of one archive may take, every new try
+-- included: two minutes.
 archiveSeconds :: Int
 archiveSeconds = 120
 
@@ -83,8 +88,8 @@ data Workspace = Workspace
   -- ^ The folder each delivered repository was unpacked into.
   , workspaceFilesOf :: Map Text [FilePath]
   -- ^ The paths of each repository, read when it was unpacked.
-  , workspaceWhy :: Map Text Text
-  -- ^ Why a repository could not be read, in words.
+  , workspaceWhy :: Map Text GhError
+  -- ^ Why a repository could not be read.
   }
 
 -- | Download each target's archive into a folder, once. A repository whose
@@ -101,7 +106,7 @@ openWorkspace http dir targets = do
       if here
         then pure (Right folder)
         else do
-          outcome <- unpack http folder repo (targetSha target)
+          outcome <- unpack http folder target
           pure (fmap (const folder) outcome)
     pure (repo, unpacked)
   workspace <- localWorkspace dir [(repo, folder) | (repo, Right folder) <- outcomes]
@@ -127,29 +132,37 @@ localWorkspace dir pairs = do
 repoFolder :: FilePath -> Text -> FilePath
 repoFolder dir repo = dir </> T.unpack (T.replace "/" "-" repo)
 
--- | One repository: download the archive and unpack it into the folder.
--- The archive is unpacked beside the folder and renamed into place, so a
--- folder that is there is a whole one.
-unpack :: Http -> FilePath -> Text -> Text -> IO (Either Text ())
-unpack http folder repo sha = do
-  downloaded <- httpGet http{httpMaxBytes = archiveCap, httpSeconds = archiveSeconds} (archiveUrl repo sha)
-  case downloaded of
-    Left why -> pure (Left why)
-    Right response@Response{responseStatus = status}
-      | status /= 200 -> pure (Left ("GitHub answered " <> T.pack (show status)))
-      | responseCut response -> pure (Left "the archive is larger than the review reads")
-      | otherwise -> do
-          removePathForcibly staging
-          unpacked <- unpackArchive unpackedCap (BL.fromStrict (responseBody response)) staging
-          case unpacked of
-            Left why -> Left why <$ removePathForcibly staging
-            Right () -> Right () <$ renameDirectory staging folder
+-- | One repository: download the archive, with the new tries of a read of
+-- GitHub, and unpack it into the folder. The archive is unpacked beside the
+-- folder and renamed into place, so a folder that is there is a whole one.
+unpack :: Http -> FilePath -> Target -> IO (Either GhError ())
+unpack http folder target = do
+  downloaded <- httpGetWith http{httpMaxBytes = archiveCap, httpSeconds = archiveSeconds} readWaits (archiveUrl target)
+  case archiveOf downloaded of
+    Left err -> pure (Left err)
+    Right archive -> do
+      removePathForcibly staging
+      unpacked <- unpackArchive unpackedCap (BL.fromStrict archive) staging
+      case unpacked of
+        Left why -> Left (GhFailed why) <$ removePathForcibly staging
+        Right () -> Right () <$ renameDirectory staging folder
   where
     staging = folder <> ".partial"
 
+-- | The archive that a download gave, or why there is none.
+archiveOf :: Either Text Response -> Either GhError BS.ByteString
+archiveOf (Left why) = Left (GhFailed why)
+archiveOf (Right response)
+  | status == 404 = Left GhNotFound
+  | status /= 200 = Left (GhStatus status "")
+  | responseCut response = Left (GhFailed "the archive is larger than the review reads")
+  | otherwise = Right (responseBody response)
+  where
+    status = responseStatus response
+
 -- | The archive of a repository at a commit.
-archiveUrl :: Text -> Text -> Text
-archiveUrl repo sha = "https://codeload.github.com/" <> repo <> "/tar.gz/" <> sha
+archiveUrl :: Target -> Text
+archiveUrl target = "https://codeload.github.com/" <> targetRepo target <> "/tar.gz/" <> targetSha target
 
 -- | The entries of a folder, sorted.
 entriesOf :: FilePath -> IO [FilePath]
@@ -265,4 +278,15 @@ workspaceSearch ws repo words' = case workspaceFiles ws repo of
 
 -- | Repositories that could not be read, each with why.
 workspaceProblems :: Workspace -> [UnreadRepo]
-workspaceProblems = map (uncurry UnreadRepo) . Map.toList . workspaceWhy
+workspaceProblems = map (uncurry UnreadRepo) . Map.toList . fmap whyUnread . workspaceWhy
+
+-- | Why a repository could not be read, in words. Those of a failure say by
+-- themselves what failed.
+whyUnread :: GhError -> Text
+whyUnread = \case
+  GhFailed why -> why
+  err -> describeError err
+
+-- | Why a delivered repository could not be read, or 'Nothing' when it was.
+workspaceUnread :: Workspace -> Text -> Maybe GhError
+workspaceUnread ws repo = Map.lookup repo (workspaceWhy ws)

@@ -519,8 +519,8 @@ spec = do
         `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the repository is not one this review delivered."
 
     it "names no command for a repository whose runs could not be planned" $
-      notRunBody "its build files could not be read" runRecord{recordId = "repo-1a2b3c4d", recordCommand = ""}
-        `shouldSatisfy` T.isInfixOf "Run repo-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
+      notRunBody "its build files could not be read" runRecord{recordId = "unbuilt-1a2b3c4d", recordCommand = ""}
+        `shouldSatisfy` T.isInfixOf "Run unbuilt-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
 
     it "names what a requested run's step cites: a file's line with its path as code, the report, a later comment by its day, or the proposal" $ do
       let comment ident = ReportComment{reportId = ident, reportAuthor = "grantee-one", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "", reportBody = "Run make demo."}

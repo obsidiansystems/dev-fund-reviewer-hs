@@ -412,6 +412,7 @@ sources :: Sources
 sources =
   Sources
     { sourceFiles = \repo -> if repo == "acme/widget" then Just ["Cargo.toml", "src/lib.rs", "src/main.rs"] else Nothing
+    , sourceUnread = const Nothing
     , sourceFile = \repo path -> pure (if (repo, path) == ("acme/widget", "src/main.rs") then Just "use widget::Widget;\n\nfn main() {\n    Widget::new().run();\n}\n" else Nothing)
     , sourceSearch = \repo words' -> pure [Hit{hitPath = "src/main.rs", hitLine = 4, hitText = "    Widget::new().run();"} | (repo, words') == ("acme/widget", "Widget::new")]
     , sourcePage = \url -> pure $ case url of

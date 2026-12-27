@@ -10,6 +10,11 @@
 -- becomes Can't verify, and its reason says so. A verdict the refute
 -- pass never looked at is Can't verify too, whatever its claims say. The
 -- verdict of a criterion no pass reached keeps the reason that says so.
+--
+-- Delivered code that could not be downloaded again says nothing of the
+-- claims on it. Without them every verdict that cites the code would become
+-- Can't verify, so the job stops there, and the run ends as one that could
+-- not finish.
 module Dfreview.Post.Recheck
   ( Rechecked (..)
   , Dropped (..)
@@ -19,18 +24,21 @@ module Dfreview.Post.Recheck
   , applyRecheck
   ) where
 
+import Control.Monad (mfilter)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (lefts)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.GitHub (GhError (..), failRead)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Criterion)
+import Dfreview.Types.Milestone (Criterion, Target (..))
 import Dfreview.Types.Sandbox (RunRecord)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims (verifyClaim)
-import Dfreview.Verify.Sources (Facts (..), Sources)
+import Dfreview.Verify.Claims.Common (targetOf)
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Verify.Verdicts (checkVerdict)
 
 -- | Why a claim did not survive the second read.
@@ -65,7 +73,8 @@ keptClaims cited dropped = [ident | ident <- cited, ident `notElem` map droppedI
 -- location, or that reads with another standing than the one recorded, is
 -- dropped with why. A Scan fact names a path and a pointer but not the
 -- value there, so it is dropped too when that value is not the one
--- recorded.
+-- recorded. A claim on delivered code that could not be downloaded again
+-- ('lostCode') stops the job.
 recheck :: Sources -> Facts -> [Criterion] -> Assessment -> IO Rechecked
 recheck sources facts criteria assessment = do
   let cited = nubOrd (concatMap verdictClaims (assessmentVerdicts assessment))
@@ -76,11 +85,13 @@ recheck sources facts criteria assessment = do
   where
     reread stored ident = case findClaim stored ident of
       Nothing -> pure (Left (droppedFor ident "not among the claims of the assessment"))
-      Just claim
-        | claimIdOf (claimInput claim) /= ident ->
+      Just claim@VerifiedClaim{claimInput = input}
+        | claimIdOf input /= ident ->
             pure (Left (droppedFor ident "its id is not the hash of its location"))
+        | Just (repo, err) <- lostCode sources facts input ->
+            failRead ("the delivered code of " <> repo <> ", which a verdict cites,") err
         | otherwise -> do
-            again <- verifyClaim sources facts (claimInput claim)
+            again <- verifyClaim sources facts input
             pure $ case again of
               Left why -> Left (droppedFor ident ("it did not read the same way again: " <> why))
               Right fresh
@@ -94,11 +105,28 @@ recheck sources facts criteria assessment = do
                               <> T.pack (show (claimStanding fresh))
                           )
                       )
-                | ScanFact{} <- claimInput claim
+                | ScanFact{} <- input
                 , claimSummary fresh /= claimSummary claim ->
                     Left (droppedFor ident ("its value changed: " <> claimSummary fresh))
                 | otherwise -> Right fresh
     droppedFor ident why = Dropped{droppedId = ident, droppedWhy = why}
+
+-- | The repository whose delivered code a claim reads, and why that code
+-- could not be downloaded this time. 'Nothing' also where GitHub no longer
+-- has the repository or no longer shows it to the bot. Its owner can delete
+-- it or make it private at any time, so that stops no review, and the claim
+-- is dropped.
+lostCode :: Sources -> Facts -> ClaimInput -> Maybe (Text, GhError)
+lostCode sources facts input = do
+  Target{targetRepo = delivered} <- targetOf facts =<< codeRead
+  err <- mfilter (/= GhNotFound) (sourceUnread sources delivered)
+  pure (delivered, err)
+  where
+    codeRead = case input of
+      TextAtRef repo _ _ _ -> Just repo
+      FileAtRef repo _ _ -> Just repo
+      NameAtRef repo _ _ -> Just repo
+      _ -> Nothing
 
 -- | The claim of the assessment an id names, if there is one.
 findClaim :: [VerifiedClaim] -> Text -> Maybe VerifiedClaim

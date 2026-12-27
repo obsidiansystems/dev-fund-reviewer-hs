@@ -25,7 +25,11 @@ module Dfreview.GitHub
   , TreeAnswer (..)
   , getTree
   , graphqlWaits
+  , readWaits
+  , retryStatuses
+  , statusIn
   , retrying
+  , logResent
   , readAnswer
   , GraphqlAnswer (..)
 
@@ -50,6 +54,7 @@ import Data.Aeson (FromJSON (..), ToJSON, Value, decode', eitherDecode', encode,
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
+import Data.List (find)
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -140,32 +145,33 @@ graphqlWaits query = if "query" `T.isPrefixOf` start || "{" `T.isPrefixOf` start
   where
     start = T.stripStart query
 
--- | The statuses after which 'retrying' sends a request again: the answers
--- of a gateway or a server that could not serve it at that moment. Any
--- other answer, 500 and 429 included, is the request's.
+-- | The statuses after which a read or an edit of GitHub is sent again: the
+-- answers of a gateway or a server that could not serve it at that moment.
+-- Any other answer, 500 and 429 included, is the request's.
 retryStatuses :: [Int]
 retryStatuses = [502, 503, 504]
 
+-- | The status of an answer when it is one of the given ones, after which
+-- 'retrying' sends a request again.
+statusIn :: [Int] -> Int -> Maybe Int
+statusIn statuses code = find (== code) statuses
+
 -- | Send a request, and send it again after each of the waits, in seconds,
--- while it fails in a way that may pass: the status of its answer, as the
--- function reads it, is in 'retryStatuses', or its connection failed
+-- while it fails in a way that may pass: the function gives the status of
+-- such an answer, and 'Nothing' for any other, or its connection failed
 -- ('connectionFailure'). Each time it reports why, before it waits. The
 -- last try's answer or failure is the request's.
-retrying :: (Text -> IO ()) -> [Int] -> (answer -> Int) -> IO answer -> IO answer
-retrying report waits status send = case waits of
+retrying :: (Text -> IO ()) -> [Int] -> (answer -> Maybe Int) -> IO answer -> IO answer
+retrying report waits mayPass send = case waits of
   [] -> send
   seconds : later -> do
     outcome <- try send
-    case either connectionFailure (statusFailure . status) outcome of
+    case either connectionFailure (fmap answered . mayPass) outcome of
       Nothing -> either throwIO pure outcome
       Just why -> do
         report (why <> "; sent again in " <> plural seconds "second")
         threadDelay (seconds * 1_000_000)
-        retrying report later status send
-  where
-    statusFailure code
-      | code `elem` retryStatuses = Just (answered code)
-      | otherwise = Nothing
+        retrying report later mayPass send
 
 -- | The words for a connection that was not made, or broke before the
 -- whole answer came: the HTTP client's, or the socket's own when it failed
@@ -195,13 +201,17 @@ connectionFailure failure
       Client.InvalidChunkHeaders -> True
       _ -> False
 
+-- | Say in the job's log that a request is sent again: its method, host
+-- and path, and why.
+logResent :: Client.Request -> Text -> IO ()
+logResent req why = logLine (Client.method req <> " " <> Client.host req <> Client.path req <> ": " <> TE.encodeUtf8 why)
+
 -- | Send a request with the client's manager, and send it again after each
--- of the waits as 'retrying' says, with a line in the job's log each time:
--- the request's method, host and path, and why.
+-- of the waits as 'retrying' says, with a line in the job's log each time.
 httpRetrying :: GitHub -> [Int] -> Client.Request -> IO (Client.Response BL.ByteString)
-httpRetrying gh waits req = retrying report waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
+httpRetrying gh waits req = retrying (logResent req) waits mayPass (Client.httpLbs req (gitHubManager gh))
   where
-    report why = logLine (Client.method req <> " " <> Client.host req <> Client.path req <> ": " <> TE.encodeUtf8 why)
+    mayPass = statusIn retryStatuses . statusCode . Client.responseStatus
 
 -- | One request to @https://api.github.com/<path>@, sent again after each
 -- of the waits as 'retrying' says. A POST is given none: GitHub may have

@@ -5,6 +5,7 @@
 module Dfreview.Job.Sandbox
   ( planOf
   , sandboxJob
+  , targetRecord
   , filesAt
   ) where
 
@@ -107,7 +108,7 @@ sandboxJob env secretKey = do
         _ -> Nothing
       imageSdks = either (const []) pinnedDamlSdks images
       planned = planAll limits versions imageSdks filesOf' plan
-      -- why the review runs nothing of a target, when it runs nothing of it
+      -- why the review runs nothing of a target, or what it leaves out of it
       untested target = either (Just . ("its build files could not be read: " <>)) (unbuilt limits imageSdks planned target)
       untestedTargets = [targetRecord target why | (target, files) <- zip targets readFiles, Just why <- [untested target files]]
   -- The test host keeps every session under one folder, where its reaper
@@ -166,12 +167,13 @@ notStart why run =
     , recordLog = Nothing
     }
 
--- | One target that the review runs nothing of, and why: its build files
--- could not be read, or what 'unbuilt' says.
+-- | One target that the review runs nothing of, or not all of, and why: its
+-- build files could not be read, or what 'unbuilt' says. Its id is of a kind
+-- of its own, since the first run of the target's root has the same subject.
 targetRecord :: Target -> Text -> RunRecord
 targetRecord target why =
   RunRecord
-    { recordId = ownIdOf "repo" subject
+    { recordId = ownIdOf "unbuilt" subject
     , recordRepo = subject
     , recordSha = targetSha target
     , recordCommand = ""

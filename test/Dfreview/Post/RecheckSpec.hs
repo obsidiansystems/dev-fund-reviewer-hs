@@ -3,19 +3,21 @@
 -- instead.
 module Dfreview.Post.RecheckSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Aeson (object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Dfreview.Config (ThirdParties (..))
-import Dfreview.GitHub (newGitHub)
+import Dfreview.GitHub (GhError (..), newGitHub)
 import Dfreview.Http (newHttp)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Post.Recheck
+import Dfreview.StandIn (errorStarting)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..), notReached)
@@ -84,6 +86,7 @@ scanSources :: Int -> Sources
 scanSources count =
   Sources
     { sourceFiles = const Nothing
+    , sourceUnread = const Nothing
     , sourceFile = \_ _ -> pure Nothing
     , sourceSearch = \_ _ -> pure []
     , sourcePage = \_ -> pure (Left "not read")
@@ -114,7 +117,11 @@ facts =
 
 -- | The ids of the claims the second read drops, on these sources.
 droppedIds :: Sources -> Assessment -> IO [Text]
-droppedIds sources cited = map droppedId . recheckedDropped <$> recheck sources facts [criterion] cited
+droppedIds = droppedKnowing facts
+
+-- | As 'droppedIds', in a review that knew these facts.
+droppedKnowing :: Facts -> Sources -> Assessment -> IO [Text]
+droppedKnowing known sources cited = map droppedId . recheckedDropped <$> recheck sources known [criterion] cited
 
 -- | Lines 1-2 of run a1's log, as the model pass recorded them.
 logLines :: VerifiedClaim
@@ -215,6 +222,26 @@ spec = do
     it "keeps a Scan fact whose value is the same" $
       droppedIds (scanSources 3) (citing (scanClaim "3")) `shouldReturn` []
 
+    describe "when the delivered code could not be downloaded again" $ do
+      let target = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "tag v1.0.0 named in the report", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
+          delivered = facts{factsContext = (factsContext facts){contextTargets = [target, target{targetRepo = "acme/lib"}]}}
+          droppedAfter err = droppedKnowing delivered (scanSources 3){sourceFile = \repo _ -> pure (lookup repo [("acme/lib", "one\ntwo\n")]), sourceUnread = (`lookup` [("acme/widget", err)])} . citing
+          onCode input = claim{claimId = claimIdOf input, claimInput = input}
+
+      it "stops at a claim on its lines, a path or a name in it, whatever the letter case of the repository in the claim, and says why it was not read" $
+        forM_ [TextAtRef "acme/widget" "README.md" 1 2, FileAtRef "acme/widget" "README.md" True, NameAtRef "Acme/Widget" "Widget" True] $ \input ->
+          droppedAfter (GhStatus 503 "") (onCode input) `shouldThrow` errorStarting "the delivered code of acme/widget, which a verdict cites, could not be read: GitHub answered 503"
+
+      it "drops the claim when GitHub no longer shows the repository" $ do
+        let cited = onCode (TextAtRef "acme/widget" "README.md" 1 2)
+        droppedAfter GhNotFound cited `shouldReturn` [claimId cited]
+
+      it "goes on at a claim that does not read that code" $ do
+        let elsewhere = onCode (TextAtRef "acme/sdk" "README.md" 1 2)
+        droppedAfter (GhStatus 503 "") elsewhere `shouldReturn` [claimId elsewhere]
+        droppedAfter (GhStatus 503 "") (onCode (TextAtRef "acme/lib" "README.md" 1 2)) `shouldReturn` []
+        droppedAfter (GhStatus 503 "") (scanClaim "3") `shouldReturn` []
+
     it "turns a Not met that rests on a run that could show nothing into Can't verify" $ do
       let known = withRun ""
           stopped = known{factsRuns = [run{recordStatus = Unverified} | run <- factsRuns known]}
@@ -231,6 +258,6 @@ spec = do
         gitHub <- newGitHub
         let reread digest = do
               sources <- liveSources gitHub http dir (withRun digest)
-              map droppedId . recheckedDropped <$> recheck sources (withRun digest) [criterion] (citing logLines)
+              droppedKnowing (withRun digest) sources (citing logLines)
         reread (sha256Hex logged) `shouldReturn` []
         reread (sha256Hex "other bytes") `shouldReturn` [claimId logLines]

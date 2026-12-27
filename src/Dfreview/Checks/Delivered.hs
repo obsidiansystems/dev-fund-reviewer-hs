@@ -45,7 +45,7 @@ module Dfreview.Checks.Delivered
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.Char (isAlpha)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
-import Data.Either (partitionEithers)
+import Data.Either (fromRight, partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (catMaybes, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
@@ -424,7 +424,7 @@ data BranchHead = BranchHead
 -- the log says why.
 headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
 headAtReport gh repo reportAt = do
-  pushes <- branchPushes gh repo reportAt
+  pushes <- fromRight [] <$> branchPushes gh repo reportAt
   case pushedHead reportAt pushes of
     Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True, headShown = True, headReportAt = reportAt})
     Nothing -> do
@@ -433,7 +433,7 @@ headAtReport gh repo reportAt = do
         Right (commit : _) -> do
           let sha = commitAnswerSha commit
           shown <- suiteShows gh repo sha reportAt
-          pure (Just BranchHead{headSha = sha, headPushed = False, headShown = shown, headReportAt = reportAt})
+          pure (Just BranchHead{headSha = sha, headPushed = False, headShown = shown == Right True, headReportAt = reportAt})
         Right [] -> pure Nothing
         Left err ->
           Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its default branch then is not known" err
@@ -466,22 +466,24 @@ data ShownBy
     GitHubRecords
 
 -- | 'GitHubRecords' when they show that the commit was there by the report's
--- last change.
-shownByGitHub :: GitHub -> UTCTime -> Text -> Text -> IO (Maybe ShownBy)
+-- last change. When neither the check suites nor the pushes show it and one
+-- of the two could not be read, that is not known, and the error says why.
+shownByGitHub :: GitHub -> UTCTime -> Text -> Text -> IO (Either GhError (Maybe ShownBy))
 shownByGitHub gh reportAt repo sha = do
   checked <- suiteShows gh repo sha reportAt
-  recorded <- if checked then pure True else pushShows gh repo sha reportAt
-  pure (if recorded then Just GitHubRecords else Nothing)
+  recorded <- if checked == Right True then pure checked else pushShows gh repo sha reportAt
+  let known = if recorded == Right False then checked else recorded
+  pure ((\shown -> if shown then Just GitHubRecords else Nothing) <$> known)
 
 -- | Whether a check suite GitHub created for the commit shows it was in the
--- repository before the report.
-suiteShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
+-- repository before the report, or why GitHub's list could not be read.
+suiteShows :: GitHub -> Text -> Text -> UTCTime -> IO (Either GhError Bool)
 suiteShows gh repo sha reportAt = do
   suites <- ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
   case suites of
-    Right page -> pure (suiteBeforeReport reportAt page)
+    Right page -> pure (Right (suiteBeforeReport reportAt page))
     Left err ->
-      False <$ logUnread ("the check suites of commit " <> T.take 12 sha <> " of " <> repo) "the review does without them" err
+      Left err <$ logUnread ("the check suites of commit " <> T.take 12 sha <> " of " <> repo) "the review does without them" err
 
 -- | Whether GitHub created one of the commit's check suites by the time
 -- of the report.
@@ -495,19 +497,24 @@ madeBy reportAt = maybe False (<= reportAt)
 
 -- | Whether GitHub's record of pushes to the default branch shows the
 -- commit there before the report: a push made it the head, or what the
--- last push by then left there ('pushedHead') is ahead of it.
-pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
+-- last push by then left there ('pushedHead') is ahead of it; or why that
+-- could not be read.
+pushShows :: GitHub -> Text -> Text -> UTCTime -> IO (Either GhError Bool)
 pushShows gh repo sha reportAt = do
   pushes <- branchPushes gh repo reportAt
-  if any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) pushes
-    then pure True
-    else maybe (pure False) aheadOfIt (pushedHead reportAt pushes)
+  either (pure . Left) shownIn pushes
   where
+    shownIn pushes
+      | any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) pushes = pure (Right True)
+      | otherwise = maybe (pure (Right False)) aheadOfIt (pushedHead reportAt pushes)
     aheadOfIt tip = do
       answer <- ghGet gh (comparisonPath repo sha tip)
       case answer of
-        Right (Comparison status) -> pure (status == Ahead)
-        Left err -> False <$ logUnread question "the commit does not count as there by then" err
+        Right (Comparison status) -> pure (Right (status == Ahead))
+        Left err
+          -- GitHub's answer for two commits with no history in common
+          | noSuchRef err -> pure (Right False)
+          | otherwise -> Left err <$ logUnread question "the commit does not count as there by then" err
     question = "whether the last push to " <> repo <> " before the report holds commit " <> T.take 12 sha
 
 -- | GitHub's record of the pushes to a branch, or to the default branch for
@@ -527,14 +534,14 @@ pushPages :: Int
 pushPages = 10
 
 -- | GitHub's record of the pushes to the default branch, back to the report
--- ('pushesTo'); none when it could not be read, and then the log says why.
-branchPushes :: GitHub -> Text -> UTCTime -> IO [PushAnswer]
+-- ('pushesTo'). When it could not be read, the log says why too.
+branchPushes :: GitHub -> Text -> UTCTime -> IO (Either GhError [PushAnswer])
 branchPushes gh repo reportAt = do
   answer <- pushesTo gh repo "HEAD" reportAt
   case answer of
-    Right pushes -> pure pushes
+    Right _ -> pure answer
     Left err ->
-      [] <$ logUnread ("GitHub's record of pushes to " <> repo) "the review does without it" err
+      answer <$ logUnread ("GitHub's record of pushes to " <> repo) "the review does without it" err
 
 defaultBranch :: GitHub -> Text -> IO (Either GhError Text)
 defaultBranch gh repo = fmap repoDefaultBranch <$> ghGet gh ("repos/" <> repo)
@@ -577,7 +584,8 @@ instance FromJSON SuitePage where
 -- When the report cites a tag or commit that the repository has, that is
 -- the delivery. The check passes only if something the team cannot set
 -- shows the commit was there by the time of the report; the date in the
--- commit itself can be set to anything.
+-- commit itself can be set to anything. When nothing shows it and GitHub's
+-- records of the commit could not all be read, the check says that.
 --
 -- When the report cites nothing usable, the review takes the head of the
 -- default branch at the time of the report. That is a guess, and the
@@ -609,7 +617,7 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   case chooseRef reportAt resolved of
     Just pick -> do
       let sha = resolvedSha pick
-      shownBy <- if reportNamesSha reports sha then pure (Just FullHash) else shownByGitHub gh reportAt repo sha
+      shownBy <- if reportNamesSha reports sha then pure (Right (Just FullHash)) else shownByGitHub gh reportAt repo sha
       let (target, refCheck) = citedTarget rules repo unread pick shownBy
       pure (target{targetAlsoNamed = namedBeside sha resolved}, refCheck)
     Nothing
@@ -642,11 +650,11 @@ reportNamesSha reports sha =
     pattern = regexI ("(^|[^0-9a-f])" <> sha <> "($|[^0-9a-f])")
 
 -- | The target and check for a citation the repository has, by what shows
--- that its commit was there by the report's last change. A citation GitHub
--- could not be read for may be a later delivery, so the check is then
--- unverified. The other commits the report names are left to
--- 'deliveredTarget'.
-citedTarget :: Rules -> Text -> [(CitedRef, Text)] -> ResolvedRef -> Maybe ShownBy -> (Target, Check)
+-- that its commit was there by the report's last change, or by why GitHub's
+-- records of it could not all be read. A citation GitHub could not be read
+-- for may be a later delivery, so the check is then unverified. The other
+-- commits the report names are left to 'deliveredTarget'.
+citedTarget :: Rules -> Text -> [(CitedRef, Text)] -> ResolvedRef -> Either GhError (Maybe ShownBy) -> (Target, Check)
 citedTarget rules repo unread pick shownBy =
   ( Target
       { targetRepo = repo
@@ -656,10 +664,10 @@ citedTarget rules repo unread pick shownBy =
       , targetBeforeReport = shown
       , targetAlsoNamed = []
       }
-  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (named <> evidence <> " by the report's last change." <> later)
+  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (named <> evidence <> "." <> later)
   )
   where
-    shown = isJust shownBy
+    shown = either (const False) isJust shownBy
     sha = resolvedSha pick
     cited = resolvedCited pick
     how = citedRefHow cited
@@ -670,9 +678,11 @@ citedTarget rules repo unread pick shownBy =
       | isCommit cited = (inReport, reportNames (commit <> " of " <> repo))
       | otherwise = (how <> " " <> inReport, how <> " of " <> repo <> " is " <> commit)
     evidence = case shownBy of
-      Just FullHash -> ", and the report holds its full hash, so it was there"
-      Just GitHubRecords -> ", and GitHub's own records show it was there"
-      Nothing -> ", but only the commit's own date, which anyone can set, shows it was there"
+      Right (Just FullHash) -> ", and the report holds its full hash, so " <> there
+      Right (Just GitHubRecords) -> ", and GitHub's own records show " <> there
+      Right Nothing -> ", but only the commit's own date, which anyone can set, shows " <> there
+      Left err -> ", but the review could not read all of GitHub's records of it, so it is not known whether " <> there <> ": " <> describeError err
+    there = "it was there by the report's last change"
     later
       | null unread = ""
       | otherwise = " The delivery report also names " <> notLookedUp repo unread "a later version may be the delivered one"

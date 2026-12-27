@@ -13,13 +13,17 @@ import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, readAnswer, retrying)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, readAnswer, retryStatuses, retrying, statusIn)
 import Dfreview.StandIn (Call (..), answeringPages, asking)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
 spec :: Spec
 spec = do
+  describe "statusIn" $
+    it "gives the status of an answer that is one of these, and nothing for another" $
+      map (statusIn retryStatuses) [502, 503, 504, 200, 403, 429, 500] `shouldBe` [Just 502, Just 503, Just 504, Nothing, Nothing, Nothing, Nothing]
+
   describe "retrying" $ do
     it "sends a read again after an answer of 502, and gives the answer that came" $ do
       (send, sent) <- scripted [pure 502, pure 200]
@@ -34,7 +38,7 @@ spec = do
     it "reports each time why it sends a read again, and after how many seconds" $ do
       reports <- newIORef []
       (send, _) <- scripted [pure 502, unreached, cutOff, pure 200]
-      retrying (\line -> modifyIORef' reports (<> [line])) atOnce id send `shouldReturn` 200
+      retrying (\line -> modifyIORef' reports (<> [line])) atOnce (statusIn retryStatuses) send `shouldReturn` 200
       readIORef reports
         `shouldReturn` [ "GitHub answered 502; sent again in 0 seconds"
                        , "ConnectionFailure user error (connection refused); sent again in 0 seconds"
@@ -220,9 +224,9 @@ scripted answers = do
           page : rest -> writeIORef left rest >> page
   pure (send, readIORef sent)
 
--- | 'retrying' whose reports nobody reads.
+-- | 'retrying' as for a read of GitHub, whose reports nobody reads.
 resending :: [Int] -> (answer -> Int) -> IO answer -> IO answer
-resending = retrying (const (pure ()))
+resending waits status = retrying (const (pure ())) waits (statusIn retryStatuses . status)
 
 -- | The waits of a read's four new tries, each sent at once.
 atOnce :: [Int]

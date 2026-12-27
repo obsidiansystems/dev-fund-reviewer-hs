@@ -72,7 +72,7 @@ The next table sets what a reader of each comment would have taken from it besid
 
 Of the 52 verdicts among these lines 47 were right. 388 ran again after a repair, and the table gives its second run. In all five the evidence check still found something missing that stops a normal review.
 
-The program of this round held the repairs below but those that came from what it showed. These are the lines between two cited lines, the record of pushes, the flow on LocalNet, the earlier version of a package and the rule for every pass to say who did not run a step. The second run of 388 held all of these but the first and the last. A third run, which was not read line by line, held these too. Its verdicts were the same, and each reason that named a missing run said that the review had not made it. The repairs on `--all`, on a test command without a count and on the message of a failed Go test came after these runs. The program also held changes that were not merged yet. By two of them the Daml SDK that each package pins is installed, and a script of the repository runs after the project's build. Without the first nothing of 539 can be built, and three of its five items are `Can't verify`.
+The program of this round held the repairs below but those that came from what it showed. These are the lines between two cited lines, the record of pushes, the flow on LocalNet, the earlier version of a package and the rule for every pass to say who did not run a step. The second run of 388 held all of these but the first and the last. A third run, which was not read line by line, held these too. Its verdicts were the same, and each reason that named a missing run said that the review had not made it. The repairs on `--all`, on a test command without a count and on the message of a failed Go test came after these runs, and so did asking YouTube about a video. The program also held changes that were not merged yet. By two of them the Daml SDK that each package pins is installed, and a script of the repository runs after the project's build. Without the first nothing of 539 can be built, and three of its five items are `Can't verify`.
 
 | Issue | What changed for a reader of the comment |
 |---|---|
@@ -97,7 +97,7 @@ The program of this round held the repairs below but those that came from what i
 | Two tests failed only in the review's own image, whose basic tools were one program that goes by its name | 388 | After these runs each tool was made a program of its own |
 | The scripts that `dpm script` runs on a ledger were not counted | 539 | Each is counted from its own line |
 | The model asked for runs that need Docker | 789 | It is told that a run has none |
-| The page of a video had no words, since a script builds it, and the comment spoke of a login | 274 | A page keeps its title |
+| The page of a video had no words, since a script builds it, and the comment spoke of a login | 274 | A page keeps its title, and YouTube is asked for the title and the channel of a video |
 | A milestone without an audit was asked who its auditor is | 446 | Only a named audit asks for one |
 | The line on a release named the reviewed commit, which was another version | 789 | It names the repository alone |
 | Code could not decide an item of the evidence check that can stop a review, and the comment was silent about it | 274, 313, 388, 538, 539 | The comment lists each such item with what to give |

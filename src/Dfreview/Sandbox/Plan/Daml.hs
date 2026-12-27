@@ -8,9 +8,11 @@
 -- have.
 module Dfreview.Sandbox.Plan.Daml
   ( damlPlan
+  , folderPlan
   , foldersPlan
   , withDaml
   , damlPackages
+  , packageFolders
   , packageFiles
   ) where
 
@@ -29,7 +31,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Yaml qualified as Yaml
 import Dfreview.Regex (Regex, captures, regex)
 import Dfreview.Sandbox.Plan.Common
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, filesOf, hasFile, holds, insideRepository, packageCap)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesOf, hasFile, holds, insideRepository, packageCap)
 import Dfreview.Sandbox.Shell (shellQuote)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
 import Text.Read (readMaybe)
@@ -186,7 +188,7 @@ damlPaths files = [path | path <- Map.keys (projectMap files), takeFileName path
 -- that 'damlPlan' gives for such a file in the root.
 foldersPlan :: [Text] -> ProjectFiles -> Maybe LangPlan
 foldersPlan imageSdks files
-  | any (`hasFile` files) damlFiles || null inFolders = Nothing
+  | damlInRoot files || null inFolders = Nothing
   | null packages, listed : _ <- packageFiles files = Just (skipped (notThere (takeDirectory listed)))
   | Just why <- darNotHeld files packages = Just (skipped why)
   | otherwise = Just plan{langSetup = written : langSetup plan}
@@ -194,10 +196,44 @@ foldersPlan imageSdks files
     notThere package =
       "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
     inFolders = damlPaths files
-    packages = take packageCap (packagesAmong inFolders)
+    packages = packageFolders files
     listing = "packages:" : ["  - ./" <> T.pack package | package <- packages]
     plan = damlPlan imageSdks files{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap files)}
     written = "printf '%s\\n' " <> T.unwords (map shellQuote listing) <> " > multi-package.yaml"
+
+-- | The plan for a command in the folder of one Daml package, when the root
+-- holds no Daml project: what 'foldersPlan' gives for that package and those
+-- that build the DARs it needs, so that no other package can stop the
+-- command. 'Nothing' when the review did not read the package's @daml.yaml@.
+folderPlan :: [Text] -> ProjectFiles -> FilePath -> Maybe LangPlan
+folderPlan imageSdks files folder
+  | package `elem` packages = foldersPlan imageSdks files{projectMap = Map.filterWithKey kept (projectMap files)}
+  | otherwise = Nothing
+  where
+    package = resolve folder
+    packages = packagesRead files
+    kept path _ = takeDirectory path `elem` needed
+    needed = withBuilders [package]
+    -- these packages and, step by step, the others that build a DAR which one of them takes
+    withBuilders found = case [other | other <- packages, other `notElem` found, any (builds other) dars] of
+      [] -> found
+      others -> withBuilders (found <> others)
+      where
+        dars = pathsIn darsOf files found
+
+-- | The folders of the Daml packages that the review builds by itself, of
+-- those whose @daml.yaml@ it read: all that a project in the root lists, or
+-- 'packageCap' at most when the root holds none.
+packageFolders :: ProjectFiles -> [FilePath]
+packageFolders files
+  | damlInRoot files = packages
+  | otherwise = take packageCap packages
+  where
+    packages = packagesRead files
+
+-- | The folders of the Daml packages whose @daml.yaml@ the review read.
+packagesRead :: ProjectFiles -> [FilePath]
+packagesRead = packagesAmong . Map.keys . projectMap
 
 -- | The folders of the Daml packages among the paths of a repository.
 packagesAmong :: [FilePath] -> [FilePath]
@@ -216,10 +252,13 @@ darNotHeld files packages = notHeld <$> find (not . held) dars
     dars = pathsIn darsOf files packages
     paths = fromMaybe Set.empty (projectPaths files)
     held dar = Set.member dar paths || any (`builds` dar) packages
-    -- a package writes its DAR to its folder's .daml/dist
-    builds package dar = holds (package </> ".daml/dist") dar
     -- another package of the repository builds it: one past the cap, or in a folder that is left out
     elsewhere dar = any (`builds` dar) (packagesAmong (Set.toList paths))
+
+-- | Whether the package in a folder builds the DAR at a path. A package
+-- writes its DAR to its folder's @.daml\/dist@.
+builds :: FilePath -> FilePath -> Bool
+builds package = holds (package </> ".daml/dist")
 
 -- | Why Daml packages do not build, when the repository does not hold the
 -- source that one of them names. A tool for Daml projects may keep a

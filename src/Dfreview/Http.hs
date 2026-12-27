@@ -21,6 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
+import Dfreview.GitHub (logResent, retryStatuses, retrying, statusIn)
 import Dfreview.Text (failureLine)
 import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Client qualified as Client
@@ -28,6 +29,7 @@ import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
 import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
+import Network.URI (escapeURIString, isAllowedInURI, parseURIReference, relativeTo, uriToString)
 import System.Timeout (timeout)
 
 data Http = Http
@@ -38,7 +40,8 @@ data Http = Http
   -- ^ Bytes read of one answer; the rest is dropped and 'responseCut' is set.
   , httpSeconds :: Int
   -- ^ The longest one read takes, from its first request to the last byte
-  -- of the answer, every redirect included. A slow name lookup is not cut.
+  -- of the answer, every redirect and every wait for a new try included. A
+  -- slow name lookup is not cut.
   }
 
 -- | A client whose every read ends after 20 seconds.
@@ -61,11 +64,18 @@ data Response = Response
 httpGet :: Http -> Text -> IO (Either Text Response)
 httpGet http = httpGetWith http []
 
--- | GET with extra request headers. Redirects are followed by hand, at
--- most five, so that every hop is held to a public address. One deadline,
--- 'httpSeconds' after the first request, ends every hop and the body.
-httpGetWith :: Http -> [Header] -> Text -> IO (Either Text Response)
-httpGetWith http headers address = do
+-- | The statuses after which a download from GitHub is sent again: those of
+-- a read of its API, and 429, by which it says that it was asked too often.
+downloadRetryStatuses :: [Int]
+downloadRetryStatuses = 429 : retryStatuses
+
+-- | GET an address. Redirects are followed by hand, at most five, so that
+-- every hop is held to a public address. Each hop is sent again after each
+-- of the waits, in seconds, as 'retrying' says; only a download from GitHub
+-- is given any. One deadline, 'httpSeconds' after the first request, ends
+-- every hop, every wait and the body.
+httpGetWith :: Http -> [Int] -> Text -> IO (Either Text Response)
+httpGetWith http waits address = do
   started <- getMonotonicTime
   go (started + fromIntegral (httpSeconds http)) (5 :: Int) address
   where
@@ -79,12 +89,15 @@ httpGetWith http headers address = do
             let request' =
                   request
                     { Client.redirectCount = 0
-                    , Client.requestHeaders = ("User-Agent", "dev-fund-reviewer") : headers
+                    , Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]
                     }
+                send =
+                  retrying (logResent request') waits mayPass $
+                    Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http))
             now <- getMonotonicTime
             -- each hop gets what is left of the one deadline: a timeout around
             -- the whole loop would end inside this try, as a failed read
-            outcome <- try (timeout (max 0 (round ((deadline - now) * 1_000_000))) (Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http))))
+            outcome <- try (timeout (max 0 (round ((deadline - now) * 1_000_000))) send)
             case outcome of
               Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> failureLine err))
               Right Nothing -> pure (Left ("could not read " <> url <> " within " <> T.pack (show (httpSeconds http)) <> " seconds"))
@@ -94,7 +107,7 @@ httpGetWith http headers address = do
                     if hops == 0
                       then pure (Left ("too many redirects from " <> url))
                       else case redirectTarget request location of
-                        Nothing -> pure (Left ("the redirect from " <> url <> " gives an address that is not UTF-8 text"))
+                        Nothing -> pure (Left ("the redirect from " <> url <> " gives no valid address"))
                         Just next -> go deadline (hops - 1) next
                 | otherwise ->
                     pure . Right $
@@ -105,6 +118,7 @@ httpGetWith http headers address = do
                         , responseUrl = url
                         , responseContentType = maybe "" TE.decodeUtf8Lenient (lookup "Content-Type" responseHeaders)
                         }
+    mayPass (status, _, _, _) = statusIn downloadRetryStatuses status
 
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
 readCapped limit response = do
@@ -117,21 +131,14 @@ readCapped limit response = do
     , BS.length bytes > limit
     )
 
--- | Where a redirect leads, from the request it answers and its
--- @Location@; 'Nothing' when that is not UTF-8 text, so that the one read
--- fails and no other.
+-- | Where a redirect leads, from the request it answers and its @Location@,
+-- which may be relative to the address of that request; 'Nothing' when it is
+-- no address, so that the one read fails and no other.
 redirectTarget :: Client.Request -> ByteString -> Maybe Text
-redirectTarget request bytes = case TE.decodeUtf8' bytes of
-  Left _ -> Nothing
-  Right location -> Just (resolveLocation request location)
-
-resolveLocation :: Client.Request -> Text -> Text
-resolveLocation request location
-  | "http://" `T.isPrefixOf` location || "https://" `T.isPrefixOf` location = location
-  | otherwise =
-      let scheme = if Client.secure request then "https://" else "http://"
-          origin = scheme <> TE.decodeUtf8 (Client.host request)
-       in if "/" `T.isPrefixOf` location then origin <> location else origin <> "/" <> location
+redirectTarget request bytes = do
+  location <- either (const Nothing) Just (TE.decodeUtf8' bytes)
+  reference <- parseURIReference (escapeURIString isAllowedInURI (T.unpack location))
+  pure (T.pack (uriToString id (reference `relativeTo` Client.getUri request) ""))
 
 -- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
 escapedPart :: Text -> Text

@@ -46,8 +46,9 @@ import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
-import Dfreview.Http (Response (..), escapedPart, httpGet)
+import Dfreview.Http (Response (..), escapedPart)
 import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
+import Dfreview.Page (openPage)
 import Dfreview.Regex (Regex, allMatches, matches, regexI)
 import Dfreview.Spec.Notes (linesText)
 import Dfreview.Text (day, linesOf, plural, wasWere)
@@ -274,13 +275,18 @@ pullCheck input cited repo number = do
   pure $ case answer of
     -- a missing one is no finding, as GitHub answers so for an issue's number too
     Left err -> [unread input link (describeError err)]
-    Right pull -> [judged (pullState pull) (pullClosedAt pull)]
+    Right Pull{pullState = state, pullClosedAt = closedAt} -> [judged (if openAtCutoff input closedAt then PullOpen else state) closedAt]
   where
     link = citedLink cited
     posted = citedAt cited
     judged state closedAt =
       let (status, detail) = pullVerdict posted (citedText cited) state closedAt
        in finding input link status detail (pullCode posted state closedAt)
+
+-- | Whether an issue or a pull request that was closed at this time was
+-- still open at the cutoff of a measurement.
+openAtCutoff :: CheckInput -> Maybe UTCTime -> Bool
+openAtCutoff input closedAt = or ((>) <$> closedAt <*> inputAsOf input)
 
 -- | What a cited pull request shows, from when the last comment that cites it
 -- was posted or last changed, the lines it stands on, its state and when it
@@ -322,9 +328,11 @@ issueCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
 issueCheck input cited repo number = do
   answer <- getIssue (inputGitHub input) repo number
   case answer of
-    Right issue
+    Right issue@Issue{issueClosedAt = closedAt}
       | issueIsPull issue -> pullCheck input cited repo number
-      | otherwise -> pure [finding input link Pass (issueState (citedAt cited) (issueOpen issue) (issueClosedAt issue)) Nothing]
+      | otherwise ->
+          let open = issueOpen issue || openAtCutoff input closedAt
+           in pure [finding input link Pass (issueState (citedAt cited) open closedAt) Nothing]
     Left err -> notGiven input link repo err
   where
     link = citedLink cited
@@ -450,7 +458,7 @@ registryCheck input link registry ecosystem name = do
     Right _ -> [finding input link Pass ("the package is on " <> registry) Nothing | null (claimedPackages (linkUrl link))]
 
 webCheck :: CheckInput -> Link -> IO [Check]
-webCheck input link = webFindings input link <$> httpGet (inputHttp input) (linkUrl link)
+webCheck input link = webFindings input link <$> openPage (inputHttp input) (linkUrl link)
 
 -- | The check of a link to a page on the web, from what reading the page
 -- gave: why it could not be read, or its answer.

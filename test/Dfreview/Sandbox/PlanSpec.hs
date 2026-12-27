@@ -15,7 +15,7 @@ import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), emptyPlan)
-import Dfreview.Sandbox.Plan.Daml (damlPackages, foldersPlan, packageFiles, withDaml)
+import Dfreview.Sandbox.Plan.Daml (damlPackages, folderPlan, foldersPlan, packageFiles, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -258,6 +258,16 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       setupOf [("tests/daml.yaml", ""), ("trading/daml.yaml", "")] `shouldBe` Just ["printf '%s\\n' 'packages:' '  - ./tests' '  - ./trading' > multi-package.yaml"]
       map setupOf [[("daml.yaml", ""), ("trading/daml.yaml", "")], [("web/package.json", "{}")]] `shouldBe` [Nothing, Nothing]
 
+  describe "folderPlan" $
+    it "plans one package with those that build the DARs it needs, whatever the other packages lack and however many they are, and nothing for a folder whose daml.yaml was not read" $ do
+      let takes dar = "data-dependencies:\n  - " <> dar <> "\n"
+          project = [("app/daml.yaml", takes "../lib/.daml/dist/lib-1.0.0.dar"), ("lib/daml.yaml", takes "../model/.daml/dist/model-1.0.0.dar"), ("model/daml.yaml", ""), ("other/daml.yaml", takes "token.dar")]
+          planOf = folderPlan ["3.6.3"] (filesWith (project <> [(name : "/daml.yaml", "") | name <- ['a' .. 'k']]))
+          listing folders = Just [T.unwords ("printf '%s\\n' 'packages:'" : ["'  - ./" <> folder <> "'" | folder <- folders]) <> " > multi-package.yaml"]
+      map (fmap langSetup . planOf) ["app", "./app/../lib/", "k"] `shouldBe` [listing ["app", "lib", "model"], listing ["lib", "model"], listing ["k"]]
+      (langSkip =<< planOf "other") `shouldBe` Just "a Daml package takes other/token.dar, which the repository does not hold at the delivered commit"
+      planOf "app/src" `shouldBe` Nothing
+
   describe "a run the model asked for" $ do
     let asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
         -- all runs of a review of one cargo repository: its own run, then the ones asked for
@@ -294,12 +304,26 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedCommand <$> asked [("package.json", "{\"scripts\": {\"lint\": \"eslint .\"}}")] NodeScript ["lint"] `shouldBe` Right "npm run 'lint'"
 
     it "refuses a template for a language the repository does not have" $ do
-      asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the repository has no readable go.mod at the delivered commit"
-      asked [("Cargo.toml", "[package]\n")] NodeScript ["lint"] `shouldBe` Left "the repository has no readable package.json at the delivered commit"
+      asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the root of the repository has no readable go.mod at the delivered commit, and the review runs this command only there"
+      asked [("Cargo.toml", "[package]\n")] NodeScript ["lint"] `shouldBe` Left "the root of the repository has no readable package.json at the delivered commit, and the review runs this command only there"
 
     it "refuses a run of a Daml project that the review does not run by itself, for the same reason" $
       asked [("multi-package.yaml", "packages: []\n")] DamlTest []
         `shouldBe` Left "the project's multi-package.yaml does not list its packages as plain paths inside the repository"
+
+    it "builds, or builds and tests, a Daml package in its folder, with the SDK it pins, whether the project is in the root or not" $ do
+      let package = ("main/daml.yaml", "sdk-version: 3.7.1\n")
+          commands files = [(\run -> (snd (T.breakOnEnd " && " (plannedFetch run)), snd (T.breakOnEnd "$PATH && " (plannedTest run)))) <$> asked files template ["main"] | template <- [DamlBuild, DamlTest]]
+      commands [package, ("multi-package.yaml", "packages:\n  - ./main\n")]
+        `shouldBe` [Right ("dpm install 3.7.1", "cd 'main' && dpm build"), Right ("dpm install 3.7.1", "cd 'main' && dpm build && dpm test")]
+      commands [package]
+        `shouldBe` [Right ("dpm install 3.7.1", "printf '%s\\n' 'packages:' '  - ./main' > multi-package.yaml && " <> command) | command <- ["cd 'main' && dpm build", "cd 'main' && dpm build && dpm test"]]
+
+    it "refuses a run in a folder of a Daml package that it cannot build, or whose daml.yaml it did not read, and one in a root with no Daml project" $ do
+      let refused files = asked files DamlTest
+      refused [("main/daml.yaml", "sdk-version: 2.10.0\n")] ["main"] `shouldBe` Left "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
+      refused [("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("daml/main/daml.yaml", "")] ["daml"] `shouldBe` Left "the review read no daml.yaml in the folder daml"
+      refused [("main/daml.yaml", "")] [] `shouldBe` Left "the root of the repository has no readable daml.yaml or multi-package.yaml at the delivered commit, and the review runs this command only there"
 
     it "refuses a repository whose name is not safe on a command line" $
       planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest [])
@@ -357,7 +381,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "runs an sbt task in a repository that has an sbt build" $ do
       asked [("build.sbt", "name := \"x\"\n")] SbtTask ["run"] `shouldSatisfy` isRight
-      asked [("pom.xml", "<project/>")] SbtTask ["run"] `shouldBe` Left "the repository has no readable build.sbt at the delivered commit"
+      asked [("pom.xml", "<project/>")] SbtTask ["run"] `shouldBe` Left "the root of the repository has no readable build.sbt at the delivered commit, and the review runs this command only there"
 
     it "runs on the LocalNet version MainNet runs when the delivery names none, and on no LocalNet when the run asks for none" $ do
       let localnetOf run = fmap plannedLocalnet (planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) run)
@@ -381,7 +405,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "is not started, and says why, when the host cannot plan it, and names the commit only of a delivered repository" $ do
       let runs = allRuns [queued GoTest [], (queued CargoTest []){queuedRepo = "other/repo"}]
       map plannedSkip runs
-        `shouldBe` [Nothing, Just "the repository has no readable go.mod at the delivered commit", Just "the repository is not one this review delivered"]
+        `shouldBe` [Nothing, Just "the root of the repository has no readable go.mod at the delivered commit, and the review runs this command only there", Just "the repository is not one this review delivered"]
       map plannedSha runs `shouldBe` [targetSha target, targetSha target, ""]
 
     it "names its command when it is not started, and none when its template refuses its arguments" $
@@ -461,6 +485,23 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
 
+  describe "damlInRoot" $
+    it "sees a Daml package or project in the root, and none that is only in a folder" $
+      [damlInRoot (filesWith [(path, "")]) | path <- ["daml.yaml", "multi-package.yaml", "daml/daml.yaml"]] `shouldBe` [True, True, False]
+
+  describe "packageFolders" $
+    it "takes at most ten Daml packages of folders, and every one that a Daml project in the root lists" $ do
+      let taken root = length (packageFolders (filesWith [(path, "") | path <- root <> [name : "/daml.yaml" | name <- ['a' .. 'k']]]))
+      map taken [[], ["multi-package.yaml"]] `shouldBe` [10, 11]
+
+  describe "foldersNotBuilt" $
+    it "gives each folder once whose Daml package or other project the review does not build by itself, and none of the same kind as the root, whose own build may take it in, but for a Go module and a Node project with a lock file" $ do
+      let left built = foldersNotBuilt built . Set.fromList
+      left ["app"] ["app/daml.yaml", "api/go.mod"] `shouldBe` []
+      left ["app"] ["app/daml.yaml", "lib/daml.yaml", "lib/go.mod", "a/go.mod", "b/go.mod", "c/go.mod", "d/go.mod"] `shouldBe` ["lib", "d"]
+      left [] ["go.mod", "package.json", "api/go.mod", "cli/Cargo.toml", "web/package.json", "web/yarn.lock"] `shouldBe` ["api", "cli", "web"]
+      left [] ["pom.xml", "build.gradle.kts", "app/build.gradle", "core/pom.xml"] `shouldBe` []
+
   describe "insideRepository" $
     it "takes a plain path inside the repository, and none that is empty or absolute, steps back up or holds a character that is not safe on a command line" $ do
       filter (not . insideRepository) ["main", "./main", "daml/trading-app_2"] `shouldBe` []
@@ -478,10 +519,26 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     unbuilt limits [] [] target emptyFiles `shouldBe` Just ("GitHub did not list the folders of the repository, and its root holds no" <> kinds)
     unbuilt limits [] (planAll limits versions [] (const (Just emptyFiles)) (planWith [target] [] [queued CargoTest []])) target emptyFiles
       `shouldBe` unbuilt limits [] [] target emptyFiles
-    unbuilt limits [] (planRepo [] target goFiles) target goFiles `shouldBe` Nothing
     unbuilt limits [] (planRepo [] target{targetRepo = "example/other"} goFiles <> planRepo [] target{targetSha = "v1.2.3"} goFiles) target goFiles
       `shouldBe` Just "the review's limit of 8 runs was reached before any run of the repository"
     unbuilt limits [] [] target{targetSha = "rm -rf /"} goFiles `shouldBe` Just "the repository or its commit is not one the test environment clones"
+
+  it "says what it leaves out of a repository that it runs some of: the folders that GitHub did not list, and the projects that get no run of its own, three of them by name" $ do
+    let left files = unbuilt limits [] (planRepo [] target files) target files
+        leftAfterOneRun files = unbuilt limits [] (take 1 (planRepo [] target files)) target files
+        built = [("go.mod", "module x\n"), ("app/daml.yaml", "")]
+        beside paths = (filesWith built){projectPaths = Just (Set.fromList (map fst built <> paths))}
+        unlisted = "any other project in the folders of the repository, which GitHub did not list"
+        notBuilt names = " of the repository (" <> names <> "), which the review does not build by itself"
+        three = filesWith [("go.mod", "module x\n"), ("daml.yaml", ""), ("pom.xml", "")]
+        requested = planAll limits{testPlannedRuns = 0} versions [] (const (Just three)) (planWith [target] [] [queued GoTest []])
+    left (beside ["README.md"]) `shouldBe` Nothing
+    left (beside ["cli/Cargo.toml"]) `shouldBe` Just ("1 project" <> notBuilt "cli")
+    left (beside [name : "/Cargo.toml" | name <- ['a' .. 'e']]) `shouldBe` Just ("5 projects" <> notBuilt "a, b, c and 2 more")
+    left three `shouldBe` Just unlisted
+    leftAfterOneRun three `shouldBe` Just (unlisted <> "; 2 projects" <> notBuilt "Daml and Maven")
+    leftAfterOneRun (beside ["cli/Cargo.toml"]) `shouldBe` Just ("2 projects" <> notBuilt "Daml packages and cli")
+    unbuilt limits [] requested target three `shouldBe` Just (unlisted <> "; 3 projects" <> notBuilt "the root, Daml and Maven")
 
   it "names for each of the delivery's own runs the LocalNet version it may run once more on, or why there is none, and nothing for a requested run" $ do
     let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) (planWith [target, target{targetRepo = "example/other"}] [] [queued CargoTest []]))

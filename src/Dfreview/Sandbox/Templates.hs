@@ -83,7 +83,7 @@ templateCommand template args
     pytest = case args of
       [path] | argOk path -> Right ("python -m pytest -rs " <> shellQuote path <> " --verbosity=0")
       _ -> Left "give one test file or folder"
-    -- dpm: in the root, or in one package folder of a multi-package project.
+    -- dpm: in the root, or in the folder of one package.
     daml command = case args of
       [] -> Right command
       [folder] | argOk folder -> Right ("cd " <> shellQuote folder <> " && " <> command)

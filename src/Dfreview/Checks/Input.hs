@@ -34,7 +34,7 @@ data CheckInput = CheckInput
   -- the report could be read. None of their code was read.
   , inputAsOf :: Maybe UTCTime
   -- ^ For a measurement of a past milestone: no package version published
-  -- after this time is read.
+  -- after this time is read, and what was closed after it counts as open.
   }
 
 -- | The delivery report as the checks read it: the comments' own text.
