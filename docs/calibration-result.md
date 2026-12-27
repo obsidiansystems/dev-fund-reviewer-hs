@@ -77,7 +77,7 @@ The program of this round held the repairs below but those that came from what i
 | Issue | What changed for a reader of the comment |
 |---|---|
 | 274 | Seven of fourteen items are met instead of three. The comment still called one item bare of evidence, since the bot had passed over the line with the link |
-| 388 | The code is read. 1,726 of its tests pass and three fail, two of them only because of how the review's own image is built, which the comment does not say. No item is met. The comment says that no mint was run on LocalNet and asks for a log of one, and a normal review would have stopped there. The reviewers sent the milestone back because a mint to another party failed on LocalNet |
+| 388 | The code is read. 1,726 of its tests pass and three fail, two of them only because of how the review's own image was built, which the comment does not say. No item is met. The comment says that no mint was run on LocalNet and asks for a log of one, and a normal review would have stopped there. The reviewers sent the milestone back because a mint to another party failed on LocalNet |
 | 478 | Five items are met that were not before. The reason to send it back is the same, but the item on the missing package now reads `Partly met` and not `Not met`, since an older version of it is on npm. One item is still lowered because the test file of an example does not compile |
 | 539 | The project's script passes all of its 19 tests on a sandbox. A normal review would still stop, since the report links no log of them |
 | 554 | The reasons to send it back are the same. One test failed because the review gave it the wrong kind of synchronizer ID |
@@ -94,6 +94,7 @@ The program of this round held the repairs below but those that came from what i
 | An item that asks for a flow on LocalNet was met from its code alone | 388 | It needs a run, a log or an update ID that shows the flow there |
 | A reason said that a step did not run, and not that it was the review that did not run it | 274, 388 | Each pass is told to say who did not run it |
 | Go tests were counted by package | 274 | Each test prints a line and is counted |
+| Two tests failed only in the review's own image, whose basic tools were one program that goes by its name | 388 | After these runs each tool was made a program of its own |
 | The scripts that `dpm script` runs on a ledger were not counted | 539 | Each is counted from its own line |
 | The model asked for runs that need Docker | 789 | It is told that a run has none |
 | The page of a video had no words, since a script builds it, and the comment spoke of a login | 274 | A page keeps its title |
@@ -119,7 +120,6 @@ The program of this round held the repairs below but those that came from what i
 - **Steps on a node without a log.** The evidence check asks for a log or a CI run when the report describes such steps, and stops the review without one. Issues 538, 539 and 555 were accepted without it. Question 9 to the committee covers this.
 - **Who uses a product.** The review does not judge whether an account belongs to an outside team, so an item on use by others stays `Can't verify`.
 - **Live services, devices and scripts of a page.** They stay with the reviewer. The comment names what is missing to check them.
-- **The review's own image.** Its basic tools are one program that goes by its name, so a test that runs one of them under another name fails in a review alone. Two tests of 388 do that, and the comment calls them a failure of the project.
 - **Files that the report names.** The bot looks whether each of them is there and does not read them all. On 388 it did not read the one in which a reviewer found why the mint failed, and does not say so.
 - **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages. It does not start `dpm sandbox` and `dpm script` by hand, make a new app from a template or run an installer from a release.
 - **Numbers and prices.** The comment gives the number that a milestone asks for and the number found. It does not work out what part of an amount is due.
