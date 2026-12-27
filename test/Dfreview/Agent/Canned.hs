@@ -71,6 +71,7 @@ noSources :: Sources
 noSources =
   Sources
     { sourceFiles = const Nothing
+    , sourceUnread = const Nothing
     , sourceFile = \_ _ -> pure Nothing
     , sourceSearch = \_ _ -> pure []
     , sourcePage = \_ -> pure (Left "not read")

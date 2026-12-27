@@ -1,10 +1,17 @@
 -- | What a consumer notices of 'Dfreview.Workspace': the files of a
--- workspace, a read inside it, the refusals of a path that leaves it, and a
--- search that skips build output and reads each file as GitHub shows it.
+-- workspace, a read inside it, the refusals of a path that leaves it, a
+-- search that skips build output and reads each file as GitHub shows it, and
+-- why a repository could not be read.
 module Dfreview.WorkspaceSpec (spec) where
 
+import Data.Aeson (Value (..))
 import Data.Text qualified as T
-import Dfreview.Workspace (Hit (..), localWorkspace, skippedFolders, workspaceFiles, workspaceRead, workspaceSearch)
+import Dfreview.Checks.TestInput (sdk)
+import Dfreview.GitHub (GhError (..))
+import Dfreview.Http (Response (..))
+import Dfreview.StandIn (asking, webReader)
+import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Workspace (Hit (..), archiveOf, localWorkspace, openWorkspace, skippedFolders, whyUnread, workspaceFiles, workspaceRead, workspaceSearch, workspaceUnread)
 import System.Directory (createDirectoryIfMissing, createFileLink)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -92,3 +99,22 @@ spec = describe "a workspace over a folder on disk" $ do
     it "names each folder of a path that a search skips, at any depth, and no file of such a name or folder of a longer one" $
       map skippedFolders ["app/node_modules/pkg/dist/index.js", "vendor/lib.go", "scripts/build", "builds/notes.txt", "README.md"]
         `shouldBe` [["node_modules", "dist"], ["vendor"], [], [], []]
+
+  describe "archiveOf" $
+    it "gives the archive that was downloaded whole, and tells a repository that GitHub does not show from another answer, a cut archive and a failed download" $ do
+      let answer = Response{responseStatus = 200, responseBody = "archive", responseCut = False, responseUrl = "https://codeload.github.com/acme/sdk/tar.gz/a1b2c3", responseContentType = "application/x-gzip"}
+      map archiveOf [Right answer, Right answer{responseStatus = 404}, Right answer{responseStatus = 503}, Right answer{responseCut = True}, Left "no answer"]
+        `shouldBe` [Right "archive", Left GhNotFound, Left (GhStatus 503 ""), Left (GhFailed "the archive is larger than the review reads"), Left (GhFailed "no answer")]
+
+  describe "workspaceUnread" $
+    it "says why a delivered repository could not be downloaded, and nothing of one that was read or that is not delivered" $
+      withSystemTempDirectory "dfreview-workspace" $ \root -> do
+        createDirectoryIfMissing True (root </> "acme-cli")
+        (ws, paths) <- asking (const (404, Null)) (\gh -> openWorkspace (webReader gh) root [sdk{targetRepo = "acme/cli"}, sdk])
+        paths `shouldBe` ["/acme/sdk/tar.gz/0123456789abcdef"]
+        map (workspaceUnread ws) ["acme/cli", "acme/sdk", "acme/docs"] `shouldBe` [Nothing, Just GhNotFound, Nothing]
+
+  describe "whyUnread" $
+    it "says that GitHub does not show a repository, or what it answered, and gives the words of a failure alone" $
+      map whyUnread [GhNotFound, GhStatus 503 "", GhFailed "the archive is larger than the review reads"]
+        `shouldBe` ["GitHub does not have it, or does not show it to the bot", "GitHub answered 503", "the archive is larger than the review reads"]

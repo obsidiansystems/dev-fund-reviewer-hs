@@ -42,7 +42,7 @@ import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
-import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
+import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch, workspaceUnread)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
 
@@ -61,6 +61,8 @@ data Release = Release
 data Sources = Sources
   { sourceFiles :: Text -> Maybe [FilePath]
   -- ^ The paths of a delivered repository, or 'Nothing' when it was not read.
+  , sourceUnread :: Text -> Maybe GhError
+  -- ^ Why a delivered repository was not read, or 'Nothing' when it was.
   , sourceFile :: Text -> FilePath -> IO (Maybe Text)
   -- ^ A text file of a delivered repository.
   , sourceSearch :: Text -> Text -> IO [Hit]
@@ -101,6 +103,7 @@ liveSources gh http runFolder facts = do
   pure
     Sources
       { sourceFiles = workspaceFiles workspace
+      , sourceUnread = workspaceUnread workspace
       , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
       , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
       , sourcePage = \url -> remember (memoPages memo) url (pageText http url)

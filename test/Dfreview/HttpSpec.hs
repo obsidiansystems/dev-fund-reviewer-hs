@@ -1,11 +1,11 @@
 -- | Tests of the guarded reader of web pages: which addresses it takes as
--- public, where it follows a redirect, and what it says of a page that could
--- not be read.
+-- public, where it follows a redirect, when it sends a read again, and what
+-- it says of a page that could not be read.
 module Dfreview.HttpSpec (spec) where
 
-import Control.Monad (filterM)
+import Control.Monad (filterM, forM_)
 import Data.Aeson (Value (..))
-import Dfreview.Http (Http (..), Response (..), httpGet, isPublicAddress, newHttp, redirectTarget)
+import Dfreview.Http (Http (..), Response (..), httpGet, httpGetWith, isPublicAddress, newHttp, redirectTarget)
 import Dfreview.StandIn (Call (..), asking, literalAddress, webReader)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -57,6 +57,24 @@ spec = do
       http <- newHttp 0
       httpGet http{httpManager = manager} "https://1.1.1.1/docs"
         `shouldReturn` Left "could not read https://1.1.1.1/docs: TlsNotSupported"
+  describe "httpGetWith" $ do
+    let archive = "https://93.184.216.34/archive"
+        sending waits answer address = asking answer (\gh -> httpGetWith (webReader gh) waits address)
+    it "sends a read again after each of the waits while its answer is 429, 502, 503 or 504, and gives the last answer" $
+      forM_ [429, 502, 503, 504] $ \status -> do
+        (page, paths) <- sending [0, 0] (const (status, Null)) archive
+        (responseStatus <$> page, paths) `shouldBe` (Right status, replicate 3 "/archive")
+    it "sends only the hop that failed again" $ do
+      let failing call = if callPath call == "/new" then (503, Null) else moved call
+      snd <$> sending [0] failing "https://93.184.216.34/old" `shouldReturn` ["/old", "/new", "/new"]
+    it "sends a read once when its answer is 200, 404 or 500, when it is given no waits, and for httpGet" $ do
+      forM_ [200, 404, 500] $ \status ->
+        snd <$> sending [0, 0] (const (status, Null)) archive `shouldReturn` ["/archive"]
+      snd <$> sending [] (const (503, Null)) archive `shouldReturn` ["/archive"]
+      snd <$> asking (const (503, Null)) (\gh -> httpGet (webReader gh) archive) `shouldReturn` ["/archive"]
+    it "ends a wait when the time for the read is over" $
+      asking (const (503, Null)) (\gh -> httpGetWith (webReader gh){httpSeconds = 2} [60] archive)
+        `shouldReturn` (Left "could not read https://93.184.216.34/archive within 2 seconds", ["/archive"])
   where
     answered = Client.parseRequest_ "https://team.example/start"
     -- whether an address, given as text, is public

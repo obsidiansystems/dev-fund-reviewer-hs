@@ -724,6 +724,7 @@ sources :: Sources
 sources =
   Sources
     { sourceFiles = filesOf
+    , sourceUnread = const Nothing
     , sourceFile = \repo path -> pure (lookup (repo, path) documents)
     , sourceSearch = searchOf
     , sourcePage = \url -> pure $ case url of
