@@ -5,10 +5,9 @@ module Dfreview.HttpSpec (spec) where
 
 import Control.Monad (filterM)
 import Data.Aeson (Value (..))
-import Dfreview.Http (Http (..), Response (..), httpGet, isPublicAddress, redirectTarget)
-import Dfreview.StandIn (Call (..), asking, webReader)
+import Dfreview.Http (Http (..), Response (..), httpGet, isPublicAddress, newHttp, redirectTarget)
+import Dfreview.StandIn (Call (..), asking, literalAddress, webReader)
 import Network.HTTP.Client qualified as Client
-import Network.Socket (AddrInfo (..), AddrInfoFlag (..), defaultHints, getAddrInfo)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -41,20 +40,27 @@ spec = do
     it "refuses a redirect to a link-local address before it reads there" $
       reading moved "https://93.184.216.34/away"
         `shouldReturn` (Left "the address is not a public one: https://169.254.169.254/latest/meta-data", ["/away"])
+    it "reads a page of a host by its name, and refuses a host with one address that is not public, and one that no lookup finds" $ do
+      let at addresses = asking (const (200, Null)) (\gh -> httpGet (webReader gh){httpAddresses = const addresses} "https://team.example/docs")
+          refused = (Left "the address is not a public one: https://team.example/docs", [])
+          both = (<>) <$> literalAddress "93.184.216.34" <*> literalAddress "10.0.0.1"
+      (page, paths) <- at (literalAddress "93.184.216.34")
+      (responseUrl <$> page, paths) `shouldBe` (Right "https://team.example/docs", ["/docs"])
+      mapM at [both, pure [], ioError (userError "no such host")] `shouldReturn` [refused, refused, refused]
     it "stops after five redirects" $
       reading (const (302, "/again")) "https://93.184.216.34/again"
         `shouldReturn` (Left "too many redirects from https://93.184.216.34/again", replicate 6 "/again")
     it "says of a page that could not be read the reason alone, not the request" $ do
-      -- this client has no TLS, so the read fails before anything is sent
+      -- the bot's own reader, which looks the literal address up without a
+      -- network, but with no TLS, so the read fails before anything is sent
       manager <- Client.newManager Client.defaultManagerSettings
-      httpGet Http{httpManager = manager, httpMaxBytes = 0, httpSeconds = 10} "https://1.1.1.1/docs"
+      http <- newHttp 0
+      httpGet http{httpManager = manager} "https://1.1.1.1/docs"
         `shouldReturn` Left "could not read https://1.1.1.1/docs: TlsNotSupported"
   where
     answered = Client.parseRequest_ "https://team.example/start"
-    -- whether an address, given as text and read without a lookup, is public
-    isPublic literal = do
-      info : _ <- getAddrInfo (Just defaultHints{addrFlags = [AI_NUMERICHOST]}) (Just literal) Nothing
-      pure (isPublicAddress (addrAddress info))
+    -- whether an address, given as text, is public
+    isPublic = fmap (all isPublicAddress) . literalAddress
     moved call = case callPath call of
       "/old" -> (301, "https://93.184.216.34/new")
       "/away" -> (302, "https://169.254.169.254/latest/meta-data")

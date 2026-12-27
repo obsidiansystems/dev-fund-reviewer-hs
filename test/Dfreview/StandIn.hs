@@ -11,6 +11,7 @@ module Dfreview.StandIn
   , errorStarting
   , asking
   , webReader
+  , literalAddress
   , recorded
   , issueAnswers
   , pullAnswers
@@ -25,6 +26,7 @@ module Dfreview.StandIn
   , commentAddress
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (IOException)
 import Data.Aeson (Value (..), decodeStrict', eitherDecode, eitherDecodeFileStrict', encode, object, toJSON, (.=))
 import Data.Aeson.Types (Pair)
@@ -45,6 +47,7 @@ import Dfreview.State (withState)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
+import Network.Socket (AddrInfo (..), AddrInfoFlag (..), SockAddr, defaultHints, getAddrInfo)
 import System.IO.Error (ioeGetErrorString)
 
 -- | One request a test's GitHub was sent.
@@ -104,11 +107,19 @@ asking answer act = do
   paths <- map callPath <$> calls
   pure (result, paths)
 
--- | The web reader on a GitHub in memory, which answers its reads too. It
--- looks a named host up before it reads, so a test reads a page only at a
--- literal public address.
+-- | The web reader on a GitHub in memory, which answers its reads too. The
+-- build that runs the tests has no network to look a host up in, so every
+-- host name stands for one public address. A literal address stands for
+-- itself, so that one that is not public is refused here as well.
 webReader :: GitHub -> Http
-webReader gh = Http{httpManager = gitHubManager gh, httpMaxBytes = 100_000, httpSeconds = 10}
+webReader gh = Http{httpManager = gitHubManager gh, httpAddresses = addresses, httpMaxBytes = 100_000, httpSeconds = 10}
+  where
+    addresses host = literalAddress host <|> literalAddress "93.184.216.34"
+
+-- | The address that a text such as @127.0.0.1@ or @::1@ gives, with no
+-- lookup. It fails for a host name.
+literalAddress :: Text -> IO [SockAddr]
+literalAddress text = map addrAddress <$> getAddrInfo (Just defaultHints{addrFlags = [AI_NUMERICHOST]}) (Just (T.unpack text)) Nothing
 
 -- | An answer recorded as JSON text.
 recorded :: BL.ByteString -> Value
