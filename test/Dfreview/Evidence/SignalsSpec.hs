@@ -199,8 +199,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       linksOpen (linkFound Unverified "the page answered 503") `shouldBe` Yes "links that open"
 
   describe "the signal that the report gives steps to build and test" $ do
-    it "finds a pnpm command run across a workspace" $
-      steps "Validation: `pnpm -r build` runs clean." `shouldBe` Yes "a build or test command (pnpm -r build)"
+    it "finds a pnpm command run across a workspace, and a package's script by its whole name" $
+      map steps ["Validation: `pnpm -r build` runs clean.", "Validation: `pnpm daml:build` runs clean.", "Validation: `yarn test:unit` runs clean.", "Validation: `pnpm -r daml:test:unit` runs clean."]
+        `shouldBe` [Yes "a build or test command (pnpm -r build)", Yes "a build or test command (pnpm daml:build)", Yes "a build or test command (yarn test:unit)", Yes "a build or test command (pnpm -r daml:test:unit)"]
 
     it "finds a task, a test or a program that deno runs" $
       map steps ["Run `deno task test:unit` before a release.", "Then deno test.", "Then deno run main.ts."]
@@ -215,8 +216,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map steps ["`dotnet test`", "`cabal build all`", "`cmake --build build`", "`ctest`", "`nix build .#sdk`", "`nix-build`", "`nix run .#test`", "`nix flake check`"] `shouldSatisfy` all isYes
       map steps ["`dotnet add package Acme.Sdk`", "`cabal install acme`", "The nix build is reproducible."] `shouldBe` replicate 3 (No "No build or test command is given in the report.")
 
-    it "takes no words of a sentence for a command" $
-      steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
+    it "takes no words of a sentence for a command, and no title of a table row" $
+      map steps ["We make test vectors for each case.", "| Daml build | passes |"] `shouldBe` replicate 2 (No "No build or test command is given in the report.")
 
     it "counts a link to a README section of steps" $
       steps "To run it, see https://github.com/acme/sdk/blob/main/README.md#quick-start." `shouldBe` Yes "a link to a README section of steps"
@@ -1082,9 +1083,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answerTo SignalTestsExplained "CI at the delivered commit: https://github.com/acme/sdk/actions/runs/4242, 42 tests pass."
         `shouldBe` Yes "a CI run and a test count (42 tests)"
 
-    it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
-      [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
-        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report links no CI run, gives no count of its tests and names no test file."]
+    it "finds the tests the report names by a path: a file, also one under __tests__ or named test_*.py, a folder or a script, and no other path that has test in it" $ do
+      let naming path = answerTo SignalTestsExplained ("See `" <> path <> "`.")
+          tests = ["src/__tests__/env.ts", "src/test_ledger.py", "examples/vote/test", "crates/ledger/tests", "scripts/sandbox-test.sh", "scripts/run_tests.sh", "scripts/test-all.sh", "scripts/tests_all.sh"]
+          others = ["src/latest/env.ts", "packages/test-kit", "deploy/testnet", "scripts/latest.sh", "scripts/mint-test-token.sh"]
+      filter ((/= Yes "test files by name") . naming) tests `shouldBe` []
+      filter ((/= No "The report links no CI run, gives no count of its tests and names no test file.") . naming) others `shouldBe` []
   where
     -- what a signal answers of a report that says only this
     answerTo asked body = signal asked (factsOf (reviewOf [] body []) [])
