@@ -35,6 +35,7 @@ import Dfreview.Agent.Tools.Verdicts (reviseVerdictTool, runsRefusal, setVerdict
 import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (Root (..), ThirdParties (..))
 import Dfreview.Config.Limits (loadLimits)
+import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Decide (Ask (..))
 import Dfreview.Evidence.TestAsk (docsEntry)
 import Dfreview.Job.Checks (deliveryCheck)
@@ -228,6 +229,19 @@ spec = do
         `shouldSatisfy` T.isInfixOf
           "\nAsks to look at once more:\n<data origin=\"the bot's checks, which may quote the delivery\">\nEC-12 One docs entry point. Asked when the milestone delivers documentation. Ask: Give one docs URL. \
           \Missing because the report links no docs. Not missing if: Markdown in the repository when the criteria only ask for docs there\n</data>\nStart with"
+
+    it "ends an ask with what it asks for when code gave no reason and the item has no exception, each ask on its own line" $ do
+      let bare = Ask{askItem = docsEntry{itemNotMissingIf = []}, askWhy = Nothing}
+          line = "EC-12 One docs entry point. Asked when the milestone delivers documentation. Ask: Give one docs URL\n"
+      firstMessage facts [bare, bare] `shouldSatisfy` T.isInfixOf (">\n" <> line <> line <> "</data>\nStart with")
+
+    it "shows a reason without an exception, and each of two exceptions without a reason" $ do
+      let noException = Ask{askItem = docsEntry{itemNotMissingIf = []}, askWhy = Just "the report links no docs."}
+          noReason = Ask{askItem = docsEntry{itemNotMissingIf = ["the README is the docs", "the docs are in the code"]}, askWhy = Nothing}
+      firstMessage facts [noException, noReason]
+        `shouldSatisfy` T.isInfixOf
+          " Ask: Give one docs URL. Missing because the report links no docs\nEC-12 One docs entry point. Asked when the milestone delivers documentation. \
+          \Ask: Give one docs URL. Not missing if: the README is the docs. Not missing if: the docs are in the code\n</data>\nStart with"
 
     it "names no asks when there are none" $
       firstMessage facts [] `shouldSatisfy` (not . T.isInfixOf "Asks")
