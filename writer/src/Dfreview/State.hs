@@ -122,14 +122,14 @@ recordRun entry state =
     keepRuns = 150
     dropOld = filter (\e -> diffUTCTime (entryAt entry) (entryAt e) <= 7 * 86400)
 
--- | A run refunded: the grantee is not charged for it after all.
+-- | A run refunded: the grantee is not charged for it after all. A run that
+-- was not charged is marked too, so that the start sees that its review was
+-- given back.
 refundRun :: Int -> BotState -> BotState
 refundRun runId state =
   state
     { stateRuns =
-        [ if entryRun entry == runId && entryCharged entry && not (entryRefunded entry)
-            then entry{entryRefunded = True}
-            else entry
+        [ if entryRun entry == runId then entry{entryRefunded = True} else entry
         | entry <- stateRuns state
         ]
     }

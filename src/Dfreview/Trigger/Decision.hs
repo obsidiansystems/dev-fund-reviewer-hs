@@ -73,7 +73,7 @@ data Code
     CodeCapped
   | -- | The grantee has no report on the issue yet.
     CodeNoReport
-  | -- | The daily pass found the report as the posted review read it.
+  | -- | The posted review has read the report as it stands now.
     CodeUnchanged
   deriving stock (Eq, Ord, Show)
 

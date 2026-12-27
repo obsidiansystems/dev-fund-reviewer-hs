@@ -348,9 +348,13 @@ spec = do
           startedWith = startedOn readable
           -- the state also holds a run an hour before run 4
           withOlderRun = readable{startFactsWho = baseWho{whoState = held{stateRuns = stateRuns held <> [RunEntry 3 (addUTCTime (-3600) at) (Just "grantee") ByReport True False]}}}
+          -- run 4's review has read the report, so that the edit's own request is refused
+          alreadyRead = readable{startFactsWho = baseWho{whoState = held{stateReportHash = Just "hash-of-now", stateLastRun = Just 4}}}
           request artifact = (startReason artifact, runForce (startRun artifact), runCharged (startRun artifact), startReaction artifact)
           own = ("Delivery report edited by `grantee`.", False, True, Nothing)
-      request <$> startedWith [verifyBy "reviewer" 60] `shouldReturn` ("`/verify` by `reviewer`.", True, False, Just (Reaction 101 "eyes"))
+      -- also when the run's own request is refused
+      mapM (fmap request . (`startedOn` [verifyBy "reviewer" 60])) [readable, alreadyRead]
+        `shouldReturn` replicate 2 ("`/verify` by `reviewer`.", True, False, Just (Reaction 101 "eyes"))
       -- of two, the last, also when the grantee wrote one after it
       startReaction <$> startedWith [verifyBy "reviewer" 60, (verifyBy "reviewer" 120){commentId = 102}, (verifyBy "grantee" 180){commentId = 103}] `shouldReturn` Just (Reaction 102 "eyes")
       -- one that run 4 answered, though it is newer than the run before; a grantee's own; and an outsider's
