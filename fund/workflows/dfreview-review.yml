@@ -14,7 +14,7 @@
 # job output. A later job receives that digest in DFREVIEW_DIGEST_<NAME> and
 # reads the file only if the file matches it. This matters because any job
 # can overwrite another job's artifact, but a job can set only its own outputs.
-# The jobs from checks to publish give the digest only if the file was
+# The jobs from start-write to publish give the digest only if the file was
 # uploaded, so a job that runs after one of them failed can go on without it.
 #
 # No job has both access to the model and a credential that can write:
@@ -149,6 +149,8 @@ jobs:
     permissions: {}
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
+    outputs:
+      board_sha256: ${{ steps.upload.outcome == 'success' && steps.write.outputs.board_sha256 || '' }}
     steps:
       - *nix
       - &build-writer
@@ -172,11 +174,33 @@ jobs:
           client-id: ${{ vars.DFREVIEW_APP_CLIENT_ID }}
           private-key: ${{ secrets.DFREVIEW_APP_PRIVATE_KEY }}
           permission-issues: write
-      - name: Write the status line and the reaction
+      - name: Mint the App token that reads the board
+        # The gates decide from the board too, and their own job has no token
+        # that can read it. When GitHub gives none here either, the gates say
+        # that they could not read the board.
+        id: board
+        if: needs.start.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DFREVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DFREVIEW_APP_PRIVATE_KEY }}
+          permission-organization-projects: read
+      - name: Write the status line and the reaction, and read the board
+        id: write
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          DFREVIEW_BOARD_TOKEN: ${{ steps.board.outputs.token }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
         run: dfreview-write start --dir run
+      - id: upload
+        if: steps.write.outputs.board_sha256 != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dfreview-board
+          path: run/board.json
+          retention-days: 90
 
   checks:
     needs: [start, start-write]
@@ -188,6 +212,7 @@ jobs:
       issues: read
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
+      DFREVIEW_DIGEST_BOARD: ${{ needs.start-write.outputs.board_sha256 }}
     outputs:
       checks_sha256: ${{ steps.upload.outcome == 'success' && steps.checks.outputs.checks_sha256 || '' }}
       no_report: ${{ steps.checks.outputs.no_report }}
@@ -196,6 +221,11 @@ jobs:
       - *nix
       - *build
       - *get-start
+      - if: needs.start-write.outputs.board_sha256 != ''
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: dfreview-board
+          path: run
       - name: The gates and the code checks
         id: checks
         env:

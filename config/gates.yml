@@ -32,8 +32,9 @@ gates:
   #   compare the champion's comments with. The sentence says when a
   #   champion is in the grantee set.
   #
-  # Reading the board needs Projects read access. Without it the gate uses
-  # the comments only, and a flag says so.
+  # Reading the board needs Projects read access. In a review on GitHub the
+  # writer reads it for this gate with the App's token. When the board could
+  # not be read, the gate uses the comments only, and a flag says so.
   - id: champion-endorsement
     title: "Champion's endorsement of this delivery"
     endorsed_status: "Ready for Vote"

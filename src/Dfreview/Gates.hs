@@ -17,8 +17,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (UTCTime)
-import Dfreview.Config (Root, rootFile)
-import Dfreview.Gates.Champion (ChampionFacts (..), championGate, gather)
+import Dfreview.Board (BoardRead)
+import Dfreview.Board.GitHub (readForGates)
+import Dfreview.Config (Root, loadBoardConfig, rootFile)
+import Dfreview.Gates.Champion (ChampionFacts (..), championGate, commentSigns)
 import Dfreview.Gates.Config (GateEntry (..), GateList (..), knownGateIds, knownGateTitle, parseGateList)
 import Dfreview.Gates.Deps (depsGate)
 import Dfreview.Gates.Deps.Find (findLinkedPrs, findPriorRefs)
@@ -38,6 +40,9 @@ data GateEnv = GateEnv
   { gateRoot :: Root
   , gateGitHub :: GitHub
   , gateIssue :: Issue
+  , gateBoard :: Maybe BoardRead
+  -- ^ The board as an earlier job read it. The gates read it themselves
+  -- when no job did.
   , gateComments :: [Comment]
   , gateSpec :: Spec
   , gateDelivery :: [ReportComment]
@@ -118,15 +123,20 @@ runGate env entry = case gateEntryId entry of
 
 -- | The champion gate's facts: the board, the comments, the report.
 championFacts :: GateEnv -> IO ChampionFacts
-championFacts env =
-  gather
-    (gateGitHub env)
-    (gateRoot env)
-    (gateIssue env)
-    (gateComments env)
-    (gateDelivery env)
-    (gateChampions env)
-    (Just (gateGrantees env))
+championFacts env = do
+  board <- maybe readNow pure (gateBoard env)
+  pure
+    ChampionFacts
+      { champChampions = gateChampions env
+      , champBoard = board
+      , champLatestReport = latestReport (gateDelivery env)
+      , champComments = commentSigns (gateComments env)
+      , champGrantees = Just (gateGrantees env)
+      }
+  where
+    readNow = do
+      config <- loadBoardConfig (gateRoot env)
+      readForGates (gateGitHub env) config (issueNumber (gateIssue env))
 
 -- | The vote gate's facts: the issue's labels and comments, and the
 -- proposal PR's labels.

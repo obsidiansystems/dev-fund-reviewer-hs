@@ -1,6 +1,7 @@
 -- | The writer's commands on a GitHub in memory: which comment each one
--- edits or posts, what it refuses before it writes, when it sets the Status
--- and with which token, and what publish.json says was written.
+-- edits or posts, what it refuses before it writes, when it reads the board
+-- and sets the Status and with which token, and what board.json and
+-- publish.json then say.
 module Dfreview.Write.MainSpec (spec) where
 
 import Control.Exception (IOException, try)
@@ -12,7 +13,8 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Artifact (Name (..), readArtifact, writeArtifact)
+import Dfreview.Artifact (Name (..), fileName, readArtifact, writeArtifact)
+import Dfreview.Board (BoardRead, BoardView (..), StatusChange (..))
 import Dfreview.Board.TestAnswers (boardWith, fundBoardId, graphql, isStatusWrite, onBoard, person, projectData, statusChange, statusWrites)
 import Dfreview.Config (commentMarker)
 import Dfreview.Environment (inActions, withVariable, withVariables)
@@ -25,6 +27,8 @@ import Dfreview.Types.State (BotState (..), emptyState)
 import Dfreview.Types.Writes (BoardOutcome (..), CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..))
 import Dfreview.Write.Check (checkComment)
 import Dfreview.Write.Main (UnlinkedReport (..), unlinkedWrite, writeAck, writePublish, writeStart, writeUnlinked)
+import System.Directory (doesFileExist)
+import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString, isUserError)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -75,6 +79,27 @@ spec = do
       inRun measuring Nothing (writeStart gh) `shouldReturn` []
       mapM_ (startRefused gh) [measuring{startComment = startComment start}, measuring{startReaction = startReaction start}]
       requests calls `shouldReturn` []
+
+    it "reads the board with the board's own token and writes it into board.json for the gates, or why it could not be read" $ do
+      let afterStart boardAnswers = do
+            (gh, calls) <- answering (withBoard boardAnswers afterRun6)
+            inRun start Nothing $ \dir -> do
+              said <- withVariable "DFREVIEW_BOARD_TOKEN" "board-token" (writeStart gh{gitHubToken = Just "app-token"} dir)
+              board <- readArtifact Map.empty dir Board :: IO BoardRead
+              tokens <- map callToken . filter ((== "/graphql") . callPath) <$> calls
+              pure (last said, (\view -> (viewCurrentStatus view, map statusChangeBy (viewStatusChanges view))) <$> board, tokens)
+          notFound = "project 5 of canton-foundation was not found"
+      afterStart (boardWith [onBoard "In Progress"] [statusChange fundBoardId "2026-12-01T09:00:00Z" Null, statusChange fundBoardId "2026-12-01T09:30:00Z" person])
+        `shouldReturn` ("the board was read for the gates", Right (Just "In Progress", [Just "a-reviewer", Nothing]), replicate 2 (Just "board-token"))
+      afterStart (const (200, graphql (projectData Null)))
+        `shouldReturn` ("the board for the gates was not read: " <> notFound, Left notFound, [Just "board-token"])
+
+    it "asks for no board and writes no board.json when it was given no token for it" $ do
+      (gh, calls) <- answering afterRun6
+      inRun start Nothing $ \dir -> do
+        _ <- writeStart gh dir
+        doesFileExist (dir </> fileName Board) `shouldReturn` False
+      filter ((== "/graphql") . callPath) <$> calls `shouldReturn` []
 
   describe "writePublish" $ do
     it "writes nothing over a bot comment that a later run has written since this run started, whether or not verify finished" $ do

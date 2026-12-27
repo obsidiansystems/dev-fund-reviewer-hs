@@ -8,6 +8,7 @@ module Dfreview.Job.Gates (GatesInput (..), collectGates) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Dfreview.Board (BoardRead)
 import Dfreview.Config (Root)
 import Dfreview.Gates (GateEnv (..), runGates)
 import Dfreview.GitHub (Comment, GitHub, Issue)
@@ -23,6 +24,7 @@ data GatesInput = GatesInput
   , giGitHub :: GitHub
   , giStart :: StartArtifact
   , giIssue :: Issue
+  , giBoard :: Maybe BoardRead
   , giComments :: [Comment]
   , giSpec :: Spec
   , giReports :: [ReportComment]
@@ -34,7 +36,7 @@ data GatesInput = GatesInput
 -- review.
 collectGates :: GatesInput -> IO ([GateResult], [Text])
 collectGates (giStart -> startAsOf -> Just _) = pure ([], [gatesNotRun])
-collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, giReports} = do
+collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giBoard, giComments, giSpec, giReports} = do
   (people, peopleNotes) <- readPeople giRoot giGitHub
   results <-
     runGates
@@ -42,6 +44,7 @@ collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, 
         { gateRoot = giRoot
         , gateGitHub = giGitHub
         , gateIssue = giIssue
+        , gateBoard = giBoard
         , gateComments = giComments
         , gateSpec = giSpec
         , gateDelivery = giReports

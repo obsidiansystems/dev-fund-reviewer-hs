@@ -8,7 +8,7 @@ The jobs of the two workflows in `fund/workflows/` hold these credentials (`docs
 
 | Credential | Jobs |
 |---|---|
-| The GitHub App's key, and the tokens made from it: `issues: write`, and in `publish` a second token for the board | `start-write` and `publish` of the review workflow and `ack` of the events workflow, in the environment `dfreview-write`. They run only the writer, `dfreview-write`. |
+| The GitHub App's key, and the tokens made from it: `issues: write`, and in `start-write` and `publish` a second token for the board, which in `start-write` can only read it | `start-write` and `publish` of the review workflow and `ack` of the events workflow, in the environment `dfreview-write`. They run only the writer, `dfreview-write`. |
 | The model key, `ANTHROPIC_API_KEY` | `evidence`, `investigate` and `assess`, in the environment `dfreview-model` |
 | An OIDC token for the test host | `sandbox`, in the environment `dfreview-sandbox` |
 | `actions: write` | `dispatch` of the events workflow |

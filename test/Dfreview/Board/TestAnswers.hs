@@ -164,13 +164,14 @@ item ident projectId current =
 onBoard :: Text -> Value
 onBoard current = item boardItemId fundBoardId (Just current)
 
--- | A change of the issue's Status: the id of the project, the time, and
--- who made it.
+-- | A change of the issue's Status to "In Progress": the id of the project,
+-- the time, and who made it.
 statusChange :: Text -> Text -> Value -> Value
 statusChange projectId time actor =
   object
     [ "createdAt" .= time
     , "wasAutomated" .= False
+    , "status" .= ("In Progress" :: Text)
     , "actor" .= actor
     , "project" .= object ["id" .= projectId]
     ]

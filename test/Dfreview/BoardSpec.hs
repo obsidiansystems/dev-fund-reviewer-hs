@@ -7,6 +7,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Board
 import Dfreview.Config (BoardConfig (..), Root (..), loadBoardConfig)
+import Dfreview.Gates.ChampionSpec (readableBoard)
 import Dfreview.Types.Writes (BoardOutcome (..))
 import Test.Hspec
 
@@ -28,23 +29,14 @@ config =
     }
 
 base :: BoardView
-base =
-  BoardView
-    { viewIssueOpen = True
-    , viewMilestoneIssue = True
-    , viewOnBoard = True
-    , viewArchived = False
-    , viewCurrentStatus = Just "In Progress"
-    , viewLastStatusChange = Nothing
-    , viewBotWroteAt = Nothing
-    , viewReportChangedAt = Nothing
-    }
+base = readableBoard
 
 at :: Int -> UTCTime
 at seconds = UTCTime (fromGregorian 2026 1 1) (fromIntegral seconds)
 
 change :: Int -> Bool -> Bool -> StatusChange
-change seconds isBot automated = StatusChange (at seconds) (Just "someone") isBot automated
+change seconds isBot automated =
+  StatusChange{statusChangeAt = at seconds, statusChangeBy = Just "someone", statusChangeByBot = isBot, statusChangeAutomated = automated, statusChangeTo = "In Progress"}
 
 spec :: Spec
 spec = do
@@ -73,23 +65,25 @@ spec = do
     it "leaves an item that already has the target" $
       decideStatus config base{viewCurrentStatus = Just "Ready for Milestone Review"} (Just ReviewPosted) `shouldBe` Leave AlreadySet
     it "leaves a person's move while the report is unchanged" $
-      decideStatus config base{viewLastStatusChange = Just (change 20 False False), viewBotWroteAt = Just (at 10)} (Just ReviewPosted)
+      decideStatus config base{viewStatusChanges = [change 20 False False, change 10 True False]} (Just ReviewPosted)
         `shouldBe` Leave SetByPerson
+    it "leaves a person's move when the report last changed before it or in the same second" $
+      map (\seconds -> decideStatus config base{viewStatusChanges = [change 20 False False], viewReportChangedAt = Just (at seconds)} (Just ReviewPosted)) [10, 20]
+        `shouldBe` replicate 2 (Leave SetByPerson)
     it "still moves the item when the report changed after the person's move" $
       decideStatus
         config
         base
-          { viewLastStatusChange = Just (change 20 False False)
-          , viewBotWroteAt = Just (at 10)
+          { viewStatusChanges = [change 20 False False, change 10 True False]
           , viewReportChangedAt = Just (at 30)
           }
         (Just ReviewPosted)
         `shouldBe` SetStatus "Ready for Milestone Review"
     it "still moves the item when the last change was the board's automation" $
-      decideStatus config base{viewLastStatusChange = Just (change 20 False True), viewBotWroteAt = Just (at 20)} (Just ReviewPosted)
+      decideStatus config base{viewStatusChanges = [change 20 False True]} (Just ReviewPosted)
         `shouldBe` SetStatus "Ready for Milestone Review"
     it "still moves the item when the last change was the bot's" $
-      decideStatus config base{viewLastStatusChange = Just (change 20 True False), viewBotWroteAt = Just (at 20)} (Just ReviewPosted)
+      decideStatus config base{viewStatusChanges = [change 20 True False, change 10 False False]} (Just ReviewPosted)
         `shouldBe` SetStatus "Ready for Milestone Review"
 
   describe "config/board.json" $ do

@@ -45,7 +45,7 @@ data Command
 commandParser :: Parser Command
 commandParser =
   subparser
-    ( command "start" (info startParser (progDesc "Write start.json's bot comment and reaction"))
+    ( command "start" (info startParser (progDesc "Write start.json's bot comment and reaction, and read the board into board.json for the gates"))
         <> command "publish" (info publishParser (progDesc "Write final.json's comment, cc comment, reaction and board Status, or start.json's body for a failed run"))
         <> command "ack" (info ackParser (progDesc "Add a reaction to a /wrong mark or a /verify command"))
         <> command "unlinked" (info (Unlinked <$> unlinkedParser) (progDesc "Write the status line for a delivery report by an account not linked to the grant"))

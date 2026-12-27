@@ -12,8 +12,6 @@
 -- the milestone into an endorsed column and no champion has commented, and
 -- when there is no sign at all. It answers "unknown" when no champion is
 -- known or when there is nothing to compare: no report and no board.
---
--- 'decide' is the pure decision. 'gather' does the reading.
 module Dfreview.Gates.Champion
   ( ChampionSettings (..)
   , ChampionFacts (..)
@@ -21,25 +19,22 @@ module Dfreview.Gates.Champion
   , entryMove
   , stayMoves
   , championSettings
-  , gather
   , commentSigns
   , onlyCommand
   , championGate
   ) where
 
-import Data.List (find, sortOn)
+import Data.List (find)
 import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
+import Dfreview.Board (BoardRead, BoardView (..), StatusChange (..))
 import Dfreview.Champion (isChampion)
-import Dfreview.Config (Root, loadBoardConfig)
-import Dfreview.Gates.Board (BoardMove (..), BoardRead (..), readBoard)
 import Dfreview.Gates.Config (GateEntry (..), entryKeys, knownGateTitle, textAt, textListAt)
-import Dfreview.GitHub (Comment (..), GitHub, Issue (..), isBotLogin)
+import Dfreview.GitHub (Comment (..), isBotLogin)
 import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownGate)
-import Dfreview.Types.Milestone (ReportComment (..), reportTime)
 
 -- | The gate's settings, from its entry in the gate list.
 data ChampionSettings = ChampionSettings
@@ -54,8 +49,8 @@ data ChampionSettings = ChampionSettings
 data ChampionFacts = ChampionFacts
   { champChampions :: [Text]
   -- ^ The champion logins the start job found.
-  , champBoard :: Maybe BoardRead
-  -- ^ 'Nothing' when the board was not read at all.
+  , champBoard :: BoardRead
+  -- ^ The board, or why it could not be read.
   , champLatestReport :: Maybe UTCTime
   -- ^ When the delivery report was posted or last edited.
   , champComments :: [(Text, UTCTime)]
@@ -77,20 +72,6 @@ championSettings entry = do
     ChampionSettings
       { champEndorsedStatus = fromMaybe "Ready for Vote" endorsed
       , champLaterStatuses = fromMaybe ["Milestone Approved", "Payment under way", "Done"] later
-      }
-
--- | Read what the gate needs: the board, and who commented when.
-gather :: GitHub -> Root -> Issue -> [Comment] -> [ReportComment] -> [Text] -> Maybe [Text] -> IO ChampionFacts
-gather gh root issue comments reports champions grantees = do
-  boardConfig <- loadBoardConfig root
-  board <- readBoard gh boardConfig (issueNumber issue)
-  pure
-    ChampionFacts
-      { champChampions = champions
-      , champBoard = Just board
-      , champLatestReport = if null reports then Nothing else Just (maximum (map reportTime reports))
-      , champComments = commentSigns comments
-      , champGrantees = grantees
       }
 
 -- | The comments that can be a champion's sign of review, by whom and when:
@@ -124,17 +105,15 @@ championGate entry facts = case championSettings entry of
 -- | The moves of the milestone's current stay in the given columns, oldest
 -- first: the latest move into one of them and every later move that stayed in
 -- them, such as from "Ready for Vote" to "Milestone Approved". Empty when the
--- latest move did not go into one of the columns.
-stayMoves :: [Text] -> [BoardMove] -> [BoardMove]
-stayMoves columns moves = reverse currentStay
-  where
-    newestFirst = reverse (sortOn boardMoveAt moves)
-    currentStay = takeWhile ((`elem` columns) . boardMoveTo) newestFirst
+-- latest move did not go into one of the columns. The board gives its moves
+-- newest first.
+stayMoves :: [Text] -> [StatusChange] -> [StatusChange]
+stayMoves columns = reverse . takeWhile ((`elem` columns) . statusChangeTo)
 
 -- | The move that began the milestone's current stay in the given columns:
 -- the oldest move of 'stayMoves'. 'Nothing' when the latest move did not go
 -- into one of the columns.
-entryMove :: [Text] -> [BoardMove] -> Maybe BoardMove
+entryMove :: [Text] -> [StatusChange] -> Maybe StatusChange
 entryMove columns = listToMaybe . stayMoves columns
 
 -- | The gate's decision. The first rule that applies decides:
@@ -151,10 +130,10 @@ decide :: ChampionSettings -> ChampionFacts -> GateResult
 decide settings facts
   | null champions = answer GateUnknown "The bot could not tell which account is the champion's." []
   | Just move <- championMove
-  , Just mover <- boardMoveBy move =
+  , Just mover <- statusChangeBy move =
       answer
         GatePass
-        (mover <> ", the champion, moved this milestone to " <> boardMoveTo move <> " on " <> day (boardMoveAt move) <> "." <> alsoGrantee mover)
+        (mover <> ", the champion, moved this milestone to " <> statusChangeTo move <> " on " <> day (statusChangeAt move) <> "." <> alsoGrantee mover)
         [boardLink]
   | (who, at) : _ <- commentsAfterReport =
       answer
@@ -191,20 +170,15 @@ decide settings facts
     endorsedColumns = champEndorsedStatus settings : champLaterStatuses settings
 
     -- The board, when it could be read; otherwise why it could not.
-    readableBoard = case champBoard facts of
-      Just board | boardReadable board -> Just board
-      _ -> Nothing
-    boardUnread = case champBoard facts of
-      Just board | boardReadable board -> Nothing
-      Just board -> Just (fromMaybe "the read failed" (boardProblem board))
-      Nothing -> Just "it was not read"
+    readableBoard = either (const Nothing) Just (champBoard facts)
+    boardUnread = either Just (const Nothing) (champBoard facts)
 
     -- The endorsed column the milestone is in now, and the move that
     -- brought it into the endorsed columns.
-    endorsedStatus = case readableBoard >>= boardStatus of
+    endorsedStatus = case readableBoard >>= viewCurrentStatus of
       Just status | status `elem` endorsedColumns -> Just status
       _ -> Nothing
-    entry = endorsedStatus >> readableBoard >>= entryMove endorsedColumns . boardMoves
+    entry = endorsedStatus >> readableBoard >>= entryMove endorsedColumns . viewStatusChanges
 
     -- The first move of the stay that a champion made. Someone else may have
     -- moved the milestone into the endorsed column, and a champion who moved
@@ -213,7 +187,7 @@ decide settings facts
     championMove =
       endorsedStatus
         >> readableBoard
-        >>= find (\move -> maybe False (isChampion champions) (boardMoveBy move)) . stayMoves endorsedColumns . boardMoves
+        >>= find (\move -> maybe False (isChampion champions) (statusChangeBy move)) . stayMoves endorsedColumns . viewStatusChanges
 
     commentsAfterReport = case champLatestReport facts of
       Nothing -> []
@@ -224,11 +198,11 @@ decide settings facts
         "The board shows "
           <> status
           <> ". "
-          <> fromMaybe "Someone the bot cannot name" (boardMoveBy move)
+          <> fromMaybe "Someone the bot cannot name" (statusChangeBy move)
           <> " moved the milestone to "
-          <> boardMoveTo move
+          <> statusChangeTo move
           <> " on "
-          <> day (boardMoveAt move)
+          <> day (statusChangeAt move)
           <> championIs
       Nothing ->
         "The board shows " <> status <> ", and the bot found no record of who set it" <> championIs
@@ -237,7 +211,7 @@ decide settings facts
       Just _ -> " No champion has commented on the delivery since the report's last change."
       Nothing -> ""
 
-    boardSays = case (boardUnread, readableBoard >>= boardStatus) of
+    boardSays = case (boardUnread, readableBoard >>= viewCurrentStatus) of
       (Just why, _) -> "The board could not be read: " <> why <> "."
       (Nothing, Just status) -> "The board shows " <> status <> "."
       (Nothing, Nothing) -> "The milestone has no status on the board."

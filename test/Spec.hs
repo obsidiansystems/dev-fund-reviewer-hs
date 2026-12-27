@@ -52,12 +52,12 @@ import Dfreview.Evidence.DecideSpec qualified
 import Dfreview.Evidence.KindsSpec qualified
 import Dfreview.Evidence.SignalsSpec qualified
 import Dfreview.FingerprintSpec qualified
-import Dfreview.Gates.BoardSpec qualified
 import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
 import Dfreview.Gates.FactsSpec qualified
 import Dfreview.Gates.VoteSpec qualified
+import Dfreview.GatesSpec qualified
 import Dfreview.GitHubSpec qualified
 import Dfreview.GranteesSpec qualified
 import Dfreview.Host.Admin.CheckSpec qualified
@@ -211,12 +211,12 @@ main = hspec $ do
   Dfreview.Evidence.KindsSpec.spec
   Dfreview.Evidence.SignalsSpec.spec
   Dfreview.FingerprintSpec.spec
-  Dfreview.Gates.BoardSpec.spec
   Dfreview.Gates.ChampionSpec.spec
   Dfreview.Gates.ConfigSpec.spec
   Dfreview.Gates.DepsSpec.spec
   Dfreview.Gates.FactsSpec.spec
   Dfreview.Gates.VoteSpec.spec
+  Dfreview.GatesSpec.spec
   Dfreview.GitHubSpec.spec
   Dfreview.GranteesSpec.spec
   Dfreview.Host.Admin.CheckSpec.spec

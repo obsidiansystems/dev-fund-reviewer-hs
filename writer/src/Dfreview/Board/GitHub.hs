@@ -1,10 +1,12 @@
 -- | The board as GitHub holds it: two GraphQL reads, which give the ids a
--- write needs and the 'BoardView' the decision reads, and the one write.
+-- write needs and the 'BoardView' that the decision on the Status and the
+-- champion's gate read, and the one write.
 -- Every name in @config/board.json@ is resolved on every run; if one of
 -- them does not resolve, the read fails and nothing is written.
 module Dfreview.Board.GitHub
   ( BoardIds (..)
   , readBoard
+  , readForGates
   , setStatus
   ) where
 
@@ -16,7 +18,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Board (BoardView (..), StatusChange (..))
+import Dfreview.Board (BoardRead, BoardView (..), StatusChange (..))
 import Dfreview.Board.GitHub.Answers
   ( BoardQuery (queryOrganization)
   , FieldNode (fieldNodeId, fieldNodeName, fieldNodeOptions, fieldNodeType)
@@ -25,10 +27,10 @@ import Dfreview.Board.GitHub.Answers
   , OptionNode (optionNodeId, optionNodeName)
   , OrgNode (orgProjectV2)
   , ProjectNode (projectNodeClosed, projectNodeField, projectNodeId, projectNodeTitle)
-  , StatusChangeNode (statusActorLogin, statusActorType, statusAt, statusAutomated, statusProject)
+  , StatusChangeNode (statusActorLogin, statusActorType, statusAt, statusAutomated, statusProject, statusTo)
   )
 import Dfreview.Config (BoardConfig (..))
-import Dfreview.GitHub (GhError, GitHub, Issue (..), describeError, ghGraphql)
+import Dfreview.GitHub (GhError (..), GitHub, Issue (..), describeError, ghGraphql)
 import Dfreview.Kind (isMilestoneIssue)
 
 -- | The ids a run resolved: the project, the field, the item, and the id of
@@ -56,12 +58,12 @@ readBoard gh config issue = case repositoryParts config of
   Nothing -> pure (Left ("the board's repository \"" <> boardRepository config <> "\" is not owner/name"))
   Just (owner, repo) -> do
     projectAnswer <- ghGraphql gh boardQuery (object ["org" .= boardOrg config, "number" .= boardProjectNumber config, "field" .= boardField config])
-    case either (Left . describeError) (projectOf config) projectAnswer of
+    case either (Left . whyUnread) (projectOf config) projectAnswer of
       Left why -> pure (Left why)
       Right (project, field, options) -> do
         itemAnswer <- ghGraphql gh itemQuery (object ["owner" .= owner, "repo" .= repo, "number" .= issue, "field" .= boardField config])
         pure $ do
-          answer <- either (Left . describeError) Right itemAnswer
+          answer <- either (Left . whyUnread) Right itemAnswer
           item <- itemOf config project issue answer
           let ids =
                 BoardIds
@@ -72,6 +74,27 @@ readBoard gh config issue = case repositoryParts config of
                   , idsOptions = options
                   }
           pure (ids, viewOf project answer item)
+
+-- | The board as the gates read it, without the ids of a write. One without
+-- an item for the issue counts as not read, since GitHub answers the same,
+-- with no error, when a token without Projects access asks for an issue of
+-- a public board.
+readForGates :: GitHub -> BoardConfig -> Int -> IO BoardRead
+readForGates gh config issue = ((shown . snd) =<<) <$> readBoard gh config issue
+  where
+    shown view
+      | viewOnBoard view = Right view
+      | otherwise = Left "the board has no item for this issue that the token can see"
+
+-- | Why a read of the board failed, in words for the review and the job's
+-- log. The type of a GraphQL error says whether the token lacks the right
+-- to read it.
+whyUnread :: GhError -> Text
+whyUnread err = case err of
+  GhFailed why
+    | "INSUFFICIENT_SCOPES" `T.isInfixOf` why || "FORBIDDEN" `T.isInfixOf` why ->
+        "the token cannot read the board (no Projects read access)"
+  _ -> describeError err
 
 -- | The owner and name of the Fund's repository.
 repositoryParts :: BoardConfig -> Maybe (Text, Text)
@@ -141,10 +164,8 @@ issueOfAnswer answer =
     , issueUrl = answerUrl answer
     }
 
--- | What the issue and its history give the decision. The read sees the
--- last 100 Status changes; when the bot's last write is older than that,
--- 'viewBotWroteAt' is 'Nothing' and a person's later move stands, which is
--- the cautious reading.
+-- | What the issue and its history give the decisions. The read sees the
+-- last 100 Status changes.
 viewOf :: ProjectNode -> ItemAnswer -> Maybe ItemNode -> BoardView
 viewOf project answer item =
   BoardView
@@ -153,15 +174,9 @@ viewOf project answer item =
     , viewOnBoard = isJust item
     , viewArchived = maybe False itemNodeArchived item
     , viewCurrentStatus = item >>= itemNodeStatus
-    , viewLastStatusChange = lastChange
-    , viewBotWroteAt = statusChangeAt <$> lastBotChange
+    , viewStatusChanges = reverse (sortOn statusChangeAt (mapMaybe (toChange project) (answerChanges answer)))
     , viewReportChangedAt = Nothing
     }
-  where
-    changes = sortOn statusChangeAt (mapMaybe (toChange project) (answerChanges answer))
-    lastChange = listToMaybe (reverse changes)
-    lastBotChange = listToMaybe (reverse (filter botChange changes))
-    botChange change = statusChangeByBot change || statusChangeAutomated change
 
 -- | One timeline event as a change on this project, when it has a time.
 toChange :: ProjectNode -> StatusChangeNode -> Maybe StatusChange
@@ -176,6 +191,7 @@ toChange project node = do
           , statusChangeBy = statusActorLogin node
           , statusChangeByBot = botActor node
           , statusChangeAutomated = statusAutomated node
+          , statusChangeTo = statusTo node
           }
 
 -- | Whether a Status change's actor is a bot account (any GitHub App,
@@ -224,7 +240,7 @@ boardQuery =
 
 itemQuery :: Text
 itemQuery =
-  "query($owner: String!, $repo: String!, $number: Int!, $field: String!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state title createdAt updatedAt url author { login } repository { nameWithOwner } labels(first: 100) { totalCount nodes { name } } projectItems(first: 100, includeArchived: true) { totalCount nodes { id isArchived project { id } fieldValueByName(name: $field) { ... on ProjectV2ItemFieldSingleSelectValue { name optionId } } } } timelineItems(last: 100, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt wasAutomated actor { __typename login } project { id } } } } } } }"
+  "query($owner: String!, $repo: String!, $number: Int!, $field: String!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state title createdAt updatedAt url author { login } repository { nameWithOwner } labels(first: 100) { totalCount nodes { name } } projectItems(first: 100, includeArchived: true) { totalCount nodes { id isArchived project { id } fieldValueByName(name: $field) { ... on ProjectV2ItemFieldSingleSelectValue { name optionId } } } } timelineItems(last: 100, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt wasAutomated status actor { __typename login } project { id } } } } } } }"
 
 setStatusMutation :: Text
 setStatusMutation =

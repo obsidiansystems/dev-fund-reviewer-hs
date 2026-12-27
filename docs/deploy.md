@@ -52,7 +52,7 @@ The bot reads these lists from the default branch only, so a pull request cannot
 
 No job uses more than one environment. As a result, no job has both access to the model and a credential that can write to GitHub.
 
-The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The writer calls no model. It posts the contents of `start.json` and `final.json` after checking them again. In `ack` it adds a reaction, or writes the status line for a delivery report by an account not linked to the grant.
+The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The writer calls no model. It posts the contents of `start.json` and `final.json` after checking them again. In `start-write` it also reads the project board for the gates. In `ack` it adds a reaction, or writes the status line for a delivery report by an account not linked to the grant.
 
 **A difference from the prototype:** the prototype reached the model through workload identity federation and stored no key. This version reads an API key from the `dfreview-model` environment. Switching back to federation would require changes only to the steps of the model jobs and to `Dfreview.Agent.Model`.
 
@@ -77,7 +77,7 @@ The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The 
 | Homepage URL | `https://github.com/canton-foundation/dev-fund-reviewer` |
 | Webhook | Not active |
 | Repository permissions | Issues, read and write: to post the bot's comment and the "cc" comment and to add reactions. GitHub adds Metadata, read-only |
-| Organization permissions | Projects, read and write: to set the Status on the project board |
+| Organization permissions | Projects, read and write: to read the project board for the gates and to set the Status on it |
 | Events | None |
 | Where it can be installed | Only on this account |
 

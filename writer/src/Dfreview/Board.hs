@@ -1,22 +1,27 @@
 -- | The Dev Fund Milestones board, and the one thing the bot may do to it:
 -- set the Status of a milestone issue to one of the two columns that ask
 -- people to look. This module decides that from what was read; the reads
--- and the write are in "Dfreview.Board.GitHub".
+-- and the write are in "Dfreview.Board.GitHub". The gate on the champion's
+-- endorsement decides from the same view of the board.
 module Dfreview.Board
   ( BoardDecision (..)
   , BoardReason (..)
   , BoardView (..)
+  , BoardRead
   , StatusChange (..)
   , decideStatus
   , describeDecision
   , describeReason
   ) where
 
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Dfreview.Config (BoardConfig (..))
+import Dfreview.Json (recordOptions)
 import Dfreview.Types.Writes (BoardOutcome (..))
+import GHC.Generics (Generic)
 
 -- | Why the bot leaves the Status as it is.
 data BoardReason
@@ -49,8 +54,13 @@ data StatusChange = StatusChange
   -- ^ A bot account made the change: any GitHub App, or the board's own
   -- automation account.
   , statusChangeAutomated :: Bool
+  , statusChangeTo :: Text
+  -- ^ The column the item was moved to.
   }
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON StatusChange where toJSON = genericToJSON (recordOptions "statusChange")
+instance FromJSON StatusChange where parseJSON = genericParseJSON (recordOptions "statusChange")
 
 -- | What the reads got of the issue, its item and the history that matters.
 data BoardView = BoardView
@@ -60,14 +70,20 @@ data BoardView = BoardView
   , viewArchived :: Bool
   , viewCurrentStatus :: Maybe Text
   -- ^ 'Nothing' for an item with no Status.
-  , viewLastStatusChange :: Maybe StatusChange
-  , viewBotWroteAt :: Maybe UTCTime
-  -- ^ When the bot or the board's automation last changed the Status.
+  , viewStatusChanges :: [StatusChange]
+  -- ^ The last changes of the item's Status, newest first.
   , viewReportChangedAt :: Maybe UTCTime
   -- ^ When the delivery report was last posted or edited. The writer fills
   -- this from @final.json@; 'Nothing' counts as unchanged.
   }
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON BoardView where toJSON = genericToJSON (recordOptions "view")
+instance FromJSON BoardView where parseJSON = genericParseJSON (recordOptions "view")
+
+-- | The board as the gates get it: the view, or why it could not be read, in
+-- words for the review.
+type BoardRead = Either Text BoardView
 
 -- | What to do with the item.
 data BoardDecision
@@ -88,17 +104,13 @@ targetOf :: BoardConfig -> BoardOutcome -> Maybe Text
 targetOf config outcome = Map.lookup (outcomeName outcome) (boardTargets config)
 
 -- | Whether a person's change still stands: the latest Status change was
--- theirs, after the bot's last write, and the report has not changed since.
+-- theirs, and the report has not changed since.
 personMoveStands :: BoardView -> Bool
-personMoveStands view = case viewLastStatusChange view of
-  Nothing -> False
-  Just change
-    | statusChangeByBot change || statusChangeAutomated change -> False
-    | not (afterBot change) -> False
-    | otherwise -> not (reportChangedAfter change)
-    where
-      afterBot move = maybe True (< statusChangeAt move) (viewBotWroteAt view)
-      reportChangedAfter move = maybe False (> statusChangeAt move) (viewReportChangedAt view)
+personMoveStands view = case viewStatusChanges view of
+  [] -> False
+  latest : _
+    | statusChangeByBot latest || statusChangeAutomated latest -> False
+    | otherwise -> maybe True (<= statusChangeAt latest) (viewReportChangedAt view)
 
 -- | The one transition the bot makes. Every refusal comes before every write.
 decideStatus :: BoardConfig -> BoardView -> Maybe BoardOutcome -> BoardDecision

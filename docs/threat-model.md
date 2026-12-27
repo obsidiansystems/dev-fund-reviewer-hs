@@ -65,7 +65,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 | `dispatch` | none | `actions: write` | no | no | no | no (`gh`, `jq`) | dispatches of `dfreview-review.yml` |
 | `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction, or the status line for a report by an account not linked to the grant |
 | `start` | none | `contents: read`, `issues: read`, `actions: read` | no | no | no | `dfreview start` | `start.json` |
-| `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
+| `start-write` | `dfreview-write` | none | `issues: write`, then a token that can only read the board | no | no | the writer only | the status line and reaction from `start.json`, and `board.json` |
 | `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
 | `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
 | `sandbox` | `dfreview-sandbox` | `id-token: write` | no | no | for the test host, bound to the plan | no (`curl`, `jq`) | `sandbox.json` and the session's logs |
@@ -128,7 +128,7 @@ From the outside in:
 - Left: the job that makes an artifact runs bot code on what the grantee wrote, and can still put wrong data in it (T28, T30).
 
 **T9. The App key or an App token is stolen or misused.**
-- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 21 modules and 15 packages, and none of the code that reads a delivery report, a delivered repository, a linked page or a log. Of what others wrote it reads the issue's title and labels, the first line of the comment it acknowledges, and the issue's comments, to find the bot's own. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
+- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 21 modules and 15 packages, and none of the code that reads a delivery report, a delivered repository, a linked page or a log. Of what others wrote it reads the issue's title and labels, the first line of the comment it acknowledges, and the issue's comments, to find the bot's own. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `start-write` and `publish`, a second token for the board, which in `start-write` can only read it).
 - Where: `Write.Main`, `Write.Check`, `Write.GitHub`; `writer/dev-fund-reviewer-writer.cabal`; the flake's `writer` output; the writing jobs in both templates.
 - Left: the writer's own packages and nixpkgs (T28) and the pinned commit (T30) are trusted as much as the writer itself. The prototype ran its writer from a sparse checkout of five files with no packages installed. The `issues: write` permission also allows editing and deleting comments, changing labels and closing issues.
 
@@ -140,7 +140,7 @@ From the outside in:
 **T11. The board is misused through the organisation-wide token.**
 - Mitigation: one constant mutation, `updateProjectV2ItemFieldValue`, whose ids come only from two reads. The board, field and option names in `config/board.json` are resolved on every run, and nothing is written if one of them does not resolve. The bot writes only on an open milestone issue that is already on the board and not archived. It changes the Status only when it is empty, In Progress, Ready for evidence or Ready for Milestone Review, and it sets only the last two. If a person made the latest change and the report has not changed since, the bot leaves the Status alone. It reads the Status back after writing.
 - Where: `Board.decideStatus`; `Board.GitHub.readBoard`, `setStatus`; `config/board.json`.
-- Left: whoever holds the key or the board token can change any board of the organisation; only code keeps the bot to one field.
+- Left: whoever holds the key or the board token of `publish` can change any board of the organisation, and whoever holds that of `start-write` can read them all; only code keeps the bot to one field.
 
 **T12. A job's OIDC token is used with another service.**
 - Mitigation: only the sandbox job holds `id-token: write`. The host checks the token's issuer, audience (which carries the plan's SHA-256), repository and owner ids.

@@ -20,7 +20,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 |---|---|---|
 | route | (none) | Looks at an event in the Fund's repository and decides whether it starts a review, and whether a delivery report in it gets a status line saying that its author is not linked to the grant. |
 | start | `start.json` | Works out who started the run, whether the run limit allows it, who the grantees and the champion are, and when the review must finish. |
-| write start | (a GitHub comment) | The writer posts a status line saying that a review has started. |
+| write start | `board.json` | The writer posts a status line saying that a review has started. It also reads the project board for the gates, since their job has no token that can. |
 | checks | `checks.json` | Runs the committee's gates and then the code checks. No model is involved. |
 | evidence | `evidence.json` | Decides whether the delivery report contains enough evidence to review. It uses one short model pass plus code. If evidence is missing, the review stops here. |
 | investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for builds and tests to be run. |
@@ -33,7 +33,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 The bot is split into three programs because each one is trusted with something different:
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
-- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a `/verify` by a listed reviewer or the milestone's champion would link the account.
+- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again, and it reads the project board for the gates. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a `/verify` by a listed reviewer or the milestone's champion would link the account.
 - **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
 
 ### Terms
@@ -132,7 +132,7 @@ All modules are under `src/Dfreview/`.
 | `Host/` | The service that runs on the test host. | `Host.Server` |
 | `Host/Admin/` | The commands that set up, check and clean the test host: the firewall, the slice, the images, the reaper, the LocalNet pins. Another starts a LocalNet like a review's for a person to enter. Pure functions decide; a thin layer runs `docker`, `iptables` and `systemctl`, never through a shell. | `Host.Admin.Setup.setup`, `Host.Admin.Check.checkHost` |
 | `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
-| `Write/`, `Board` (in `writer/`) | The writer, and the code that sets the Status on the project board. | `Write.Main` |
+| `Write/`, `Board` (in `writer/`) | The writer, and the code that reads the project board and sets the Status on it. | `Write.Main` |
 | `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |
 | `MonthlyTotals` | Adds up the reviews, builds and model spend of each month from the run manifests. | `MonthlyTotals.costLines` |
 | `Eval/` | The held-out evaluation. | `eval/METHOD.md` |

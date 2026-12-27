@@ -1,8 +1,8 @@
 -- | The board's two reads and its one write on a GitHub in memory: which
 -- board, field and item a write goes to, which Status change reads as the
 -- last, that a name that does not resolve, an issue with no item or two on
--- the board or an answer with errors writes nothing, and what a write says
--- of the Status it reads back.
+-- the board or an answer with errors writes nothing, what the gates get of
+-- the reads, and what a write says of the Status it reads back.
 module Dfreview.Board.GitHubSpec (spec) where
 
 import Control.Monad (forM_)
@@ -11,10 +11,10 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Time (TimeOfDay (..), UTCTime (..), fromGregorian, timeOfDayToTime)
 import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), StatusChange (..), decideStatus)
-import Dfreview.Board.GitHub (BoardIds (..), readBoard, setStatus)
+import Dfreview.Board.GitHub (BoardIds (..), readBoard, readForGates, setStatus)
 import Dfreview.Board.TestAnswers (board, boardData, boardDataWith, boardItemId, boardWith, bot, columns, fundBoardId, graphql, isStatusWrite, issueData, issueDataWith, item, onBoard, optionId, otherField, person, projectData, statusChange, statusField, statusFieldId, statusWrites, wholeBoard)
 import Dfreview.Config (BoardConfig (..), Root (..), loadBoardConfig)
-import Dfreview.StandIn (answering, recordedAnswer)
+import Dfreview.StandIn (answering, recorded, recordedAnswer)
 import Dfreview.Types.Writes (BoardOutcome (..))
 import Test.Hspec
 
@@ -26,7 +26,7 @@ spec = do
       (gh, _) <- answering (boardWith [item "PVTI_other" "PVT_other" (Just "Done"), onBoard "In Progress"] [])
       fmap fst <$> readBoard gh config 7 `shouldReturn` Right ids
 
-    it "reads who changed the Status last on the Fund's board, so that a person's move after the bot's write stands, and one before it does not" $ do
+    it "reads who changed the Status last on the Fund's board, in whatever order the changes come, so that a person's move after the bot's write stands, and one before it does not" $ do
       let decided changes = do
             (gh, _) <- answering (boardWith [onBoard "In Progress"] changes)
             Right (_, view) <- readBoard gh config 7
@@ -34,8 +34,9 @@ spec = do
           changed = statusChange fundBoardId
       decided [changed "2026-12-01T10:00:00Z" bot, changed "2026-12-01T11:00:00Z" person, statusChange "PVT_other" "2026-12-01T12:00:00Z" bot] `shouldReturn` Leave SetByPerson
       decided [changed "2026-12-01T10:00:00Z" person, changed "2026-12-01T11:00:00Z" bot] `shouldReturn` SetStatus "Ready for Milestone Review"
+      decided [changed "2026-12-01T11:00:00Z" person, changed "2026-12-01T10:00:00Z" bot] `shouldReturn` Leave SetByPerson
 
-    it "reads the answers that GitHub gave about a board like the Fund's: its ids, the item's Status, who changed it last, and when the bot did" $ do
+    it "reads the answers that GitHub gave about a board like the Fund's: its ids, the item's Status, and each change of it, newest first" $ do
       project <- recordedAnswer "board/project"
       issue <- recordedAnswer "board/item"
       (gh, _) <- answering (board project issue)
@@ -48,7 +49,14 @@ spec = do
             , ("Payment under way", "55a62420")
             , ("Done", "76a7502d")
             ]
-          botChangedAt = UTCTime (fromGregorian 2026 12 23) (timeOfDayToTime (TimeOfDay 16 25 29))
+          moved by isBot column time =
+            StatusChange
+              { statusChangeAt = UTCTime (fromGregorian 2026 12 23) (timeOfDayToTime time)
+              , statusChangeBy = Just by
+              , statusChangeByBot = isBot
+              , statusChangeAutomated = False
+              , statusChangeTo = column
+              }
           view =
             BoardView
               { viewIssueOpen = True
@@ -56,8 +64,12 @@ spec = do
               , viewOnBoard = True
               , viewArchived = False
               , viewCurrentStatus = Just "Ready for evidence"
-              , viewLastStatusChange = Just StatusChange{statusChangeAt = botChangedAt, statusChangeBy = Just "dev-fund-reviewer", statusChangeByBot = True, statusChangeAutomated = False}
-              , viewBotWroteAt = Just botChangedAt
+              , viewStatusChanges =
+                  [ moved "dev-fund-reviewer" True "Ready for evidence" (TimeOfDay 16 25 29)
+                  , moved "a-reviewer" False "In Progress" (TimeOfDay 12 59 3)
+                  , moved "a-reviewer" False "Ready for Vote" (TimeOfDay 12 55 14)
+                  , moved "dev-fund-reviewer" True "Ready for evidence" (TimeOfDay 12 53 31)
+                  ]
               , viewReportChangedAt = Nothing
               }
       readBoard gh config 7 `shouldReturn` Right (ids{idsOptions = Map.fromList options}, view)
@@ -105,6 +117,26 @@ spec = do
       reading ["labels" .= inPart] `shouldReturn` Left "the labels of the issue did not fit in one page"
       reading ["projectItems" .= inPart] `shouldReturn` Left "the project items of the issue did not fit in one page"
 
+  describe "readForGates" $ do
+    it "gives the view of a board with an item for the issue" $ do
+      (gh, _) <- answering (boardWith [onBoard "Ready for Vote"] [])
+      fmap viewCurrentStatus <$> readForGates gh config 7 `shouldReturn` Right (Just "Ready for Vote")
+
+    it "takes a board without an item for the issue as not read, whether the issue is on another board or GitHub gives none of its items, as for a public board without Projects access" $
+      forM_ [[item "PVTI_other" "PVT_other" (Just "Ready for Vote")], []] $ \items -> do
+        (gh, _) <- answering (boardWith items [])
+        readForGates gh config 7 `shouldReturn` Left "the board has no item for this issue that the token can see"
+
+    it "says that a token without the scope, or an App without the permission, cannot read the board, whichever of the two reads GitHub refuses" $
+      forM_ [withoutScope, withoutPermission] $ \refused ->
+        forM_ [const (200, refused), board (graphql wholeBoard) refused] $ \answers -> do
+          (gh, _) <- answering answers
+          readForGates gh config 7 `shouldReturn` Left "the token cannot read the board (no Projects read access)"
+
+    it "gives GitHub's words for a request that it refuses for another reason" $ do
+      (gh, _) <- answering (const (401, object ["message" .= ("Bad credentials" :: Text)]))
+      readForGates gh config 7 `shouldReturn` Left "GitHub answered 401: Bad credentials"
+
   describe "setStatus" $ do
     it "writes the option's id on the board's item and Status field, and takes the write as done when the Status reads back as set" $ do
       (gh, calls) <- answering (boardWith [onBoard "Ready for Milestone Review"] [])
@@ -135,3 +167,9 @@ ids =
     , idsIssue = 7
     , idsOptions = Map.fromList [(name, optionId name) | name <- columns]
     }
+
+-- | What GitHub answered a query for the board to a token without the
+-- scope, and the form of its answer to an App without the permission.
+withoutScope, withoutPermission :: Value
+withoutScope = recorded "{\"errors\": [{\"type\": \"INSUFFICIENT_SCOPES\", \"locations\": [{\"line\": 1, \"column\": 52}], \"message\": \"Your token has not been granted the required scopes to execute this query. The 'projectV2' field requires one of the following scopes: ['read:project'], but your token has only been granted the: ['repo'] scopes. Please modify your token's scopes at: https://github.com/settings/tokens.\"}]}"
+withoutPermission = recorded "{\"data\": {\"organization\": {\"projectV2\": null}}, \"errors\": [{\"type\": \"FORBIDDEN\", \"path\": [\"organization\", \"projectV2\"], \"message\": \"Resource not accessible by integration\"}]}"

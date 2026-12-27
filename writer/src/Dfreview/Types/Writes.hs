@@ -1,8 +1,9 @@
 -- | The types of what the writer program reads and writes: the comment and
 -- the reaction to post, and what became of the review for the board. They
--- are also the three files of a run folder that the writer opens:
--- @start.json@, @final.json@ and @publish.json@. The module stands apart so
--- that the writer imports the types of nothing else.
+-- are also three of the four files of a run folder that the writer opens:
+-- @start.json@, @final.json@ and @publish.json@. The type of the fourth,
+-- @board.json@, is in "Dfreview.Board". The module stands apart so that the
+-- writer imports the types of nothing else.
 module Dfreview.Types.Writes
   ( -- * What to write on GitHub
     CommentWrite (..)

@@ -126,7 +126,6 @@ library
     Dfreview.Evidence.Signals.Report
     Dfreview.Fingerprint
     Dfreview.Gates
-    Dfreview.Gates.Board
     Dfreview.Gates.Champion
     Dfreview.Gates.Config
     Dfreview.Gates.Deps
@@ -393,12 +392,12 @@ test-suite spec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
-    Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
     Dfreview.Gates.FactsSpec
     Dfreview.Gates.VoteSpec
+    Dfreview.GatesSpec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
