@@ -35,6 +35,7 @@ staticAnalysisJob env = do
           , checksChecks = coChecks checksOut
           , checksGates = gates
           , checksNotes = notes
+          , checksUnread = coUnread checksOut
           , checksReportHash = reqsHash reqs
           , checksUnchanged = isUnchanged start (reqsHash reqs)
           }

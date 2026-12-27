@@ -31,6 +31,7 @@ import Dfreview.Types.Artifacts
   , InvestigateArtifact (..)
   , Spend
   , StaticAnalysisArtifact (..)
+  , UnreadRepo (..)
   , noSpend
   )
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
@@ -126,6 +127,7 @@ checks state =
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
     , checksNotes = []
+    , checksUnread = []
     , checksReportHash = "hash"
     , checksUnchanged = False
     }
@@ -568,6 +570,19 @@ spec = do
       let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True True at))
           guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)
       guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch at the delivery report's last change on 2026-01-01, a guess) · Started by"
+
+    it "says in the header why the code checks could not read a delivered repository, for each one they could not read, and links no address in the reason" $ do
+      let docs = target{targetRepo = "acme/docs", targetHow = "head of the default branch", targetGuessed = True}
+          delivered = (checksContext (checks Open)){contextTargets = [target, docs]}
+          unreadBody problems = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = delivered, checksUnread = problems}} (rechecked verdicts)
+          noDocs = UnreadRepo{unreadRepo = "acme/docs", unreadWhy = "GitHub answered 404"}
+          saysNoDocs = "`acme/docs` at `0123456789ab` (head of the default branch, a guess; the code checks could not read its code: GitHub answered 404) · Started by"
+      unreadBody [noDocs]
+        `shouldSatisfy` T.isInfixOf ("Delivered: `acme/sdk` at `0123456789ab` (release v1.0.0 named in the delivery report), " <> saysNoDocs)
+      unreadBody [noDocs, UnreadRepo{unreadRepo = "acme/sdk", unreadWhy = "the archive is larger than the review reads"}]
+        `shouldSatisfy` T.isInfixOf ("(release v1.0.0 named in the delivery report; the code checks could not read its code: the archive is larger than the review reads), " <> saysNoDocs)
+      unreadBody [noDocs{unreadWhy = "could not read https://codeload.github.com/acme/docs/tar.gz/0123456789abcdef within 120 seconds"}]
+        `shouldSatisfy` T.isInfixOf "its code: could not read https:\x200b//codeload.github.com/acme/docs/tar.gz/0123456789abcdef within 120 seconds) · Started by"
 
     it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that neither passed nor failed" $ do
       let ci = (check Map.empty "MS-CI" Unverified "acme/sdk CI at 0123456789ab" "The project's own CI at 0123456789ab has 1 of 2 check runs not passing: build"){checkAtGuess = True}

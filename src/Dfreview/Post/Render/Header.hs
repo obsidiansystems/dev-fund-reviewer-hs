@@ -1,10 +1,12 @@
 -- | The header of the bot's comment: what the review is of, whose report
 -- it read when a @/verify@ linked its author to the grant, or left unread
--- when its author is not linked to it, what was delivered and which other
--- linked repositories were not read, who started it, and the fixed
--- disclaimer with the model and the bot's commit.
+-- when its author is not linked to it, what was delivered and why the code
+-- of a delivered repository could not be read, which other linked
+-- repositories were not read, who started it, and the fixed disclaimer with
+-- the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
+import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
@@ -13,7 +15,7 @@ import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead)
 import Dfreview.Text (code, cut, more, sentenceList, upTo)
-import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..), UnreadRepo (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
 import Dfreview.Types.State (BotState (..))
@@ -67,7 +69,8 @@ reportLine review
 
 -- | What was delivered: each delivered repository at its commit, in the
 -- header's words. A commit the report named by no version of its own is
--- marked as a guess. With no report read, what was delivered is not known.
+-- marked as a guess, and where the code checks could not read the code, the
+-- reason follows. With no report read, what was delivered is not known.
 deliveredLine :: ReviewData -> Text
 deliveredLine review = "Delivered: " <> listed
   where
@@ -75,7 +78,8 @@ deliveredLine review = "Delivered: " <> listed
       | not (null targets) = T.intercalate ", " (map atCommit targets)
       | reportRead review = "no repository was identified"
       | otherwise = "not known"
-    targets = contextTargets (checksContext (reviewChecks review))
+    checks = reviewChecks review
+    targets = contextTargets (checksContext checks)
     atCommit target =
       codeOf (targetRepo target)
         <> " at `"
@@ -83,7 +87,9 @@ deliveredLine review = "Delivered: " <> listed
         <> "` ("
         <> plain 400 (targetHow target)
         <> (if targetGuessed target then ", a guess" else "")
+        <> foldMap notRead (find ((== targetRepo target) . unreadRepo) (checksUnread checks))
         <> ")"
+    notRead unread = "; the code checks could not read its code: " <> plain 200 (unreadWhy unread)
 
 -- | The repositories the report links as code whose code the review did
 -- not read: not taken as delivered, past the limit, or with no commit read.

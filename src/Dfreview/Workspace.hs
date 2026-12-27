@@ -28,6 +28,7 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Http (Http (..), Response (..), httpGet)
 import Dfreview.Markdown (shownChars, shownFile)
 import Dfreview.Text (linesOf)
+import Dfreview.Types.Artifacts (UnreadRepo (..))
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Workspace.Archive (ArchiveLimits (..), unpackArchive)
 import System.Directory
@@ -136,7 +137,7 @@ unpack http folder repo sha = do
     Left why -> pure (Left why)
     Right response
       | responseStatus response /= 200 ->
-          pure (Left ("codeload answered " <> T.pack (show (responseStatus response))))
+          pure (Left ("GitHub answered " <> T.pack (show (responseStatus response))))
       | responseCut response -> pure (Left "the archive is larger than the review reads")
       | otherwise -> do
           removePathForcibly staging
@@ -264,5 +265,5 @@ workspaceSearch ws repo words' = case workspaceFiles ws repo of
           ]
 
 -- | Repositories that could not be read, each with why.
-workspaceProblems :: Workspace -> [(Text, Text)]
-workspaceProblems = Map.toList . workspaceWhy
+workspaceProblems :: Workspace -> [UnreadRepo]
+workspaceProblems = map (uncurry UnreadRepo) . Map.toList . workspaceWhy

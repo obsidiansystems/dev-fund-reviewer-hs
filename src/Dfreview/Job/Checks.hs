@@ -3,7 +3,8 @@
 -- | The checks step: resolve the delivered commits, unpack the delivered
 -- code, and run every code check. It receives a @ChecksInput@ assembled
 -- by the orchestrator and returns the assembled context, all check
--- results, and the notes produced here.
+-- results, the repositories whose code could not be read, and the notes
+-- produced here.
 module Dfreview.Job.Checks
   ( ChecksInput (..)
   , ChecksOutput (..)
@@ -40,6 +41,7 @@ import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
 import Dfreview.Text (day, failureLine, mentioned, plural, sentenceList)
+import Dfreview.Types.Artifacts (UnreadRepo)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -81,11 +83,13 @@ data ChecksInput = ChecksInput
   }
 
 -- | What the checks step returns: the assembled context (with resolved
--- targets), all check results with 'atGuess' applied, and the notes
+-- targets), all check results with 'atGuess' applied, the delivered
+-- repositories whose code could not be read, each with why, and the notes
 -- produced here.
 data ChecksOutput = ChecksOutput
   { coContext :: Context
   , coChecks :: [Check]
+  , coUnread :: [UnreadRepo]
   , coNotes :: [Text]
   }
 
@@ -127,12 +131,12 @@ collectChecks input = do
           <> hiddenChecks checkInput
           <> usageChecks checkInput
           <> ioChecks
-      notes = map problemNote (workspaceProblems workspace) <> guessNotes targets
   pure
     ChecksOutput
       { coContext = context
       , coChecks = map (atGuess targets) allChecks
-      , coNotes = notes
+      , coUnread = workspaceProblems workspace
+      , coNotes = guessNotes targets
       }
 
 -- | The delivered repositories whose delivered commit is known, which the
@@ -337,11 +341,6 @@ atGuess targets c
 -- or holds a posted log to it, and so is a guess whenever every target is.
 treeRules :: [Text]
 treeRules = ["MS-FILES", "MS-LICENSE", "MS-CI", "MS-NAMES", "AT-TRACE"]
-
--- | Why a repository's delivered code could not be read.
-problemNote :: (Text, Text) -> Text
-problemNote (repo, why) =
-  "The delivered code of " <> repo <> " could not be read: " <> why
 
 -- | Why the review names repositories whose delivered version is not fixed.
 guessNotes :: [Target] -> [Text]
