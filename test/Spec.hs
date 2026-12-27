@@ -51,7 +51,6 @@ import Dfreview.Evidence.DecideSpec qualified
 import Dfreview.Evidence.KindsSpec qualified
 import Dfreview.Evidence.SignalsSpec qualified
 import Dfreview.FingerprintSpec qualified
-import Dfreview.Gates.BoardSpec qualified
 import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
@@ -209,7 +208,6 @@ main = hspec $ do
   Dfreview.Evidence.KindsSpec.spec
   Dfreview.Evidence.SignalsSpec.spec
   Dfreview.FingerprintSpec.spec
-  Dfreview.Gates.BoardSpec.spec
   Dfreview.Gates.ChampionSpec.spec
   Dfreview.Gates.ConfigSpec.spec
   Dfreview.Gates.DepsSpec.spec

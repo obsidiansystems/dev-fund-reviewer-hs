@@ -1,11 +1,13 @@
 -- | The Dev Fund Milestones board, and the one thing the bot may do to it:
 -- set the Status of a milestone issue to one of the two columns that ask
 -- people to look. This module decides that from what was read; the reads
--- and the write are in "Dfreview.Board.GitHub".
+-- and the write are in "Dfreview.Board.GitHub". The gate on the champion's
+-- endorsement decides from the same view of the board.
 module Dfreview.Board
   ( BoardDecision (..)
   , BoardReason (..)
   , BoardView (..)
+  , BoardRead
   , StatusChange (..)
   , decideStatus
   , describeDecision
@@ -69,6 +71,10 @@ data BoardView = BoardView
   -- this from @final.json@; 'Nothing' counts as unchanged.
   }
   deriving stock (Eq, Show)
+
+-- | The board as the gates get it: the view, or why it could not be read, in
+-- words for the review.
+type BoardRead = Either Text BoardView
 
 -- | What to do with the item.
 data BoardDecision

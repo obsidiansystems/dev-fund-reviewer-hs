@@ -17,8 +17,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (UTCTime)
-import Dfreview.Config (Root, rootFile)
-import Dfreview.Gates.Champion (ChampionFacts (..), championGate, gather)
+import Dfreview.Board.GitHub (readForGates)
+import Dfreview.Config (Root, loadBoardConfig, rootFile)
+import Dfreview.Gates.Champion (ChampionFacts (..), championGate, commentSigns)
 import Dfreview.Gates.Config (GateEntry (..), GateList (..), knownGateIds, knownGateTitle, parseGateList)
 import Dfreview.Gates.Deps (depsGate)
 import Dfreview.Gates.Deps.Find (findLinkedPrs, findPriorRefs)
@@ -118,15 +119,17 @@ runGate env entry = case gateEntryId entry of
 
 -- | The champion gate's facts: the board, the comments, the report.
 championFacts :: GateEnv -> IO ChampionFacts
-championFacts env =
-  gather
-    (gateGitHub env)
-    (gateRoot env)
-    (gateIssue env)
-    (gateComments env)
-    (gateDelivery env)
-    (gateChampions env)
-    (Just (gateGrantees env))
+championFacts env = do
+  config <- loadBoardConfig (gateRoot env)
+  board <- readForGates (gateGitHub env) config (issueNumber (gateIssue env))
+  pure
+    ChampionFacts
+      { champChampions = gateChampions env
+      , champBoard = board
+      , champLatestReport = latestReport (gateDelivery env)
+      , champComments = commentSigns (gateComments env)
+      , champGrantees = Just (gateGrantees env)
+      }
 
 -- | The vote gate's facts: the issue's labels and comments, and the
 -- proposal PR's labels.
