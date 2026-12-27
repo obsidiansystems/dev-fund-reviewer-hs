@@ -116,7 +116,7 @@ Measurements with a cutoff skip the gates entirely. The gates read the issue in 
 
 The gate results play no part in how a daily run finds a change. `checksReportHash` is a hash of the issue's body and its delivery comments, and `checksUnchanged` says that a daily run found it as the posted review left it. When only the gates have changed, the daily pass starts no review.
 
-The raw data gates consume — the issue, all pre-cutoff comments, and the loaded spec — is gathered by `collectForGates` inside `RequirementsCollection`. `StaticAnalysis` extracts those fields from `CollectedRequirements` and passes them to `collectGates`.
+The raw data gates consume — the issue, all pre-cutoff comments, and the loaded spec — is gathered by `collectForGates` inside `RequirementsCollection`. `StaticAnalysis` extracts those fields from `CollectedRequirements` and passes them to `collectGates`, together with the board from `board.json` when the writer has read it.
 
 ---
 

@@ -23,7 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
 import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), decideStatus, describeReason)
-import Dfreview.Board.GitHub (readBoard, setStatus)
+import Dfreview.Board.GitHub (readBoard, readForGates, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
 import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
 import Dfreview.Regex (Regex, matches, regex)
@@ -121,8 +121,9 @@ ensureStart bot start = do
     unless (run == Just (show (runId (startRun start)))) $
       fail ("start.json is of run " <> show (runId (startRun start)) <> ", not of this run")
 
--- | Post or edit the start's status comment and add the reaction to the
--- comment that started the run. Returns one line per write.
+-- | Post or edit the start's status comment, add the reaction to the
+-- comment that started the run, and read the board for the gates. Returns
+-- one line for each.
 writeStart :: GitHub -> FilePath -> IO [Text]
 writeStart gh dir = do
   config <- writerConfig
@@ -146,7 +147,23 @@ writeStart gh dir = do
     Just reaction -> do
       ensureReaction start reaction
       addReaction gh (startIssue start) reaction "the comment that started the run"
-  pure (commentWrites <> reactionWrites)
+  boardLines <- maybe (pure []) (boardForGates config (startIssue start) dir) =<< withBoardToken gh
+  pure (commentWrites <> reactionWrites <> boardLines)
+
+-- | Read the board and write @board.json@ for the gates, whose job has no
+-- token that reads it. A read that fails stops nothing: the file then says
+-- why, and so does the gate on the champion's endorsement.
+boardForGates :: BoardConfig -> Int -> FilePath -> GitHub -> IO [Text]
+boardForGates config issue dir boardGh = do
+  board <- readForGates boardGh config issue
+  _ <- writeArtifact dir Board board
+  pure [either ("the board for the gates was not read: " <>) (const "the board was read for the gates") board]
+
+-- | This GitHub with the board's own token, when the job has one.
+withBoardToken :: GitHub -> IO (Maybe GitHub)
+withBoardToken gh = do
+  token <- mfilter (not . null) <$> lookupEnv "DFREVIEW_BOARD_TOKEN"
+  pure ((\value -> gh{gitHubToken = Just (T.pack value)}) <$> token)
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
 -- when GitHub refuses the review's comment (and the job then fails) or
@@ -265,11 +282,10 @@ writeBoard :: GitHub -> BoardConfig -> FinalArtifact -> IO Text
 writeBoard gh config final = case finalBoard final of
   Nothing -> pure "The run leaves the Status as it is."
   Just wanted -> do
-    token <- mfilter (not . null) <$> lookupEnv "DFREVIEW_BOARD_TOKEN"
-    case token of
+    given <- withBoardToken gh
+    case given of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
-      Just value -> do
-        let boardGh = gh{gitHubToken = Just (T.pack value)}
+      Just boardGh -> do
         (ids, seen) <- readBoard boardGh config (finalIssue final) >>= checkOrFail "the board was not written"
         -- a person's move of the Status stands until the report changes after it
         case decideStatus config seen{viewReportChangedAt = finalReportChangedAt final} (Just wanted) of

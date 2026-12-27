@@ -17,6 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (UTCTime)
+import Dfreview.Board (BoardRead)
 import Dfreview.Board.GitHub (readForGates)
 import Dfreview.Config (Root, loadBoardConfig, rootFile)
 import Dfreview.Gates.Champion (ChampionFacts (..), championGate, commentSigns)
@@ -39,6 +40,9 @@ data GateEnv = GateEnv
   { gateRoot :: Root
   , gateGitHub :: GitHub
   , gateIssue :: Issue
+  , gateBoard :: Maybe BoardRead
+  -- ^ The board as an earlier job read it. The gates read it themselves
+  -- when no job did.
   , gateComments :: [Comment]
   , gateSpec :: Spec
   , gateDelivery :: [ReportComment]
@@ -120,8 +124,7 @@ runGate env entry = case gateEntryId entry of
 -- | The champion gate's facts: the board, the comments, the report.
 championFacts :: GateEnv -> IO ChampionFacts
 championFacts env = do
-  config <- loadBoardConfig (gateRoot env)
-  board <- readForGates (gateGitHub env) config (issueNumber (gateIssue env))
+  board <- maybe readNow pure (gateBoard env)
   pure
     ChampionFacts
       { champChampions = gateChampions env
@@ -130,6 +133,10 @@ championFacts env = do
       , champComments = commentSigns (gateComments env)
       , champGrantees = Just (gateGrantees env)
       }
+  where
+    readNow = do
+      config <- loadBoardConfig (gateRoot env)
+      readForGates (gateGitHub env) config (issueNumber (gateIssue env))
 
 -- | The vote gate's facts: the issue's labels and comments, and the
 -- proposal PR's labels.

@@ -56,6 +56,7 @@ import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
 import Dfreview.Gates.FactsSpec qualified
 import Dfreview.Gates.VoteSpec qualified
+import Dfreview.GatesSpec qualified
 import Dfreview.GitHubSpec qualified
 import Dfreview.GranteesSpec qualified
 import Dfreview.Host.Admin.CheckSpec qualified
@@ -213,6 +214,7 @@ main = hspec $ do
   Dfreview.Gates.DepsSpec.spec
   Dfreview.Gates.FactsSpec.spec
   Dfreview.Gates.VoteSpec.spec
+  Dfreview.GatesSpec.spec
   Dfreview.GitHubSpec.spec
   Dfreview.GranteesSpec.spec
   Dfreview.Host.Admin.CheckSpec.spec

@@ -14,11 +14,14 @@ module Dfreview.Board
   , describeReason
   ) where
 
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Dfreview.Config (BoardConfig (..))
+import Dfreview.Json (recordOptions)
 import Dfreview.Types.Writes (BoardOutcome (..))
+import GHC.Generics (Generic)
 
 -- | Why the bot leaves the Status as it is.
 data BoardReason
@@ -54,7 +57,10 @@ data StatusChange = StatusChange
   , statusChangeTo :: Text
   -- ^ The column the item was moved to.
   }
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON StatusChange where toJSON = genericToJSON (recordOptions "statusChange")
+instance FromJSON StatusChange where parseJSON = genericParseJSON (recordOptions "statusChange")
 
 -- | What the reads got of the issue, its item and the history that matters.
 data BoardView = BoardView
@@ -70,7 +76,10 @@ data BoardView = BoardView
   -- ^ When the delivery report was last posted or edited. The writer fills
   -- this from @final.json@; 'Nothing' counts as unchanged.
   }
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON BoardView where toJSON = genericToJSON (recordOptions "view")
+instance FromJSON BoardView where parseJSON = genericParseJSON (recordOptions "view")
 
 -- | The board as the gates get it: the view, or why it could not be read, in
 -- words for the review.

@@ -6,9 +6,10 @@ module Dfreview.Job.StaticAnalysis (staticAnalysisJob) where
 import Control.Monad (void)
 import Data.Text (Text)
 import Dfreview.Artifact (Name (..), writeOutput)
+import Dfreview.Board (BoardRead)
 import Dfreview.Config.Limits (limitsReads)
 import Dfreview.Job.Checks (ChecksInput (..), ChecksOutput (..), collectChecks)
-import Dfreview.Job.Env (Env (..), readInput, writeResult)
+import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Job.Gates (GatesInput (..), collectGates)
 import Dfreview.Job.RequirementsCollection (CollectedRequirements (..), collectRequirements)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
@@ -23,8 +24,9 @@ import Dfreview.Types.Writes (StartArtifact (..))
 staticAnalysisJob :: Env -> IO StaticAnalysisArtifact
 staticAnalysisJob env = do
   start <- readInput env Start
+  board <- readOptionalInput env Board
   reqs <- collectRequirements env start
-  (gates, gateNotes) <- collectGates (gatesInputOf env start reqs)
+  (gates, gateNotes) <- collectGates (gatesInputOf env start board reqs)
   checksOut <- collectChecks (checksInputOf env reqs)
   let notes = reqsNotes reqs <> gateNotes <> coNotes checksOut
       artifact =
@@ -58,14 +60,16 @@ writeOutputs env artifact = do
   writeOutput "unchanged" (if checksUnchanged artifact then "true" else "false")
 
 -- | Assemble the input for the gates step from the environment, the start
--- artifact, and the collected requirements.
-gatesInputOf :: Env -> StartArtifact -> CollectedRequirements -> GatesInput
-gatesInputOf env start reqs =
+-- artifact, the board when the writer read it, and the collected
+-- requirements.
+gatesInputOf :: Env -> StartArtifact -> Maybe BoardRead -> CollectedRequirements -> GatesInput
+gatesInputOf env start board reqs =
   GatesInput
     { giRoot = envRoot env
     , giGitHub = envGitHub env
     , giStart = start
     , giIssue = reqsIssue reqs
+    , giBoard = board
     , giComments = reqsAllComments reqs
     , giSpec = reqsSpec reqs
     , giReports = reqsReports reqs

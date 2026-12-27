@@ -1,5 +1,5 @@
 -- | Tests of the champion gate's pure decision.
-module Dfreview.Gates.ChampionSpec (spec) where
+module Dfreview.Gates.ChampionSpec (spec, readableBoard) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -245,6 +245,7 @@ factsWith =
     , champGrantees = Just []
     }
 
+-- | What the board read gives for a milestone in progress that no one moved.
 readableBoard :: BoardView
 readableBoard =
   BoardView
