@@ -12,13 +12,13 @@ import Data.List (find, isSuffixOf, partition)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (fileUrl)
+import Dfreview.Checks.Input (failedDetail, fileUrl)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, capture, filledGroups, matches, regex, regexI)
 import Dfreview.Spec.Page (leadOf)
 import Dfreview.Text (cut, firstWithin, isAre, linesOf, plural, sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingDetail, foldedDetail)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 
 -- | The languages whose tests are read.
@@ -79,8 +79,7 @@ testsVerdict rules target skips =
     testsNeeding name = testsAmong (filter ((== name) . skipName) skips)
     several = length names > 1
     them = if several then "them" else "it"
-    shown = if targetGuessed target then foldedDetail else findingDetail
-    detail = firstWithin shown [byFile True, byFile False] inAll
+    detail = firstWithin (failedDetail target) [byFile True, byFile False] inAll
     byFile named = T.intercalate "; " (map (testsOf named) (nubOrd (map testsNeeding names))) <> notGiven
     inAll =
       needed names

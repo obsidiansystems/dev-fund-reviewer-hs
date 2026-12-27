@@ -1,5 +1,5 @@
 -- | What every code check is given, and what several of them share.
-module Dfreview.Checks.Input (CheckInput (..), reportText, packageHistory, deliveredTrees, unreadRepos, allTreesRead, lineFinding, markGuess, fileUrl) where
+module Dfreview.Checks.Input (CheckInput (..), reportText, packageHistory, deliveredTrees, unreadRepos, allTreesRead, lineFinding, markGuess, failedDetail, fileUrl) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -11,7 +11,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
 import Dfreview.Registry (Published (..), versionHistory)
-import Dfreview.Types.Check (Check (..), RuleId, Status (..))
+import Dfreview.Types.Check (Check (..), RuleId, Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Verify.Claims.Common (blobUrl)
@@ -76,6 +76,11 @@ lineFinding rules rule number rest = (check rules rule Fail line (line <> rest))
 -- guess.
 markGuess :: [(Target, Maybe [FilePath])] -> Check -> Check
 markGuess trees c = c{checkAtGuess = any (targetGuessed . fst) trees}
+
+-- | The most characters of a failed check's detail that the posted comment
+-- shows. A check at a guessed commit stands in a fold, any other is a finding.
+failedDetail :: Target -> Int
+failedDetail target = if targetGuessed target then foldedDetail else findingDetail
 
 -- | GitHub's page of a file at the delivered commit, or of a line of it in
 -- the plain view, the only one that shows a Markdown file's lines.
