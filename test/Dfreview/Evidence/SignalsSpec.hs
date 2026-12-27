@@ -197,11 +197,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
   describe "the signal that the report's links open" $
-    it "names a link that is gone or asks for a sign-in, and passes over one that could not be read" $ do
+    it "names a link that is gone, one to a file that a guessed commit lacks or one that asks for a sign-in, and passes over one that could not be read" $ do
       let linkFound status detail = check mempty "MS-EVIDENCE" status "https://acme.io/guide" detail
           linksOpen found = signal SignalLinksOpen (factsOf (reviewOf [] "" []) [found])
       linksOpen (linkFound Fail "The delivery report cites it, but the page is gone.")
         `shouldBe` No "https://acme.io/guide: The delivery report cites it, but the page is gone."
+      linksOpen (linkFound Unverified "The delivery report names this path, which is not in acme/sdk at abc1234def56."){checkCode = Just Absent}
+        `shouldBe` No "https://acme.io/guide: The delivery report names this path, which is not in acme/sdk at abc1234def56."
       linksOpen (linkFound Unverified "the page asks for a sign-in"){checkCode = Just SignIn}
         `shouldBe` No "https://acme.io/guide asks for a sign-in"
       linksOpen (linkFound Unverified "the page answered 503") `shouldBe` Yes "links that open"
@@ -1083,10 +1085,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter ((/= No "No registry URL or package version is given.") . answerTo SignalPackagePublished) ["The CLI is published to npm, pinned per release (Splice 0.6.6 in this build).", "The library is released with 98.75 percent coverage."]
         `shouldBe` []
 
-  describe "the signals that the files the report names are delivered and the versions it names are published" $
+  describe "the signals that the files the report names are delivered and the versions it names are published" $ do
     it "give the failed check as the reason, not a passing one before it" $
-      [signal which (factsOf (reviewOf ["Publish `@acme/cli` on npm."] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", (check Map.empty rule Fail "acme/cli" "It is not there."){checkPackage = Just "@acme/cli"}]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
+      [signal which (factsOf (reviewOf ["Publish `@acme/cli` on npm."] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", (check Map.empty rule Fail "acme/cli" "It is not there."){checkCode = Just Absent, checkPackage = Just "@acme/cli"}]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
         `shouldBe` [No "It is not there.", No "It is not there."]
+
+    it "name the files that a check found absent without failing, as at a guessed commit, and none that a check left open" $ do
+      let paths status = check Map.empty "MS-FILES" status "1 path"
+          beside code = signal SignalNamedFiles (factsOf (reviewOf [] "" []) [paths Pass "docs/guide.md is there.", (paths Unverified "docs/faq.md is not there."){checkCode = code}])
+      map beside [Just Absent, Nothing] `shouldBe` [No "docs/faq.md is not there.", Yes "the files the report names"]
+      signal SignalNamedFiles (factsOf (reviewOf [] "" []) [paths Unverified "docs/faq.md may be a file that a build writes."]) `shouldBe` CannotTell
 
   describe "the signal that the report says where the tests run or what they cover" $ do
     it "finds a CI run and a test count" $

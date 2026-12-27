@@ -16,7 +16,7 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (groupBy, partition)
+import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -159,7 +159,8 @@ evidenceMap facts
     count = T.pack . show . length
 
 -- | No link the checks opened is closed to a reader: no failed or private
--- MS-EVIDENCE check.
+-- MS-EVIDENCE check, and none that found a file or a folder absent at a
+-- guessed commit, where that is no failure ('namedFiles').
 linksOpen :: Facts -> Answer
 linksOpen facts = case problems of
   [] -> Yes "links that open"
@@ -167,10 +168,10 @@ linksOpen facts = case problems of
   where
     evidence = checksOf facts "MS-EVIDENCE"
     problems = mapMaybe problem evidence
-    problem check = case checkStatus check of
-      Fail -> Just (checkSubject check <> ": " <> checkDetail check)
-      Unverified | checkCode check == Just SignIn -> Just (checkSubject check <> " asks for a sign-in")
-      _ -> Nothing
+    problem check@Check{checkSubject = address, checkCode = code}
+      | checkStatus check == Fail || code == Just Absent = Just (address <> ": " <> checkDetail check)
+      | code == Just SignIn = Just (address <> " asks for a sign-in")
+      | otherwise = Nothing
 
 -- | The report links the merged amendment to the proposal, or a pull
 -- request of the Fund other than the proposal's own.
@@ -290,10 +291,11 @@ beforeNumber :: Text
 beforeNumber = "\\s*(?:version\\s*)?(?::\\s*)?(?:>=?\\s*)?v?"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
--- failure says which are not.
+-- check that found some absent says which are not. At a guessed commit that
+-- is no failure, but the files are asked for all the same.
 namedFiles :: Facts -> Answer
 namedFiles facts
-  | Just why <- failureOf facts "MS-FILES" = No why
+  | Just gone <- find ((== Just Absent) . checkCode) (checksOf facts "MS-FILES") = No (checkDetail gone)
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 

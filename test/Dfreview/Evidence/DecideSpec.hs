@@ -9,6 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..), ChecklistItem (..), loadChecklist)
 import Dfreview.Evidence.Decide (Ask (..), asksOf, decide, stopsReview)
+import Dfreview.Job.Checks (atGuess)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
@@ -168,10 +169,9 @@ anUnfinishedMap = aFinishedMap{evidenceMapFinished = False}
 -- may be private.
 decideCiting :: Checklist -> [ClaimInput] -> Text -> Completeness
 decideCiting list cited body =
-  decide list theContext{contextDelivery = [aComment{reportBody = body}]} [gone theFix, gone theRelease, missing, notShown] (Just mapped)
+  decide list theContext{contextDelivery = [aComment{reportBody = body}]} [gone theFix, gone theRelease, noGuide, notShown] (Just mapped)
   where
     gone url = (check mempty "MS-EVIDENCE" Fail url "The delivery report cites it, but GitHub does not have it."){checkCode = Just Absent}
-    missing = (check mempty "MS-FILES" Fail "1 path" "The delivery report names docs/guide.md, which is not in acme/sdk at abc1234def56."){checkCode = Just Absent}
     notShown = (check mempty "MS-EVIDENCE" Unverified theOtherFix "GitHub does not show this repository; it may be private."){checkCode = Just MaybePrivate}
     claims = zipWith aClaim ["d1e001", "d1e002"] cited
     mapped =
@@ -182,6 +182,10 @@ decideCiting list cited body =
             ]
         , evidenceMapClaims = claims
         }
+
+-- | The check that found @docs/guide.md@ gone.
+noGuide :: Check
+noGuide = (check mempty "MS-FILES" Fail "1 path" "The delivery report names docs/guide.md, which is not in acme/sdk at abc1234def56."){checkCode = Just Absent}
 
 -- | The links that the reports for 'decideCiting' give.
 theFix, theRelease, theOtherFix :: Text
@@ -280,6 +284,12 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     missingFiles [firstLine] "The guide is in `docs/guide.md`. <!-- https://acme.example/guide -->" `shouldBe` [(Missing, True)]
     missingFiles [firstLine] "The guide is in `docs/guide.md` and at https://acme.example/guide" `shouldBe` [(Missing, False)]
     missingFiles [firstLine, ReportText 0 2 2] ("The guide is in `docs/guide.md`.\nThe fix is in " <> theFix) `shouldBe` [(Missing, False)]
+
+  it "asks for a file that a guessed commit lacks without blocking on EC-03, though it was a criterion's only evidence" $ do
+    list <- theChecklist
+    let guessed = theContext{contextDelivery = [aComment{reportBody = "The guide is in `docs/guide.md`."}], contextTargets = [aGuessedTarget]}
+        complete = decide list guessed [atGuess [aGuessedTarget] noGuide] (Just aFinishedMap{evidenceMapClaims = [aClaim "d1e001" firstLine]})
+    [(checkedState item, checkedBlocks item) | item <- completenessItems complete, checkedId item == "EC-03"] `shouldBe` [(Missing, False)]
 
   it "decides a criterion by the evidence map, each time with the reason: undecided when the map was not made or did not finish, and else as the map says" $ do
     list <- theChecklist
