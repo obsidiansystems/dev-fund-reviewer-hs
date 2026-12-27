@@ -318,6 +318,9 @@ spec = do
           listed = fmap (reportRun "8" 5 :) <$> listing [8, 6]
       startGo <$> withinDailyLimits 4 readable listed `shouldReturn` True
       startReason <$> withinDailyLimits 3 readable listed `shouldReturn` reached
+      -- the state cannot be read, and the list shows that run 8 came after the first /verify and before the second
+      mapM (\seconds -> startReason <$> withinDailyLimits 3 facts{startFactsComments = [report, verifyBy "reviewer" seconds]} listed) [-60, 60]
+        `shouldReturn` [reached, "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC."]
       artifact <- withinDailyLimits 3 facts listed
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6])
       fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) reached)
@@ -336,6 +339,26 @@ spec = do
       artifact <- withinDailyLimits 2 asked (fmap (reportRun "8" 5 :) <$> listing [8, 6])
       startReason artifact `shouldBe` "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC."
       startReaction artifact `shouldBe` Just (Reaction 101 "confused")
+      -- the run of a report edit that replaced the /verify's says the same, and puts no reaction on the report
+      replacing <- withinDailyLimits 2 asked{startFactsOptions = options{optTrigger = ByReportEdit}} (listing [8, 6])
+      (startReason replacing, startReaction replacing) `shouldBe` (startReason artifact, Nothing)
+
+    it "does in a run that replaced it what a listed reviewer's /verify asks that is newer than the issue's last run" $ do
+      let startedOn given comments = withinDailyLimits 30 given{startFactsOptions = options{optTrigger = ByReportEdit}, startFactsComments = report : comments} (listing [])
+          startedWith = startedOn readable
+          -- the state also holds a run an hour before run 4
+          withOlderRun = readable{startFactsWho = baseWho{whoState = held{stateRuns = stateRuns held <> [RunEntry 3 (addUTCTime (-3600) at) (Just "grantee") ByReport True False]}}}
+          request artifact = (startReason artifact, runForce (startRun artifact), runCharged (startRun artifact), startReaction artifact)
+          own = ("Delivery report edited by `grantee`.", False, True, Nothing)
+      request <$> startedWith [verifyBy "reviewer" 60] `shouldReturn` ("`/verify` by `reviewer`.", True, False, Just (Reaction 101 "eyes"))
+      -- of two, the last, also when the grantee wrote one after it
+      startReaction <$> startedWith [verifyBy "reviewer" 60, (verifyBy "reviewer" 120){commentId = 102}, (verifyBy "grantee" 180){commentId = 103}] `shouldReturn` Just (Reaction 102 "eyes")
+      -- one that run 4 answered, though it is newer than the run before; a grantee's own; and an outsider's
+      mapM (fmap request . startedOn withOlderRun . pure) [verifyBy "reviewer" (-60), verifyBy "grantee" 60, verifyBy "other" 60] `shouldReturn` [own, own, own]
+      -- without a run in the state nothing shows which were answered
+      request <$> startedOn factsWithoutComment [verifyBy "reviewer" 60] `shouldReturn` own
+      -- a run that something forces does what it was started for
+      request <$> withinDailyLimits 30 readable{startFactsOptions = options{optMode = Measure}, startFactsComments = [report, verifyBy "reviewer" 60]} (listing []) `shouldReturn` ("Measurement run by `grantee`", True, False, Nothing)
 
     it "starts a /verify by the comment the dispatch names, and only when the dispatch's actor wrote it" $ do
       let commandBy author = readable{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer"}, startFactsComments = [report{commentId = 99, commentAuthor = "reviewer", commentBody = "/verify"}, report{commentAuthor = author, commentBody = "/verify"}]}

@@ -46,7 +46,7 @@ import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginF
 import Dfreview.Trigger.History (WorkflowRun, capRefusal, dispatchedBefore, readRunsOfDay, rebuiltState)
 import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusAndState, withStatusLine)
 import Dfreview.Types.People (FundLists (..), Tagging (..))
-import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
+import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import System.Environment (lookupEnv)
@@ -168,12 +168,29 @@ withinDailyLimits cap facts readRuns = case decideStart facts of
   where
     options = startFactsOptions facts
 
--- | The start's own decision on the run that the dispatch names.
+-- | The start's own decision on the run that the dispatch names. A run that
+-- nothing forces does what the last @/verify@ of a listed reviewer asks that
+-- no run has answered: GitHub cancels a run that waits for the issue when a
+-- newer one is dispatched. When the run of that @/verify@ still waits behind
+-- this one, the review is made twice, and no @/verify@ is lost.
 decideStart :: StartFacts -> Decision
-decideStart facts = redecide (startFactsWho facts) (optTrigger options) (optActor options) comment (optMode options)
+decideStart facts
+  | forced own = own
+  | otherwise = fromMaybe own (find forced (map asked (reverse unanswered)))
   where
     options = startFactsOptions facts
+    who = startFactsWho facts
+    own = redecide who (optTrigger options) (optActor options) comment (optMode options)
     comment = startingComment (optActor options) (startFactsComments facts) (optComment options)
+    forced = \case
+      Start request -> requestForce request
+      _ -> False
+    asked command = redecide who ByCommand (Just (commentAuthor command)) (Just (commentId command, commentBody command)) Review
+    -- the state holds the run of every review that started, and an empty one,
+    -- as after the bot comment was deleted, does not tell what was answered
+    unanswered = case stateRuns (whoState who) of
+      [] -> []
+      runs -> [written | written <- startFactsComments facts, all ((< commentCreatedAt written) . entryAt) runs]
 
 -- | The facts with a state rebuilt from the issue's runs among these, when
 -- the bot comment's cannot be read. The comment gets the new state line, so
