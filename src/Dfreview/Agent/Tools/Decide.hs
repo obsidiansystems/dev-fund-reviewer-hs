@@ -239,7 +239,12 @@ requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    ( "Build, test or run the delivered code in the test environment. The review runs each delivered repository's own build and tests by itself, so ask for the other steps the team describes. "
+    ( "Build, test or run the delivered code in the test environment. "
+        <> "The review runs the plain build and test commands of each delivered repository by itself, such as `cargo test --workspace`, "
+        <> "`go test ./...` or `dpm build && dpm test` in its root, so do not ask for one of these again. "
+        <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, or with localnet for tests that skip without a node. "
+        <> "When a root holds projects of two or more of Node.js, Rust, Python and Go, the review runs only the first in this order, so ask for the tests of the others. "
+        <> "Ask for the other steps the team describes. "
         <> "Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
         <> runNote
         <> ". The templates:\n"

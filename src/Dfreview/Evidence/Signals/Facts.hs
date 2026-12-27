@@ -251,11 +251,14 @@ codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern) (codeT
 stepsIn :: Text -> Maybe Text
 stepsIn text = commandOf text <|> codeCommandOf text
 
+-- | A build or test command in the case in which it is typed, so the title
+-- "Daml build" of a table row is none. A script of a package counts when
+-- one part of its name is build or test, as in @pnpm daml:build@.
 commandPattern :: Regex
 commandPattern =
-  regexI
+  regex
     ( "\\b(?:dpm|daml)\\s+(?:build|test|sandbox|start)\\b"
-        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:build|test|t|run\\s+[\\w:.-]+)\\b"
+        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:(?:[\\w.-]+:)*(?:build|test)(?::[\\w.-]+)*|t|run\\s+[\\w:.-]+)\\b"
         <> "|\\bdeno\\s+(?:test|run|task\\s+[\\w:.-]+)\\b"
         <> "|\\bcargo\\s+(?:build|test|run|nextest)\\b"
         <> "|\\bgo\\s+(?:test|build|run)\\b"

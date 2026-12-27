@@ -135,7 +135,7 @@ Steps 1 and 2 are for a person: `read_page` does not open another issue, pull re
 1. Load the proposal as merged plus every later PR editing its file. Use the latest criteria, deadlines and CC amounts.
 2. Find all milestone issues for the grant (auto and manual titles) and read the full threads, including reviewer comments, staff comments and `git-vote` tables.
 3. Map each acceptance criterion to evidence you can open: a repo, tag, package registry entry or public ledger data. A milestone written as adoption needs adoption evidence, not an artifact. Mark private ledger claims as not publicly verifiable.
-4. Run what can be run: install, tests, demo steps. Check that the README and docs match the code and the claims.
+4. Request the steps that show an item, such as the demo steps. The review runs the plain build and test commands of each repository without a request. Check that the README and docs match the code and the claims.
 5. Check dates against the deadline, and the volatility clause if 6 months have passed.
 6. For core-repo work, check whether the upstream PR is merged. Maintainers can block it.
 7. For maintenance milestones, require evidence for the period: PRs, releases, issues handled.

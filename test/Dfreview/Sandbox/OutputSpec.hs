@@ -432,6 +432,8 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 134 "Tests:       3 failed, 5 passed, 8 total\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory") `shouldBe` Fail
       killed 137 "assertion failed: tries == 2\ntest result: FAILED. 4 passed; 1 failed; 0 ignored"
         `shouldBe` (Fail, "the project's own tests failed: assertion failed: tries == 2; docker killed a process of the run for its memory")
+      killed 1 "failed to start the ledger: signal: killed\nFAIL\texample.com/x/ledger\t12.039s\nFAIL"
+        `shouldBe` (Fail, "the project's own tests failed: failed to start the ledger: signal: killed; each package that failed with no failed test counts as one: example.com/x/ledger; docker killed a process of the run for its memory")
 
     it "does not blame the delivery for a run that reached its time limit or lacked a tool, though a test had failed before that" $ do
       let counted = "test result: FAILED. 4 passed; 1 failed; 0 ignored"
@@ -538,7 +540,17 @@ spec = describe "Dfreview.Sandbox.Output" $ do
               , "FAIL"
               ]
       map (ended 1) [noDocker, "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\n" <> noDocker]
-        `shouldBe` replicate 2 (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal)
+        `shouldBe` replicate 2 (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal <> "; each package that failed with no failed test counts as one: example.com/go-daml/pkg/service/admin and example.com/go-daml/pkg/service/topology")
+      snd (killed 1 noDocker) `shouldSatisfy` T.isSuffixOf "example.com/go-daml/pkg/service/topology; docker killed a process of the run for its memory"
+
+    it "names the first three go packages that failed with no failed test, and none whose own test failed" $ do
+      let failing = ["--- FAIL: TestTwo (0.00s)", "    two_test.go:9: got 1, want 2", "FAIL", "FAIL\texample.com/x/codec\t0.014s"]
+          stopping package = ["panic: open testdata/ledger.json: no such file or directory", "FAIL\texample.com/x/" <> package <> "\t0.039s"]
+          saidOf packages = snd (ended 1 (T.unlines (failing <> concatMap stopping packages)))
+          own = "the project's own tests failed: TestTwo: two_test.go:9: got 1, want 2"
+          naming packages = own <> "; each package that failed with no failed test counts as one: " <> packages
+      map saidOf [[], ["a"], ["a", "b", "c", "d", "e"]]
+        `shouldBe` [own, naming "example.com/x/a", naming "example.com/x/a, example.com/x/b, example.com/x/c and 2 more"]
 
     it "fails a go test that failed for a reason of its own, though its package printed a need" $ do
       let logged =
@@ -921,7 +933,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "quotes the first failed test that failed for a reason of its own, its name and its error, cut to 200 characters" $ do
       let vitest failure = " FAIL  test/ledger.test.ts > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n⎯⎯⎯⎯[1/2]⎯\n FAIL  test/ledger.test.ts > counts\n" <> failure <> "\n⎯⎯⎯⎯[2/2]⎯\n      Tests  2 failed (2)"
       ended 1 (vitest "AssertionError: 2 == 3") `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: AssertionError: 2 == 3")
-      ended 1 (vitest (T.replicate 300 "x")) `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: " <> T.replicate 170 "x")
+      ended 1 (vitest (T.replicate 300 "x")) `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: " <> T.replicate 169 "x" <> "…")
 
     it "quotes the log's last error when no report gives a failed test with its error, as of MUnit or of a go test that panicked" $ do
       let logs =

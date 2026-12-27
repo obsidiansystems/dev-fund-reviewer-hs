@@ -86,11 +86,12 @@ stepWords review record = maybe "" (", citing " <>) (named =<< step)
 -- can quote names the team chose. A build before the tests can fail a run
 -- whose own command exited 0. A run that passed has no such words. The host
 -- quotes a line of the log, whose colour codes would show as text such as
--- [31m, so they go first.
+-- [31m, so they go first. 600 characters hold a quoted line and the names of
+-- three packages that count as failed tests.
 whyText :: RunRecord -> Text
 whyText record = case recordStatus record of
   Pass -> ""
-  status -> "; " <> statusWords status <> ": " <> plain 200 (clean (recordDetail record))
+  status -> "; " <> statusWords status <> ": " <> plain 600 (clean (recordDetail record))
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps

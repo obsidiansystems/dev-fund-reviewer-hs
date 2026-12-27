@@ -366,7 +366,8 @@ sampleOutput facts
         <> ["a recording" | matches videoPattern text]
         <> ["a screenshot" | matches picturePattern text]
 
--- | Where the tests run, a count, or the test files by name.
+-- | Where the tests run, a count, or the tests by the path of a file, a
+-- folder or a script.
 testsExplained :: Facts -> Answer
 testsExplained facts
   | not (null said) = Yes (sentenceList said)
@@ -384,9 +385,18 @@ testsExplained facts
 testCountPattern :: Regex
 testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 
--- | A path of a test file, in backticks.
+-- | A path of a test file, of a folder of tests or of a test script, in
+-- backticks.
 testFilePattern :: Regex
-testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
+testFilePattern =
+  regexI
+    ( "`[^`]*(?:"
+        <> regexSource testPath
+        <> "|/tests?(?![\\w.-])"
+        <> "|(?:\\b|_)tests?\\.sh\\b"
+        <> "|(?<![\\w.-])tests?[-_][\\w.-]*\\.sh\\b"
+        <> ")[^`]*`"
+    )
 
 -- | The README agrees with the code: no sentence of a README that says a
 -- release or a milestone is still to come, and no failed MS-NAMES
