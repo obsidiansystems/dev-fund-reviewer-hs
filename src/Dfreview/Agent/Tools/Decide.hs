@@ -249,9 +249,10 @@ requestRunTool =
     "request_run"
     ( "Build, test or run the delivered code in the test environment. "
         <> "The review runs the plain build and test commands of each delivered repository by itself, such as `cargo test --workspace`, "
-        <> "`go test ./...` or `dpm build && dpm test` in its root, so do not ask for one of these again. "
-        <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, or with localnet for tests that skip without a node. "
-        <> "When a root holds projects of two or more of Node.js, Rust, Python and Go, the review runs only the first in this order, so ask for the tests of the others. "
+        <> "`go test ./...` or `dpm build && dpm test` in its root, and for Daml in every package that multi-package.yaml lists, "
+        <> "so do not ask for one of these again. "
+        <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, with localnet for tests that skip without a node, "
+        <> "or for the tests that the review leaves out: when a root holds projects of two or more of Node.js, Rust, Python and Go, it runs only the first in this order. "
         <> "Ask for the other steps the team describes. "
         <> "Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
         <> runNote
