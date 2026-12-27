@@ -1,6 +1,6 @@
 -- | How text a submission or the model wrote is shown in a comment: the
 -- same words, with nothing in them that GitHub links or reads as a
--- mention, and a name the model put in backquotes as code.
+-- mention, and a name or a command the model put in backquotes as code.
 module Dfreview.Post.EscapeSpec (spec) where
 
 import Data.Set qualified as Set
@@ -31,9 +31,12 @@ spec = do
         `shouldBe` "The tests pass on Linux."
 
   describe "prose" $ do
-    it "keeps the words after the last backquoted span" $
-      prose 200 "The README's `npm test` command runs 12 tests."
-        `shouldBe` "The README's \\`npm test\\` command runs 12 tests."
+    it "shows what stands in backquotes as code on one line, such as a command or a pattern" $
+      map (prose 200) ["The review's `dpm build\n&& dpm test` left out the tests of `canton-*`.", "It ran `npx @acme/sdk https://acme.example <dir>`."]
+        `shouldBe` ["The review's `dpm build && dpm test` left out the tests of `canton-*`.", "It ran `npx @acme/sdk https://acme.example <dir>`."]
+    it "keeps the backquotes that enclose no single span as characters, also where the cut took the closing one" $
+      map (prose 20) ["It reads `flag.", "The ``run`` step.", "It reads `a``b`.", "It starts `scripts/run.sh`."]
+        `shouldBe` ["It reads \\`flag.", "The \\`\\`run\\`\\` step.", "It reads \\`a\\`\\`b\\`.", "It starts \\`scripts/…"]
     it "adds nothing after a backquoted span that ends the sentence" $
       prose 200 "The parse_config function is defined in `src/Config.hs`"
         `shouldBe` "The parse\\_config function is defined in `src/Config.hs`"

@@ -216,16 +216,20 @@ mentionsIn line = go (withoutCodeSpans line)
 
 -- | The text with every inline code span blanked out. A run of backticks
 -- with no matching run after it is literal text, as CommonMark renders it,
--- so a mention after a stray backtick still counts.
+-- so a mention after a stray backtick still counts. A backtick that a
+-- backslash escapes opens no span either.
 withoutCodeSpans :: Text -> Text
 withoutCodeSpans = go
   where
     go text = case T.breakOn "`" text of
       (before, rest)
         | T.null rest -> before
+        | escapes before -> before <> "`" <> go (T.drop 1 rest)
         | otherwise ->
             let (ticks, afterTicks) = T.span (== '`') rest
                 (_, afterCode) = T.breakOn ticks afterTicks
              in if T.null afterCode
                   then before <> ticks <> go afterTicks
                   else before <> " " <> go (T.drop (T.length ticks) afterCode)
+    -- whether a text ends in a backslash that no other one escapes
+    escapes = odd . T.length . T.takeWhileEnd (== '\\')

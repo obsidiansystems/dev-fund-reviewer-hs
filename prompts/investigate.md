@@ -55,7 +55,7 @@ A line after each tool result says how many turns the pass has left. A turn is o
 A reason is one plain sentence of at most 200 characters, for a committee member who does not read code. It has no links and no quality words, and it uses a decision word only to state a fact. The same rules apply to what a heads-up gives in `checked`.
 
 - The decision words, in all their forms, are accept, approve, reject, merge, pay, fund, grant, award, endorse, ratify, vote, sign off, green-light, close and release. Do not tell the committee how to decide.
-- Use no Markdown except backquotes around a name, and no tool terms such as changeset or entrypoint.
+- Use no Markdown except backquotes around a name or a command, and no tool terms such as changeset or entrypoint.
 - Use the item's own words to name what is missing.
 - Say whether a number that changed rose or fell.
 - Keep the meaning of what a source says. A condition it sets is not a failure.
