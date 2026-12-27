@@ -151,12 +151,12 @@ startRequest :: Who -> Trigger -> Text -> Maybe Int -> [Text] -> Decision
 startRequest who trigger by commentId named
   | not (whoStartable who role) = notMilestone
   | role == AsOther = notEligible via by
-  | role == AsGrantee && not (whoOpen who) = closed
+  | role == AsGrantee && not (whoOpen who) = closed trigger
   | role == AsGrantee && not (whoReported who) =
       refuse
         CodeNoReport
         (via <> " by `" <> by <> "`, who is in the grantee set, starts no review: no delivery report of the grantee set is on this issue yet. The report starts the review once it is posted.")
-        (if trigger == ByCommand then Just Confused else Nothing)
+        (refusedReaction trigger)
   | otherwise =
       admit
         who
@@ -198,7 +198,7 @@ startRequest who trigger by commentId named
 reportChange :: Who -> Trigger -> Text -> Maybe Int -> Decision
 reportChange who trigger by commentId = case role of
   AsGrantee
-    | not (whoOpen who) -> closed
+    | not (whoOpen who) -> closed trigger
     | otherwise -> admit who run
   AsReviewer
     | edited -> admit who run
@@ -245,7 +245,7 @@ reportEdit who editor author commentId
 manualDispatch :: Who -> Maybe Text -> Mode -> Maybe Int -> Decision
 manualDispatch who actor mode commentId
   | not (whoStartable who role) = notMilestone
-  | role == AsGrantee && not (whoOpen who) = closed
+  | role == AsGrantee && not (whoOpen who) = closed ByManual
   | otherwise =
       admit
         who
@@ -277,7 +277,7 @@ admit who start
             <> reviewerOrChampion
             <> " can run `/verify`."
         )
-        (if requestTrigger start == ByCommand then Just Confused else Nothing)
+        (refusedReaction (requestTrigger start))
   | otherwise = Start start
 
 -- | A refusal with its code, its sentence and the reaction, if any.
@@ -285,13 +285,18 @@ refuse :: Code -> Text -> Maybe Reaction -> Decision
 refuse reasonCode reason reaction =
   No Refusal{refusalCode = reasonCode, refusalReason = reason, refusalReaction = reaction}
 
+-- | The reaction to a grantee's request that starts nothing: a @/verify@
+-- gets the confused one, and no other trigger has a comment that asks.
+refusedReaction :: Trigger -> Maybe Reaction
+refusedReaction trigger = Confused <$ guard (trigger == ByCommand)
+
 -- | Not a milestone issue, for every rule that needs one.
 notMilestone :: Decision
 notMilestone = refuse CodeNotMilestone "Not a milestone issue." Nothing
 
 -- | A grantee asked for a run on a closed issue.
-closed :: Decision
-closed = refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing
+closed :: Trigger -> Decision
+closed = refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." . refusedReaction
 
 -- | Someone who is neither a grantee, a listed reviewer nor the champion
 -- asked for a run, or edited the grantee set's report: what they did, and

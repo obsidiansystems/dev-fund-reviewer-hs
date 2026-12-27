@@ -47,18 +47,23 @@ spec = do
       decide baseWho (comment "other" "/verify" "other")
         `shouldBe` refuse CodeNotEligible "`/verify` by `other`, who is neither the grantee nor a listed reviewer or the milestone's champion, starts nothing." Nothing
 
-    it "refuses a grantee's /verify on a closed issue" $ do
+    it "refuses a grantee's /verify on a closed issue, confused, and their start label with no reaction" $ do
       let who = baseWho{whoOpen = False}
+          reason = "The issue is closed. The grantee can start a review only on an open issue."
       decide who (comment "grantee" "/verify" "grantee")
-        `shouldBe` refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing
+        `shouldBe` refuse CodeClosed reason (Just Confused)
+      decide who (IssueLabeled 7 "grantee" "review")
+        `shouldBe` refuse CodeClosed reason Nothing
 
-    it "refuses a grantee's /verify with no report of the grantee set, confused" $ do
+    it "refuses a grantee's /verify with no report of the grantee set, confused, and their start label with no reaction" $ do
       let who = baseWho{whoReported = False}
           reason =
-            "`/verify` by `grantee`, who is in the grantee set, starts no review: \
+            " by `grantee`, who is in the grantee set, starts no review: \
             \no delivery report of the grantee set is on this issue yet. The report starts the review once it is posted."
       decide who (comment "grantee" "/verify" "grantee")
-        `shouldBe` refuse CodeNoReport reason (Just Confused)
+        `shouldBe` refuse CodeNoReport ("`/verify`" <> reason) (Just Confused)
+      decide who (IssueLabeled 7 "grantee" "review")
+        `shouldBe` refuse CodeNoReport ("The start label" <> reason) Nothing
 
     it "starts a reviewer's /verify uncharged and forced, with the eyes" $ do
       decide baseWho (comment "reviewer" "/verify" "reviewer")
