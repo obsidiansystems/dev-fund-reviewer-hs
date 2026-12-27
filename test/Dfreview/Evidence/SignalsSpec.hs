@@ -101,7 +101,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "neither credits nor misses a repository linked at a branch, which is no fixed version" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/main/src/Lib.daml" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
+
+    it "names each guessed repository that is linked at a branch, and no other" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main, https://github.com/acme/web/tree/main and https://github.com/acme/cli/tree/m3" [guessed, guessed{targetRepo = "acme/web", targetGuessed = False}, guessed{targetRepo = "acme/cli"}]) [])
+        `shouldBe` Unclear "The report links acme/sdk and acme/cli at what may be a branch, and a branch can change."
+
+    it "cannot tell when the review read no delivered repository" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "The SDK is delivered." []) [])
+        `shouldBe` Unclear "The review read no delivered repository."
 
     it "credits a repository whose version is fixed, even when the report also links it at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main" [guessed{targetGuessed = False}]) [])
@@ -115,7 +123,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "neither credits nor misses a guessed repository linked at a version of two numbers, which may be a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "misses only the repositories that are not linked at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
@@ -125,37 +133,37 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc1234" [guessed]) [])
         `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc123" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "neither credits nor misses a repository linked at a branch whose name has a slash, or at a tag not named like a version, such as m3" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/feature/cli" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/m3" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "neither credits nor misses a repository whose raw file, blame, commit or commits are linked at a branch" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/raw/main/acme.dar" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blame/main/src/Lib.daml" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/commit/main" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/commits/main" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "neither credits nor misses a repository linked at a version by an http or a www address, which the code checks do not try" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in http://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in www.github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "neither credits nor misses a repository linked at a branch, whatever the letter case of its name" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/Acme/SDK/tree/main" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "neither credits nor misses a repository linked at a version and also at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0 and https://github.com/acme/sdk/tree/main" [guessed]) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
@@ -163,7 +171,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "neither credits nor misses a repository that a later comment of the grantee links at a branch" $
       signal SignalNamedVersion (factsOf ((reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [ReportComment{reportId = 2, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = "It is on https://github.com/acme/sdk/tree/dev"}]}) [])
-        `shouldBe` CannotTell
+        `shouldBe` branchOrTag
 
     it "credits a later comment's link to a release of the repository, not of another one" $ do
       afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
@@ -171,7 +179,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "credits a later comment's link to a tree at a version of two numbers, but not at a branch such as 1.12.x" $ do
       afterLater "Delivered: https://github.com/acme/sdk/tree/v1.2" `shouldSatisfy` isYes
-      afterLater "Delivered: https://github.com/acme/sdk/tree/1.12.x" `shouldBe` CannotTell
+      afterLater "Delivered: https://github.com/acme/sdk/tree/1.12.x" `shouldBe` branchOrTag
 
     it "credits a later comment's version of two numbers or name in code after release or tagged, and its link to a release's file, but neither the version of a tool nor a release of another repository" $ do
       map afterLater ["Release 1.2 of https://github.com/acme/sdk is out.", "acme/sdk is tagged `sdk-2026-11`.", "Delivered: https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz"] `shouldSatisfy` all isYes
@@ -227,14 +235,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "No build or test command is given, in the report or the README."
 
     it "cannot tell when the report names a README and none was read, or when a README could not be read" $ do
-      steps "The steps are in the README." `shouldBe` CannotTell
-      signal SignalTestSteps (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
+      steps "The steps are in the README." `shouldBe` stepsNotRead
+      signal SignalTestSteps (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` stepsNotRead
 
     it "cannot tell when the report links a docs site" $ do
-      steps "Guide: https://docs.acme.io/quickstart" `shouldBe` CannotTell
-      signal SignalTestSteps (factsOf (reviewOf [] "Guide: https://docs.acme.io/quickstart" []) []){factsReadmes = Map.fromList [("acme/sdk", "An SDK for the ledger.")]} `shouldBe` CannotTell
-      steps "The docs are published at https://acme.github.io/sdk/" `shouldBe` CannotTell
-      steps "The docs are at https://acme.io/docs." `shouldBe` CannotTell
+      steps "Guide: https://docs.acme.io/quickstart" `shouldBe` stepsNotRead
+      signal SignalTestSteps (factsOf (reviewOf [] "Guide: https://docs.acme.io/quickstart" []) []){factsReadmes = Map.fromList [("acme/sdk", "An SDK for the ledger.")]} `shouldBe` stepsNotRead
+      steps "The docs are published at https://acme.github.io/sdk/" `shouldBe` stepsNotRead
+      steps "The docs are at https://acme.io/docs." `shouldBe` stepsNotRead
 
   describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
     it "finds the Daml SDK and Canton versions a sentence of the report states" $
@@ -356,7 +364,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes a site of the network's own for no docs that can hold the versions, though it may hold the steps" $ do
       versions "Built on https://docs.digitalasset.com/build/3.4/index.html."
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
-      steps "Built on https://docs.digitalasset.com/build/3.4/index.html." `shouldBe` CannotTell
+      steps "Built on https://docs.digitalasset.com/build/3.4/index.html." `shouldBe` stepsNotRead
 
     it "cannot tell when the report names a compatibility document, unless it is the network's own" $ do
       versions "See `docs/tokens.md#v2-release-compatibility` for what each release supports."
@@ -806,7 +814,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "The report names the network and a command (make e2e), but no log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "The live suite: `cargo test --test live`."
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
-      filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []
+      map nodeSteps ["LocalNet is set up as in the README.", "The README runs `cargo test`."]
+        `shouldBe` replicate 2 (Unclear "The review did not read the README that the report names, which may give the steps that need a node.")
       signal SignalNodeSteps (factsOf (reviewOf [] "LocalNet is set up as in the README." []) []){factsReadmes = Map.singleton "acme/sdk" "Run `make e2e`."}
         `shouldBe` noNodeCommand
 
@@ -937,8 +946,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
           confirmed criteria = adopters criteria ("Confirmed in " <> comment)
       commented [] `shouldBe` Yes "comments on the issue by other accounts"
       confirmed [] `shouldBe` Yes "a link to a comment on an issue"
-      commented ["At least 5 Featured Apps use the SDK."] `shouldBe` CannotTell
-      confirmed ["At least 5 Featured Apps use the SDK."] `shouldBe` CannotTell
+      [answered ["At least 5 Featured Apps use the SDK."] | answered <- [commented, confirmed]]
+        `shouldBe` replicate 2 (Unclear "The criteria count apps or validators, and the report does not give a party ID for each, but a comment may confirm them.")
 
     it "calls the adopters missing when the report links none and no other account commented before it" $
       adopters [] "The SDK is used by seven teams."
@@ -1043,7 +1052,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       let published criterion body checked = signal SignalPackagePublished (factsOf (reviewOf [criterion] body []) [versionOf package status "It was never published." | (status, package) <- checked])
           failed = (Fail, "@acme/cli")
       published "Publish `@acme/cli-react` 1.0.0 on npm." "" [(Pass, "@acme/cli-react"), failed] `shouldBe` Yes "the published package versions"
-      published "Publish `@acme/sdk` on npm." "" [(Unverified, "@acme/sdk"), failed] `shouldBe` CannotTell
+      published "Publish `@acme/sdk` on npm." "" [(Unverified, "@acme/sdk"), failed] `shouldBe` Unclear "It was never published."
       published "Publish it on npm." "" [(Pass, "@acme/sdk"), failed] `shouldBe` Yes "the published package versions"
       published "Publish it on npm." "https://github.com/acme/cli/releases/tag/v1.0.0" [failed] `shouldBe` Yes "a registry page or release"
       published "Publish it on npm." "https://www.npmjs.com/package/@acme/cli" [failed] `shouldBe` No "It was never published."
@@ -1060,14 +1069,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
       filter ((/= No "A registry URL is given, but no package version.") . published) ["Run `dpm add component oci://registry.acme.io/cli:latest`.", "Run `docker pull ghcr.io/acme/cli`.", "The image is docker.io/acme/cli.", "Image: https://Hub.Docker.com/r/acme/cli"]
         `shouldBe` []
-      filter ((/= CannotTell) . published) ["Run `dpm add component oci://ghcr.io/acme/cli:12.0.3`.", "Run `docker pull ghcr.io/acme/cli:v1.2`.", "The image ghcr.io/acme/cli is released at v1.2.0.", "Run `helm install cli oci://ghcr.io/acme/cli --version 1.2.0`.", "Run `helm install cli oci://ghcr.io/acme/cli --version=1.2.0`."]
+      filter ((/= Unclear "A registry URL and a package version are given, but the review did not look the package up.") . published) ["Run `dpm add component oci://ghcr.io/acme/cli:12.0.3`.", "Run `docker pull ghcr.io/acme/cli:v1.2`.", "The image ghcr.io/acme/cli is released at v1.2.0.", "Run `helm install cli oci://ghcr.io/acme/cli --version 1.2.0`.", "Run `helm install cli oci://ghcr.io/acme/cli --version=1.2.0`."]
         `shouldBe` []
 
-    it "takes a page of the package or of its release for both, and cannot tell where a check could not read the registry" $ do
+    it "takes a page of the package or of its release for both, and gives the words of a check that could not read the registry, first of one on a package the criteria name" $ do
       filter ((/= Yes "a registry page or release") . answerTo SignalPackagePublished) ["The SDK: https://www.npmjs.com/package/@acme/sdk", "Release: https://github.com/acme/sdk/releases/tag/v2.0.0"]
         `shouldBe` []
-      signal SignalPackagePublished (factsOf (reviewOf [] "Run `npm install @acme/sdk@1.0.0`." []) [versionOf "@acme/sdk" Unverified "The npm registry could not be read for @acme/sdk."])
-        `shouldBe` CannotTell
+      let unread = [versionOf package Unverified ("The npm registry could not be read for " <> package <> ".") | package <- ["@acme/cli", "@acme/sdk"]]
+      [signal SignalPackagePublished (factsOf (reviewOf criteria "Run `npm install @acme/sdk@1.0.0`." []) unread) | criteria <- [[], ["Publish `@acme/sdk` on npm."]]]
+        `shouldBe` [Unclear "The npm registry could not be read for @acme/cli.", Unclear "The npm registry could not be read for @acme/sdk."]
 
     it "takes neither a version of the platform nor a number of two parts beside a release word for the package's version" $
       filter ((/= No "No registry URL or package version is given.") . answerTo SignalPackagePublished) ["The CLI is published to npm, pinned per release (Splice 0.6.6 in this build).", "The library is released with 98.75 percent coverage."]
@@ -1110,7 +1120,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     saysChanged body = condition CondChangeWords (factsOf (reviewOf [] body []) [])
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
+    -- the answer for a guessed acme/sdk that the report links at a branch
+    branchOrTag = Unclear "The report links acme/sdk at what may be a branch, and a branch can change."
     steps = answerTo SignalTestSteps
+    stepsNotRead = Unclear "The review found no build or test command, but a README or docs site that it did not read may give one."
     versions = answerTo SignalVersionsStated
     versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])

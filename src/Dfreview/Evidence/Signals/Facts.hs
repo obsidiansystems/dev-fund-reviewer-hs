@@ -119,7 +119,9 @@ data Answer
     Yes Text
   | -- | The report does not give it, and why.
     No Text
-  | -- | Code cannot tell from what it read.
+  | -- | Code cannot tell from what it read, and what is unclear.
+    Unclear Text
+  | -- | Code cannot tell, and the comment does not list the item then.
     CannotTell
   deriving stock (Eq, Show)
 

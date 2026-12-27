@@ -8,6 +8,7 @@ module Dfreview.Post.Render.Evidence (evidenceSection, evidenceState, alsoAskedT
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
@@ -111,9 +112,10 @@ criteriaLines issue criteria completeness =
   , criterionEvidenceState evidence == NoEvidence
   ]
 
--- | A missing item's line: its id, its title, why it is missing, and the ask.
+-- | A missing or undecided item's line: its id, its title, why it is so,
+-- and the ask.
 missingLine :: Int -> CheckedItem -> Text
-missingLine issue item = itemLine issue item <> " " <> askWords item
+missingLine issue item = T.stripEnd (itemLine issue item) <> " " <> askWords item
 
 -- | How an item's line starts: its id, and its title in bold.
 itemStart :: Int -> CheckedItem -> Text
@@ -142,11 +144,10 @@ alsoAsked issue = notStopping alsoAskedTitle . map (missingLine issue) . alsoAsk
 alsoAskedTitle :: Text
 alsoAskedTitle = "Reviewers have also asked for these on this kind of milestone"
 
--- | The items that code could not decide, in a fold: each with its title
--- and the ask.
+-- | The items that code could not decide, in a fold: each with its title,
+-- what is unclear, and the ask.
 undecidedLines :: Int -> Completeness -> [Text]
-undecidedLines issue completeness =
-  notStopping undecidedTitle [itemStart issue item <> askWords item | item <- undecidedItems completeness]
+undecidedLines issue = notStopping undecidedTitle . map (missingLine issue) . undecidedItems
 
 -- | The title of the fold of items that code could not decide, before its
 -- count, which the grader's sheet shows as it shows 'alsoAskedTitle'.
@@ -159,12 +160,13 @@ notStopping :: Text -> [Text] -> [Text]
 notStopping title items = folded (counted title items <> ". They do not stop the review.") items
 
 -- | An item's line without its ask: its id, its title and why the report
--- does not give it.
+-- does not give it, or why code cannot tell.
 itemLine :: Int -> CheckedItem -> Text
 itemLine issue item = itemStart issue item <> itemWhy item
 
--- | Why the report does not give an item, as its line shows it. The
--- grader's sheet shows it in these words ("Dfreview.Eval.Sheet.Reveal").
+-- | Why the report does not give an item, or why code cannot tell, as its
+-- line shows it. The grader's sheet shows it in these words
+-- ("Dfreview.Eval.Sheet.Reveal").
 itemWhy :: CheckedItem -> Text
 itemWhy item = sentence (plain 400 (fromMaybe "" (checkedWhy item)))
 

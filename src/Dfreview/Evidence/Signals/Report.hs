@@ -18,7 +18,7 @@ module Dfreview.Evidence.Signals.Report
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
@@ -47,7 +47,7 @@ import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..)
 -- commit hash stands in the same paragraph as its name.
 -- A link to it at a branch, such as @main@, is no fixed version, but it
 -- is not missing evidence either: such a repository is not listed as
--- missing, and if no other is left the answer is 'CannotTell'.
+-- missing, and if no other is left the answer is 'Unclear' and names it.
 -- For a repository whose MS-REF check failed, linked at a branch or not,
 -- the answer gives that check's words, which name what the report cites
 -- that the repository does not have.
@@ -55,9 +55,10 @@ namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
-  | null targets = CannotTell
+  | null targets = Unclear "The review read no delivered repository."
   | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
-  | null missing = CannotTell
+  | null missing =
+      Unclear ("The report links " <> sentenceList unpinned <> " at what may be a branch, and a branch can change.")
   | otherwise = No (T.unwords missing)
   where
     targets = contextTargets (factsContext facts)
@@ -199,7 +200,8 @@ testSteps facts
   | Just command <- stepsIn text = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern text = Yes "a link to a README section of steps"
-  | unreadReadme facts || not (null (docsSites facts)) = CannotTell
+  | unreadReadme facts || not (null (docsSites facts)) =
+      Unclear "The review found no build or test command, but a README or docs site that it did not read may give one."
   | noReadmeRead facts = No "No build or test command is given in the report."
   | otherwise = No "No build or test command is given, in the report or the README."
   where
@@ -299,21 +301,23 @@ namedFiles facts
 -- published: an MS-VERSION failure says which were not, and one pass says
 -- what was. Only the failure of a package the criteria name counts. When
 -- they name none of the packages, any may be theirs, so a failure counts
--- where no other version passed and the report links no release. With no
--- check, registry page or release, the answer says which of a registry URL
--- and a version the report leaves out. Code cannot tell when it gives both.
+-- where no other version passed and the report links no release. Where the
+-- checks decided nothing, the answer gives the words of one, of a package
+-- the criteria name if there is one. With no check, registry page or
+-- release, it says which of a registry URL and a version the report leaves
+-- out, or that the review did not look the package up when it gives both.
 packagePublished :: Facts -> Answer
 packagePublished facts
   | Just why <- failureAmong promised = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
   | null promised, not (matches releasePattern text), Just why <- failureAmong checks = No why
   | matches registryPagePattern text = Yes "a registry page or release"
-  | not (null checks) = CannotTell
+  | Just undecided <- listToMaybe (promised <> checks) = Unclear (checkDetail undecided)
   | otherwise = case (not (null addresses), hasVersion) of
       (False, False) -> No "No registry URL or package version is given."
       (False, True) -> No "A package version is given, but no registry URL."
       (True, False) -> No "A registry URL is given, but no package version."
-      (True, True) -> CannotTell
+      (True, True) -> Unclear "A registry URL and a package version are given, but the review did not look the package up."
   where
     text = allText facts
     checks = checksOf facts "MS-VERSION"

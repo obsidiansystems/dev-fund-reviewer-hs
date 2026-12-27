@@ -135,7 +135,7 @@ shown =
 withUndecided :: EvalRecord -> EvalRecord
 withUndecided rec = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [version]}}) <$> recordEvidence rec}
   where
-    version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Name a release."}
+    version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Just "The report links acme/widget at what may be a branch, and a branch can change.", checkedAsk = "Name a release."}
 
 -- | A verdict of the bot that cites the one claim of 'shown'.
 botVerdict :: Text -> Verdict -> Text -> ItemVerdict
@@ -249,10 +249,10 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    , ("evidence:EC-08", "Evidence: can't verify. None is given.")
                    ]
 
-    it "shows an item that code could not decide after the title of its fold, with what to add" $ do
+    it "shows an item that code could not decide after the title of its fold, with what is unclear and what to add" $ do
       rec <- fixtureRecord
       [(botLineId l, botLineText l) | l <- botLines (withUndecided rec), botLineKind l == EvidenceLine]
-        `shouldBe` [("evidence:EC-G1", "The evidence check did not decide these. The delivered version: not decided. Name a release.")]
+        `shouldBe` [("evidence:EC-G1", "The evidence check did not decide these. The delivered version: not decided. The report links acme/widget at what may be a branch, and a branch can change. Name a release.")]
 
     it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
       rec <- fixtureRecord

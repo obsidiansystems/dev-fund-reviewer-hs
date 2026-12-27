@@ -38,7 +38,8 @@ nodeSteps facts
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | showsTestLog tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
-  | namesUnreadReadme facts && not namesBoth = CannotTell
+  | namesUnreadReadme facts && not namesBoth =
+      Unclear "The review did not read the README that the report names, which may give the steps that need a node."
   | otherwise = No noProof
   where
     text = allText facts

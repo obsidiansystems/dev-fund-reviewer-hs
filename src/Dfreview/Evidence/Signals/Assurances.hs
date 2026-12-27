@@ -83,10 +83,10 @@ adopters facts
   | givesPartyIds text = Yes "party IDs"
   | criteriaCountApps facts =
       if linksComment || othersCommented
-        then CannotTell
+        then Unclear (noPartyIds <> ", but a comment may confirm them.")
         else
           No . T.unwords $
-            "The criteria count apps or validators, and the report does not give a party ID for each."
+            (noPartyIds <> ".")
               : ["The review found the adopters, with links." | hasLinkedAdopters]
   | hasLinkedAdopters = Yes "the adopters, with links"
   | linksComment = Yes "a link to a comment on an issue"
@@ -95,6 +95,7 @@ adopters facts
       No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
   where
     text = allText facts
+    noPartyIds = "The criteria count apps or validators, and the report does not give a party ID for each"
     linksComment = matches commentLinkPattern text
     othersCommented = not (null (contextOthers (factsContext facts)))
     hasLinkedAdopters =

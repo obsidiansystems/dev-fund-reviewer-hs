@@ -367,6 +367,12 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         checkedBlocks item `shouldBe` True
       [] -> expectationFailure "no EC-G1"
 
+  it "gives what is unclear as the reason of an item that it cannot decide, and no reason where the item's signal gives none" $ do
+    list <- theChecklist
+    let atBranch = theContext{contextDelivery = [aComment{reportBody = "The SDK is at https://github.com/acme/sdk/tree/main."}], contextTargets = [aGuessedTarget]}
+    [(checkedState item, checkedBlocks item, checkedWhy item) | item <- completenessItems (decide list atBranch [] Nothing), checkedId item `elem` ["EC-G1", "EC-07"]]
+      `shouldBe` [(NotDecided, True, Just "The report links acme/sdk at what may be a branch, and a branch can change."), (NotDecided, False, Nothing)]
+
   it "asks no more for what the model dropped, also when its map did not finish, but still stops for a missing item that blocks" $ do
     list <- theChecklist
     let guessed = theContext{contextTargets = [aGuessedTarget]}
