@@ -4,6 +4,7 @@
 -- it, and which reaction acknowledges a comment.
 module Dfreview.Write.CheckSpec (spec) where
 
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
@@ -126,6 +127,11 @@ spec = do
         `shouldSatisfy` all (== Left "the bot comment shows a review posted since this run started, so nothing was written over it")
     it "says yes when the start had found this run's review there, as after all jobs ran again" $
       failureTextDue refusal (Just (live 7)) start `shouldBe` Right ()
+
+  describe "postedSince" $
+    it "gives a reason only when the comment shows another review than the start found there" $
+      [isJust (postedSince shown start) | shown <- [Nothing, Just (emptyState 1), Just (live 7), Just (live 8)]]
+        `shouldBe` [False, False, False, True]
 
   describe "ackReaction" $
     it "gives a +1 to a /wrong mark, a confused reaction to a /verify in any letter case, and none to another comment" $

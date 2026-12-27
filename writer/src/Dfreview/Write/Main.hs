@@ -32,7 +32,7 @@ import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLineOf,
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
-import Dfreview.Write.Check (ackReaction, checkCc, checkComment, checkLogin, failureTextDue, markerFirst, maxChars, movedOn)
+import Dfreview.Write.Check (ackReaction, checkCc, checkComment, checkLogin, failureTextDue, markerFirst, maxChars, movedOn, postedSince)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -241,9 +241,11 @@ publishFailure gh bot start record = case startOnFailure start of
     checkOrFail "start.json's onFailure" (checkComment (commentWriteBody body))
     target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
     stillOurs (startIssue start) start target
-    written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
-    record written
-    pure ([written], "The run did not finish, so the board is left as it is.")
+    line <- case postedSince (liveState (startIssue start) target) start of
+      Just why -> pure ("the text of a run that could not finish was not written: " <> why)
+      Nothing -> putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
+    record line
+    pure ([line], "The run did not finish, so the board is left as it is.")
 
 -- | Stop the job after GitHub refused the review's comment, once the text
 -- for a run that could not finish is written there instead. The error says

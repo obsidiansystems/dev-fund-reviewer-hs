@@ -88,6 +88,14 @@ spec = do
       published gh start Nothing `shouldReturn` wrote [failureEdited] "The run did not finish, so the board is left as it is."
       map callBody <$> writing calls `shouldReturn` [object ["body" .= botText failed]]
 
+    it "writes no such text over this run's own review, as when GitHub runs some of its jobs again and one of them fails" $ do
+      (gh, calls) <- answering (issueWith (commentsAfter 7))
+      published gh start Nothing
+        `shouldReturn` wrote
+          ["the text of a run that could not finish was not written: the bot comment shows a review posted since this run started, so nothing was written over it"]
+          "The run did not finish, so the board is left as it is."
+      writing calls `shouldReturn` []
+
     it "writes an issue's first review over the bot comment that the start posted, which start.json and final.json do not name" $ do
       (gh, _) <- answering (issueWith (others <> [comment 102 bot (botText started)]))
       published gh (naming Nothing){startState = emptyState 7} (Just reviewAlone{finalComment = (finalComment final){commentWriteId = Nothing}})

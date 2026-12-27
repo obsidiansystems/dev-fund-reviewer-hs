@@ -1,11 +1,14 @@
--- | When the comment says that the AI review did not run, though a model
--- was called, and which stop of a model pass it names when the review
--- stopped early.
+-- | When the job that judges fails instead of judging late, when the comment
+-- says that the AI review did not run, though a model was called, and which
+-- stop of a model pass it names when the review stopped early.
 module Dfreview.Job.AssessSpec (spec) where
 
+import Data.Aeson (eitherDecodeFileStrict')
 import Data.Text (Text)
-import Dfreview.Job.Assess (didNotRun, stoppedEarly)
+import Data.Time (addUTCTime)
+import Dfreview.Job.Assess (didNotRun, stoppedEarly, tooLate)
 import Dfreview.Types.Artifacts (PassCost (..), Spend (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 import Test.Hspec
 
 -- | A pass that got twelve answers from the model, and why it stopped.
@@ -14,6 +17,13 @@ passNamed name stopped = PassCost{passCostName = name, passCostUsd = 0.5, passCo
 
 spec :: Spec
 spec = do
+  describe "tooLate" $
+    it "stops a job that GitHub runs again after the review's time, and neither a first run after it nor a second one within it" $ do
+      start <- eitherDecodeFileStrict' "test/fixtures/eval-run/start.json" >>= either fail pure
+      let at attempt seconds = tooLate start attempt (addUTCTime seconds (startDeadline start))
+      at (Just "2") 1 `shouldBe` Just "The time of this review is over. `/verify` starts a new one."
+      [at (Just "1") 1, at Nothing 1, at (Just "2") 0] `shouldBe` [Nothing, Nothing, Nothing]
+
   describe "didNotRun" $ do
     let refused = "the model's API answered 401"
         unanswered name why = (passNamed name (Just why)){passCostUsd = 0, passCostTurns = 0}

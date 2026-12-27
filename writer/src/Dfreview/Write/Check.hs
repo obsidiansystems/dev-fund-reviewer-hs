@@ -17,6 +17,7 @@ module Dfreview.Write.Check
   , checkCc
   , checkLogin
   , movedOn
+  , postedSince
   , failureTextDue
   , ackReaction
   , markerFirst
@@ -142,21 +143,29 @@ movedOn live start = any newer liveRuns
     liveRuns = maybeToList (stateLastRun live) <> map entryRun (stateRuns live)
     newer run = run > thisRun && not (Set.member run known)
 
+-- | Why the text for a run that could not finish must not be written over a
+-- bot comment with this state: it shows a review the start did not know,
+-- which is this run's own when GitHub runs some of its jobs again.
+postedSince :: Maybe BotState -> StartArtifact -> Maybe Text
+postedSince live start
+  | isJust shown && shown /= stateLastRun (startState start) =
+      Just "the bot comment shows a review posted since this run started, so nothing was written over it"
+  | otherwise = Nothing
+  where
+    -- the run whose review the comment shows
+    shown = live >>= stateLastRun
+
 -- | Whether the text for a run that could not finish is due in the bot
 -- comment after this error on the review's comment, or why it is not. It is
--- due when GitHub refused the write, with an answer below 500, unless the
--- comment shows a review the start did not know, such as one an earlier
--- attempt of this job posted. It is not due after an error of GitHub's own
+-- due when GitHub refused the write, with an answer below 500, unless
+-- 'postedSince' forbids it. It is not due after an error of GitHub's own
 -- (5xx) or when its answer could not be read, since the comment may be the
 -- review by then.
 failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Either Text ()
 failureTextDue err live start
   | not refused = Left "the review may be on the issue all the same, so nothing more was written"
-  | isJust shown && shown /= stateLastRun (startState start) = Left "the bot comment shows a review posted since this run started, so nothing was written over it"
-  | otherwise = Right ()
+  | otherwise = maybe (Right ()) Left (postedSince live start)
   where
-    -- the run whose review the comment shows
-    shown = live >>= stateLastRun
     refused = case err of
       GhNotFound -> True
       GhStatus code _ -> code < 500

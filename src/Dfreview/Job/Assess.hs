@@ -4,13 +4,14 @@
 -- asked for or has a record, then the refute pass, and writes
 -- @assess.json@ from the pure 'finishAssessment', or with the reason alone
 -- when the AI review did not run.
-module Dfreview.Job.Assess (assessJob, didNotRun, stoppedEarly) where
+module Dfreview.Job.Assess (assessJob, tooLate, didNotRun, stoppedEarly) where
 
-import Data.Foldable (asum)
+import Data.Foldable (asum, for_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
@@ -31,10 +32,12 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
 import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..))
+import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
 
@@ -59,6 +62,8 @@ assessJob env allowUnsigned = do
   case modelOr of
     Left why -> writeSkipped spend sandboxNote why
     Right model -> do
+      late <- tooLate start <$> lookupEnv "GITHUB_RUN_ATTEMPT" <*> getCurrentTime
+      for_ late fail
       runsCaps <- capsFor (envLimits env) "runs"
       refuteCaps <- capsFor (envLimits env) "refute"
       facts <- factsOf env checks runs
@@ -100,6 +105,16 @@ assessJob env allowUnsigned = do
           , assessSpend = spend
           }
     written artifact = artifact <$ writeResult env Assess artifact
+
+-- | Why these passes make no verdicts, when GitHub runs their job again, in
+-- the given attempt, after the review's time. Each would stop before its
+-- first turn, and a review without a verdict would replace the posted one.
+tooLate :: StartArtifact -> Maybe String -> UTCTime -> Maybe String
+tooLate start attempt now
+  | ranAgain && now > startDeadline start = Just "The time of this review is over. `/verify` starts a new one."
+  | otherwise = Nothing
+  where
+    ranAgain = maybe False (/= show (runAttempt (startRun start))) attempt
 
 -- | Why the AI review did not run, when the model answered none of its
 -- passes, as when the API refuses the key: the evidence pass's reason, the
