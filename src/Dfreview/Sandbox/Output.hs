@@ -30,11 +30,11 @@ import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
-import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, ownBuild, runnerPrefix, testCounts)
+import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (failedReports)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
-import Dfreview.Text (linesOf)
+import Dfreview.Text (cut, linesOf, more, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network)
 import Text.Read (readMaybe)
@@ -240,7 +240,8 @@ failedBuild logText = case break failed (linesOf logText) of
 -- | Whether a phase ended well: its command exited 0, so did the project's
 -- build step, when it had one, and no test failed. A project can have its
 -- test runner exit 0 all the same, as Maven's @testFailureIgnore@ does. It
--- is given what 'failedBuild' and 'testCounts' read in the phase's log.
+-- is given what 'failedBuild' reads in the phase's log, and the log's test
+-- counts.
 cleanExit :: Maybe Int -> Maybe Text -> Maybe TestCounts -> Bool
 cleanExit exit buildLog counts = exit == Just 0 && isNothing buildLog && maybe 0 testsFailed counts == 0
 
@@ -280,20 +281,24 @@ classify network fetch test = case test of
         _ -> ("the run's command", outcome)
       uncleanLog = shownLog unclean
       logText = shownLog outcome
-      counts = testCounts (phaseLog outcome)
+      counted = counting (phaseLog outcome)
+      counts = countsOf counted
       failedTests = maybe 0 testsFailed counts
       endedWell = cleanExit (phaseExit outcome) buildLog counts
       reports = withNeeds network (failedReports (linesOf logText))
       failed = case testsNeed failedTests reports of
         Nothing ->
-          (Fail, "the project's own tests failed: " <> failure <> memoryKill)
+          (Fail, "the project's own tests failed: " <> failure <> failedWhole <> memoryKill)
         Just need
           -- what stopped the build comes before what the tests that ran
           -- after it lacked
           | Just result <- buildStopped outcome -> result
           | otherwise ->
-              (Unverified, testsNeedWords <> notProvided need <> memoryKill)
+              (Unverified, testsNeedWords <> notProvided need <> failedWhole <> memoryKill)
       failure = maybe (failLine logText) quoted (ownFailure reports)
+      failedWhole = case packagesFailedWhole counted of
+        [] -> ""
+        packages -> "; each package that failed with no failed test counts as one: " <> upTo 3 more packages
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
@@ -473,9 +478,9 @@ notProvided :: Need -> Text
 notProvided need = needWhat need <> ", which the test environment does not provide: " <> quoted (needLine need)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
--- it and the path in 'refusedJdk', and at most its first 200 characters.
+-- it and the path in 'refusedJdk', and cut at 200 characters.
 quoted :: Text -> Text
-quoted = T.take 200 . replaceAll refusedJdk "$1" . T.strip
+quoted = cut 200 . replaceAll refusedJdk "$1" . T.strip
 
 -- | How the line starts in which Maven's enforcer refuses a JDK: its words,
 -- and the JDK's path in the image's store, which is so long that the cut

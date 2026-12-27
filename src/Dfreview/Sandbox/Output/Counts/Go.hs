@@ -26,6 +26,7 @@ module Dfreview.Sandbox.Output.Counts.Go
   , goStart
   , goLine
   , goFinish
+  , goFailedWhole
   , startedTest
   , goResultLine
   ) where
@@ -34,7 +35,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, matches, regex)
+import Dfreview.Regex (Regex, capture, captures, matches, regex)
 import Dfreview.Sandbox.Output.Counts.Skip (saysSkipped)
 import Dfreview.Types.Check (TestCounts (..))
 
@@ -52,6 +53,8 @@ data Go = Go
   -- ^ Passes that printed that they skipped their work, summed.
   , goFailedBefore :: Int
   -- ^ The failed tests counted up to the last package that failed.
+  , goWhole :: [Text]
+  -- ^ The packages that failed with no failed test, the last one first.
   }
 
 -- | No line has been read yet.
@@ -65,6 +68,7 @@ goStart =
     , goSkipping = Set.empty
     , goSaid = 0
     , goFailedBefore = 0
+    , goWhole = []
     }
 
 -- | Read one line.
@@ -105,16 +109,18 @@ startedTest text = case captures goStartLine text of
   _ -> Nothing
 
 -- | A package's line, @ok  example.com/pkg  0.012s@ or @FAIL ... 0.004s@. A
--- package that failed with no failed test counts as one failed test too.
+-- package that failed with no failed test counts as one failed test too, and
+-- is kept by its name.
 packageLine :: Go -> Text -> Go
 packageLine g l
   | "ok" `T.isPrefixOf` l && matches goPackageOk l = g{goPackages = oneMorePassed (goPackages g)}
-  | "FAIL" `T.isPrefixOf` l && matches goPackageFail l =
-      g{goPackages = oneMoreFailed (goPackages g), goTests = tests, goFailedBefore = testsFailed tests}
+  | "FAIL" `T.isPrefixOf` l
+  , Just package <- capture goPackageFail l =
+      let failed
+            | testsFailed (goTests g) > goFailedBefore g = g
+            | otherwise = g{goTests = oneMoreFailed (goTests g), goWhole = package : goWhole g}
+       in failed{goPackages = oneMoreFailed (goPackages g), goFailedBefore = testsFailed (goTests failed)}
   | otherwise = g
-  where
-    counted = goTests g
-    tests = if testsFailed counted > goFailedBefore g then counted else oneMoreFailed counted
 
 -- | The run's counts: its tests' own lines where they gave counts, else its
 -- packages' lines; and the passes that printed that they skipped their work.
@@ -127,6 +133,11 @@ goFinish g
     packages = goPackages g
     c = goTests g
     total = testsPassed c + testsFailed c + testsSkipped c
+
+-- | The packages that failed with no failed test, as when their @TestMain@
+-- stopped them, in the order printed.
+goFailedWhole :: Go -> [Text]
+goFailedWhole = reverse . goWhole
 
 -- | The most tests whose printed skip is kept by name until their result
 -- comes, so that a log that names a new test on every line costs a bounded
@@ -163,6 +174,6 @@ goResultLine = regex "^--- (PASS|FAIL|SKIP): (\\S+)"
 goPackageOk :: Regex
 goPackageOk = regex "^ok\\s+\\S+\\s+(?:[0-9.]+s|\\(cached\\))"
 
--- | A package that failed, with the time it took.
+-- | A package that failed, by its name, with the time it took.
 goPackageFail :: Regex
-goPackageFail = regex "^FAIL\\s+\\S+\\s+[0-9.]+s$"
+goPackageFail = regex "^FAIL\\s+(\\S+)\\s+[0-9.]+s$"

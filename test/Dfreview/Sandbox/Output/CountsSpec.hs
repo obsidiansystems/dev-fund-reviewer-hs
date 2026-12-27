@@ -1,6 +1,7 @@
 -- | The recorded logs of real test runs, each with the counts that its
--- summary lines state, and the lines that say a test skipped its work or
--- that a Gradle test failed, or that start a cargo test's output.
+-- summary lines state, the go packages that count as a failed test, and the
+-- lines that say a test skipped its work or that a Gradle test failed, or
+-- that start a cargo test's output.
 --
 -- @test\/fixtures\/output\/cases.json@ holds one object for each log: its
 -- name, the log, and the counts, or @null@ when the log states no summary
@@ -11,7 +12,7 @@ import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict', withObject, (.!=), (.:), (.:?))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Sandbox.Output.Counts (saysSkipped, testCounts)
+import Dfreview.Sandbox.Output.Counts (counting, countsOf, packagesFailedWhole, saysSkipped, testCounts)
 import Dfreview.Sandbox.Output.Counts.Cargo (outputTest)
 import Dfreview.Sandbox.Output.Counts.Jvm (failedGradleTest)
 import Dfreview.Types.Check (TestCounts (..))
@@ -64,6 +65,13 @@ spec = do
         forM_ cases $ \c ->
           it (T.unpack (caseName c)) $
             testCounts (caseLog c) `shouldBe` fmap testCountsOf (caseCounts c)
+  describe "packagesFailedWhole" $
+    it "names in their order the go packages that failed with no failed test, which count as one each" $ do
+      let failed package = "FAIL\texample.com/x/" <> package <> "\t0.039s"
+          counted = counting (T.unlines ["panic: no ledger", failed "ledger", "--- FAIL: TestTwo (0.00s)", failed "codec", "ok  \texample.com/x/keys\t0.010s", "panic: no node", failed "topology"])
+      packagesFailedWhole counted `shouldBe` ["example.com/x/ledger", "example.com/x/topology"]
+      testsFailed <$> countsOf counted `shouldBe` Just 3
+
   describe "saysSkipped" $ do
     it "reads a sentence that says that the test skipped its work" $
       saysSkipped "skipping the live suite" `shouldBe` True

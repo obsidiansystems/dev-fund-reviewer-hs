@@ -28,6 +28,10 @@
 -- elsewhere.
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
+  , Counting
+  , counting
+  , countsOf
+  , packagesFailedWhole
   , buildDoneLine
   , ownBuild
   , buildBeforeScript
@@ -42,7 +46,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, replaceAll)
 import Dfreview.Sandbox.Output.Counts.Cargo
-import Dfreview.Sandbox.Output.Counts.Go (Go, goFinish, goLine, goStart)
+import Dfreview.Sandbox.Output.Counts.Go (Go, goFailedWhole, goFinish, goLine, goStart)
 import Dfreview.Sandbox.Output.Counts.Jvm (Jvm, jvmCounts, jvmLine, jvmStart)
 import Dfreview.Sandbox.Output.Counts.Skip (saysSkipped)
 import Dfreview.Sandbox.Output.Counts.Summary
@@ -93,7 +97,16 @@ start =
 -- | The passed, failed and skipped tests that the log states, or 'Nothing'
 -- when it states no summary this knows.
 testCounts :: Text -> Maybe TestCounts
-testCounts logText = finish (foldl' step start (T.splitOn "\n" (clean logText)))
+testCounts = countsOf . counting
+
+-- | What the lines of a log say, for 'countsOf' and 'packagesFailedWhole'.
+counting :: Text -> Counting
+counting logText = foldl' step start (T.splitOn "\n" (clean logText))
+
+-- | The go packages that failed with no failed test, in the order printed.
+-- Each counts as one failed test.
+packagesFailedWhole :: Counting -> [Text]
+packagesFailedWhole = goFailedWhole . countingGo
 
 -- | Read one line. A marker line starts the counting afresh instead.
 step :: Counting -> Text -> Counting
@@ -142,8 +155,8 @@ feed c raw =
 -- line for each package are two readings of one run, so only one of them is
 -- used, and a package that failed with no failed test is in both. The
 -- printed skips are at most the passed tests.
-finish :: Counting -> Maybe TestCounts
-finish c
+countsOf :: Counting -> Maybe TestCounts
+countsOf c
   | null parts = Nothing
   | otherwise = Just total{testsPrintedSkip = printed}
   where
