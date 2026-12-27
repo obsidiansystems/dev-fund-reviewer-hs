@@ -97,6 +97,8 @@ The test host is a single Linux machine with Docker and gVisor, hosted by Obsidi
 
 The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. `config/test-host.json` in the bot's repository lists both, and a review on GitHub uses only results that a key listed there signed. A TLS proxy in front of it forwards the paths that the jobs on GitHub use (`sandbox/README.md`, step 13).
 
+The host tests one review at a time, and a review waits for its result until 95 minutes after its start. Several reviews started at once can therefore end with no builds or tests. Each then says so, and a `/verify` starts it again.
+
 `DFREVIEW_HOST_URL` is the host's HTTPS address, which Obsidian gives you. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. Set it to the same address and tell Obsidian, since the host's own settings must hold the same value (`sandbox/README.md`, step 10).
 
 ## The first run
