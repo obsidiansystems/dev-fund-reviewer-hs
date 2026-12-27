@@ -2,7 +2,7 @@
 -- same form.
 module Dfreview.Gates.FactsSpec (spec) where
 
-import Data.Aeson (Value (..), object, parseJSON, withObject, (.:), (.=))
+import Data.Aeson (Value (..), object, parseJSON, toJSON, withObject, (.:), (.=))
 import Data.Aeson.Types (parseEither, parseMaybe)
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
@@ -34,25 +34,59 @@ spec = do
 
 readOpenPullsSpec :: Spec
 readOpenPullsSpec = do
-  it "reads an open pull request with the path it changes" $ do
+  it "reads an open pull request with the path it changes, in one request" $ do
     answer <- recordedAnswer "open-pulls"
-    (gh, _) <- answering (const (200, answer))
-    readOpenPulls gh
-      `shouldReturn` Right
+    (pulls, paths) <- asking (const (200, answer)) readOpenPulls
+    pulls
+      `shouldBe` Right
         [ OpenPull
             { openPullNumber = 11
             , openPullTitle = "Give the sample proposal six weeks"
             , openPullUrl = "https://github.com/canton-foundation/canton-dev-fund/pull/11"
             , openPullFiles = ["proposals/2026-12-Brackenfold-Labs-two-libraries.md"]
+            , openPullAllRead = True
             }
         ]
+    paths `shouldBe` ["/graphql"]
 
   it "reads the pages after the first too, and gives no list of more than three pages" $ do
     let reading pages = do
-          (gh, _) <- answering (\call -> (200, page pages call))
+          (gh, _) <- answering (\call -> (200, page pages (oneFile 1 "MODIFIED") call))
           fmap (map openPullNumber) <$> readOpenPulls gh
     reading 3 `shouldReturn` Right [1, 2, 3]
     reading 4 `shouldReturn` Left "the Fund repository has more than 300 open pull requests"
+
+  let readingFiles files list = asking (\call -> if callPath call == "/graphql" then (200, page 1 files call) else list) readOpenPulls
+      renamed = object ["filename" .= String "proposals/new.md", "status" .= String "renamed", "previous_filename" .= String "proposals/old.md"]
+      changed = object ["filename" .= String "README.md", "status" .= String "modified"]
+      amending paths allRead =
+        OpenPull
+          { openPullNumber = 1
+          , openPullTitle = "Amend the grant"
+          , openPullUrl = "https://github.com/canton-foundation/canton-dev-fund/pull/1"
+          , openPullFiles = paths
+          , openPullAllRead = allRead
+          }
+
+  it "asks for the list of files of a pull request that renames one, and gives the old path too" $
+    readingFiles (oneFile 1 "RENAMED") (200, toJSON [renamed])
+      `shouldReturn` ( Right [amending ["proposals/new.md", "proposals/old.md"] True]
+                     , ["/graphql", "/repos/canton-foundation/canton-dev-fund/pulls/1/files?per_page=100&page=1"]
+                     )
+
+  it "asks for that list for a pull request of an earlier page too" $ do
+    (pulls, _) <- asking (\call -> (200, if callPath call == "/graphql" then page 2 (oneFile 1 "RENAMED") call else toJSON [renamed])) readOpenPulls
+    fmap (map openPullAllRead) pulls `shouldBe` Right [True, True]
+
+  it "asks for that list too when the query gave fewer files than GitHub counts, or none" $ do
+    answers <- mapM (\files -> readingFiles files (200, toJSON [changed, renamed])) [oneFile 2 "MODIFIED", Null]
+    map fst answers `shouldBe` replicate 2 (Right [amending ["README.md", "proposals/new.md", "proposals/old.md"] True])
+
+  it "keeps the paths the query gave, as not all, when that list cannot be read or has the 3,000 files GitHub gives at most" $ do
+    answers <- mapM (readingFiles (oneFile 3000 "MODIFIED")) [(500, Null), (200, toJSON (replicate 100 changed))]
+    map fst answers `shouldBe` replicate 2 (Right [amending ["proposals/new.md"] False])
+    -- the query, then one page of the list or all thirty
+    map (length . snd) answers `shouldBe` [2, 31]
 
 readPriorsSpec :: Spec
 readPriorsSpec = do
@@ -117,11 +151,23 @@ time :: UTCTime
 time = UTCTime (fromGregorian 2026 12 1) 0
 
 -- | The page that a request asks for, in a list of so many pages. Each page
--- holds one pull request, whose number is the page's and also its cursor.
-page :: Int -> Call -> Value
-page pages call = graphql (object ["repository" .= object ["pullRequests" .= object ["pageInfo" .= pageInfo, "nodes" .= [pull]]]])
+-- holds one pull request with these files, whose number is the page's and also
+-- its cursor.
+page :: Int -> Value -> Call -> Value
+page pages files call = graphql (object ["repository" .= object ["pullRequests" .= object ["pageInfo" .= pageInfo, "nodes" .= [pull]]]])
   where
     number = maybe 1 (+ 1) (cursor >>= readMaybe)
     cursor = parseMaybe (withObject "request" (\o -> o .: "variables" >>= (.: "after"))) (callBody call)
     pageInfo = object ["hasNextPage" .= (number < pages), "endCursor" .= show number]
-    pull = object ["number" .= number, "title" .= ("Amend the grant" :: Text), "url" .= ("https://github.com/canton-foundation/canton-dev-fund/pull/" <> show number)]
+    pull =
+      object
+        [ "number" .= number
+        , "title" .= ("Amend the grant" :: Text)
+        , "url" .= ("https://github.com/canton-foundation/canton-dev-fund/pull/" <> show number)
+        , "files" .= files
+        ]
+
+-- | The files of a pull request as the query gives them: how many it changes,
+-- and one of them, with GitHub's word for the change.
+oneFile :: Int -> Text -> Value
+oneFile total change = object ["totalCount" .= total, "nodes" .= [object ["path" .= String "proposals/new.md", "changeType" .= change]]]

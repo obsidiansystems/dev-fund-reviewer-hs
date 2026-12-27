@@ -79,6 +79,9 @@ data OpenPull = OpenPull
   , openPullTitle :: Text
   , openPullUrl :: Text
   , openPullFiles :: [Text]
+  , openPullAllRead :: Bool
+  -- ^ Whether these are the paths of all files it changes, with the old path
+  -- of a renamed one.
   }
   deriving (Eq, Show)
 

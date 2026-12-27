@@ -55,8 +55,8 @@ proposalFiles files =
           | pullFileStatus f == "renamed" = 2
           | otherwise = 3
 
--- | One file a commit changes, read only as far as a rename matters: the path
--- the file had before, when the commit renamed it.
+-- | One file a commit or a pull request changes, read only as far as a rename
+-- matters: the path the file had before, when it was renamed there.
 data CommitFile = CommitFile
   { commitFileName :: Text
   , commitFileStatus :: Text

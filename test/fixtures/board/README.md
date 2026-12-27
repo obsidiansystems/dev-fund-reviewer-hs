@@ -10,4 +10,4 @@ The bot reads the project board `Dev Fund Milestones` with GraphQL queries. Thes
 
 GitHub gives the login of an App's account without `[bot]` here. A change from no Status has an empty `previousStatus`.
 
-`test/fixtures/open-pulls.json` is the answer to the dependency gate's query for the open pull requests and the files they change, read by `Gates/FactsSpec`.
+`test/fixtures/open-pulls.json` is the answer to the dependency gate's query for the open pull requests and the files they change, read by `Gates/FactsSpec`. The number of files and the type of the change were added by hand when the query began to ask for them.
