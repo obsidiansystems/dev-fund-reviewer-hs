@@ -10,6 +10,7 @@ module Dfreview.Sandbox.Project
   , filesIn
   , wantedFiles
   , damlFiles
+  , damlInRoot
   , packageCap
   , insideRepository
   , holds
@@ -108,6 +109,10 @@ filesFound found = ProjectFiles (Map.fromList (mapMaybe pick found)) Nothing
 -- | The build files of a Daml package or project.
 damlFiles :: [FilePath]
 damlFiles = ["daml.yaml", "multi-package.yaml"]
+
+-- | Whether the root of a repository holds a Daml package or project.
+damlInRoot :: ProjectFiles -> Bool
+damlInRoot files = any (`hasFile` files) damlFiles
 
 -- | The build files of a Rust, Python, Go, Maven, Gradle or sbt project.
 buildFiles :: [FilePath]

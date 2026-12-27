@@ -40,14 +40,14 @@ import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
-import Dfreview.Sandbox.Plan.Daml (damlPlan, foldersPlan, withDaml)
+import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, withDaml)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, filesIn, filesOf, hasFile, projectFolders)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesIn, filesOf, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
 import Dfreview.Text (plural)
@@ -130,7 +130,7 @@ testCommand plan own =
 ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
 ownPlans imageSdks target files =
   take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
-    <> [(" (Daml)", damlPlan imageSdks files) | hasAny damlFiles]
+    <> [(" (Daml)", damlPlan imageSdks files) | damlInRoot files]
     <> take 1 (concat [gradle, maven, sbt])
   where
     hasAny = any (`hasFile` files)
@@ -220,8 +220,8 @@ plannedRun target subject plan shown own =
     , plannedSkip = langSkip plan
     }
 
--- | The language plan that a template's command needs, or why the
--- repository cannot run that template.
+-- | The language plan that a template's command needs, or why the review
+-- does not run that command in the repository.
 planFor :: [Text] -> Target -> ProjectFiles -> RunTemplate -> [Text] -> Either Text LangPlan
 planFor imageSdks target files template args = case template of
   NodeScript -> maybe (missing "package.json") (Right . withDaml imageSdks files) (nodePlan files)
@@ -244,12 +244,19 @@ planFor imageSdks target files template args = case template of
   RepoScript -> Right repositoryPlan
   where
     rust = needs ["Cargo.toml"] (rustPlan files)
-    daml = needs damlFiles (damlPlan imageSdks files)
-    missing path = Left ("the repository has no readable " <> path <> " at the delivered commit")
+    -- With no Daml project in the root, a command in a package's folder needs
+    -- that package's own daml.yaml.
+    daml = case args of
+      [folder]
+        | not (damlInRoot files) ->
+            maybe (unread folder) unlessSkipped (folderPlan imageSdks files (T.unpack folder))
+      _ -> needs damlFiles (damlPlan imageSdks files)
+    unread folder = Left ("the review read no daml.yaml in the folder " <> folder)
+    missing path = Left ("the root of the repository has no readable " <> path <> " at the delivered commit, and the review runs this command only there")
     needs paths plan
-      | not (any (`hasFile` files) paths) = missing (T.intercalate " or " (map T.pack paths))
-      | Just why <- langSkip plan = Left why
-      | otherwise = Right plan
+      | any (`hasFile` files) paths = unlessSkipped plan
+      | otherwise = missing (T.intercalate " or " (map T.pack paths))
+    unlessSkipped plan = maybe (Right plan) Left (langSkip plan)
     -- A Makefile or a script may use any of the repository's toolchains.
     -- It gets the setup of the first run of the repository's root, or none
     -- when the review runs no build of its root, and the Daml SDK when any
