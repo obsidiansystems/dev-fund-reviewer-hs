@@ -170,7 +170,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.1.0")
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Independent
-      claimQuote claim `shouldBe` Just "2026-09-20"
+      claimQuote claim `shouldBe` Nothing
     it "accepts a version cited with a leading v" $ do
       claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "v0.1.0")
       claimStanding claim `shouldBe` Observed

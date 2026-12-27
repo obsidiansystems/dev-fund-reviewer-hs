@@ -4,7 +4,7 @@ import Data.Aeson (Value, object, (.=))
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, issueAsOf, lastEditAt, revisionAt, splitAtCutoff, titleAt)
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, issueAsOf, itemsAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.StandIn (answering, errorStarting, unreadable)
 import Test.Hspec
@@ -39,6 +39,14 @@ spec = describe "Dfreview.AsOf" $ do
           (unedited, editedAfter) = splitAtCutoff (at 5 12) [untouched, edited, later]
       map commentId unedited `shouldBe` [1]
       map commentId editedAfter `shouldBe` [2]
+
+  describe "itemsAt" $ do
+    let came = [Just (at 4 10), Just (at 5 12), Just (at 7 10), Nothing]
+    it "leaves out what came after the cutoff, and keeps what came by then or gives no time" $
+      itemsAt (Just (at 5 12)) id came `shouldBe` [Just (at 4 10), Just (at 5 12), Nothing]
+
+    it "keeps every item without a cutoff" $
+      itemsAt Nothing id came `shouldBe` came
 
   describe "revisionAt" $ do
     let revisions =
