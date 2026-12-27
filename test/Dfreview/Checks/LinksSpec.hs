@@ -148,6 +148,14 @@ spec = do
       cited issue `shouldReturn` ([(Pass, "the issue is open")], ["/repos/acme/widget/issues/60"])
       cited (withField "pull_request" (object []) issue)
         `shouldReturn` ([(Pass, "the pull request is merged")], ["/repos/acme/widget/issues/60", "/repos/acme/widget/pulls/60"])
+    it "counts a cited issue and a cited pull request that were closed after the cutoff as open, and one closed by then or read without a cutoff as closed" $ do
+      let closedOn8 = [("state", String "closed"), ("closed_at", String "2026-01-08T00:00:00Z")]
+          answer call = (200, foldr (uncurry withField) (if "/pulls/" `T.isInfixOf` callPath call then mergedPull else milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 60 "") closedOn8)
+          upTo cutoff = map outcome . fst <$> checking (\input -> linkChecks input{inputAsOf = cutoff}) ["See https://github.com/acme/widget/issues/60 and https://github.com/acme/widget/pull/61."] [] answer
+          closed = [(Pass, "the issue was closed on 2026-01-08, after the report cited it"), (Pass, "the pull request is merged, on 2026-01-08, after the report cited it")]
+      upTo (Just (UTCTime (fromGregorian 2026 1 7) 0)) `shouldReturn` [(Pass, "the issue is open"), (Unverified, "not merged yet")]
+      upTo (Just (UTCTime (fromGregorian 2026 1 8) 0)) `shouldReturn` closed
+      upTo Nothing `shouldReturn` closed
     it "fails a cited issue GitHub does not have, and leaves it unverified when its repository does not show or GitHub answers 500" $ do
       let opened answer = do
             (checks, paths) <- opening "Fixed in [issue 3](https://github.com/acme/widget/issues/3)." answer
