@@ -23,7 +23,8 @@ import Dfreview.Spec.Page (leadOf)
 -- went wrong, with the two values that an assertion compared. A heading,
 -- which ends in a colon, is followed by the lines that it stands over. go
 -- test prints what a test logs as it prints its errors, so there the first
--- message of either is taken, with its further lines.
+-- message of either is taken, one in the test's own file before others, with
+-- its further lines.
 reportError :: [Text] -> Maybe Text
 reportError printed = case dropWhile (null . snd) [(l, wordsOf l) | l <- started] of
   [] -> Nothing
@@ -39,10 +40,17 @@ reportError printed = case dropWhile (null . snd) [(l, wordsOf l) | l <- started
       | otherwise = matches comparedValue l
 
 -- | The lines where an error starts among what the test printed, the surer
--- first: one that pytest marks or a Rust panic's, and else testify's or that
--- of a Rust test that returned its error.
+-- first: one that pytest or testify marks or a Rust panic's, then a message
+-- at a place in a Go test's file, then one at any other place, which can be a
+-- helper's error or a logger's line, and last that of a Rust test that
+-- returned its error, since a command under test may print a line like it.
 errorStarts :: [Regex]
-errorStarts = [regex ("^\\s*(?:E\\s|" <> panicked <> ")"), regex "^\\s*Error: "]
+errorStarts =
+  [ regex ("^\\s*(?:E\\s|Error: *\\t|" <> panicked <> ")")
+  , regex "^\\s*[\\w.-]+_test\\.go:\\d+: "
+  , goPlace
+  , regex "^\\s*Error: "
+  ]
 
 -- | How the line of a Rust panic starts, with the name of its thread.
 panicked :: Text
