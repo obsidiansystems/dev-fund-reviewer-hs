@@ -11,7 +11,7 @@ import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
 import Dfreview.Checks.Repos (codeRepos, sameRepo)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead, unjudged)
 import Dfreview.Text (code, cut, more, sentenceList, upTo)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
@@ -110,4 +110,4 @@ startLine review = case runStarter run of
 modelLine :: ReviewData -> Text
 modelLine review = case assessmentOf review of
   Just assessment -> "`" <> assessmentModel assessment <> "`"
-  Nothing -> "none, the AI review did not run"
+  Nothing -> "none, the AI review " <> unjudged review

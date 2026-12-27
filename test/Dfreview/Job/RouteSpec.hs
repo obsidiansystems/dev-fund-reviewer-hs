@@ -181,14 +181,15 @@ linking number logins = issueAnswers at number "" [stateComment at 1 linked]
     linked = (emptyState number){stateLinked = logins}
 
 -- | The Fund's repository on the daily pass: no lists, and these open
--- milestone issues, which last changed at this time. Issue 8 cannot be
--- read. Issue 7 holds a report by an account a listed reviewer linked to the
--- grant, which changed since the review its bot comment shows.
+-- milestone issues, which last changed at this time, for a pass that asks
+-- for the oldest change first. Issue 8 cannot be read. Issue 7 holds a
+-- report by an account a listed reviewer linked to the grant, which changed
+-- since the review its bot comment shows.
 dailyPass :: UTCTime -> [Int] -> Answers
 dailyPass time open call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
   Just "/8" -> (500, Null)
   Just query
-    | "?state=open" `T.isPrefixOf` query -> (200, toJSON (map issue open))
+    | "?state=open&sort=updated&direction=asc" `T.isPrefixOf` query -> (200, toJSON (map issue open))
   _ -> issueAnswers time 7 delivered [stateComment time 1 reviewed] call
   where
     issue n = milestoneIssue time n delivered

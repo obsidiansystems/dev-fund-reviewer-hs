@@ -1,8 +1,10 @@
--- | Tests of the writer's pure checks: what it accepts, what it refuses, when
--- a later run has written over the bot comment, when the text for a run that
--- could not finish is due in it, and which reaction acknowledges a comment.
+-- | Tests of the writer's pure checks: what it accepts, what it refuses and
+-- what is left of a comment without that, when a later run has written over
+-- the bot comment, when the text for a run that could not finish is due in
+-- it, and which reaction acknowledges a comment.
 module Dfreview.Write.CheckSpec (spec) where
 
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
@@ -68,6 +70,14 @@ spec = do
     it "refuses a line that starts a command" $
       checkComment (comment "/verify @alice") `shouldSatisfy` isLeft
 
+  describe "withoutRefused" $ do
+    let left body = withoutRefused (comment (T.intercalate "\n" body))
+    it "leaves out the lines a person added that mention somebody or start a command, and the writer takes the rest" $ do
+      left ["The review.", "@champ please look", "  /verify", "Its end."] `shouldBe` comment "The review.\nIts end."
+      checkComment (left ["The review.", "@champ please look", "/verify", "```", "/usr/bin/env node", "```"]) `shouldBe` Right ()
+    it "keeps a mention in inline or fenced code, and any comment the writer takes as it is" $
+      left ["`@acme/sdk`", "```", "@acme/sdk 1.0.0", "```"] `shouldBe` comment "`@acme/sdk`\n```\n@acme/sdk 1.0.0\n```"
+
   describe "checkCc" $ do
     it "accepts one to three logins the verify job allowed" $
       checkCc ["alice", "bob"] "cc @alice @bob\nHeads-up on A1." `shouldBe` Right ()
@@ -117,6 +127,11 @@ spec = do
         `shouldSatisfy` all (== Left "the bot comment shows a review posted since this run started, so nothing was written over it")
     it "says yes when the start had found this run's review there, as after all jobs ran again" $
       failureTextDue refusal (Just (live 7)) start `shouldBe` Right ()
+
+  describe "postedSince" $
+    it "gives a reason only when the comment shows another review than the start found there" $
+      [isJust (postedSince shown start) | shown <- [Nothing, Just (emptyState 1), Just (live 7), Just (live 8)]]
+        `shouldBe` [False, False, False, True]
 
   describe "ackReaction" $
     it "gives a +1 to a /wrong mark, a confused reaction to a /verify in any letter case, and none to another comment" $

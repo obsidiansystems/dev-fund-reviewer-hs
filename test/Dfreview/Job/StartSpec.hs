@@ -1,7 +1,8 @@
 -- | What the start prepares from a decision: the state entry, the comment
 -- bodies and the reaction, on pure inputs; which state and which comment it
 -- decides on, and when the daily limits refuse a review; and, on a GitHub in
--- memory, the bot's daily limit on reviews and the accounts a command links.
+-- memory, the bot's daily limit on reviews, the accounts a command links and
+-- what is left of a bot comment that a person has edited.
 module Dfreview.Job.StartSpec (spec) where
 
 import Data.Aeson (object, (.=))
@@ -18,7 +19,7 @@ import Dfreview.Http (newHttp)
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob, stateWarning, withinDailyLimits)
 import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, issueComment, withReviewers)
-import Dfreview.State (readState, stateLine)
+import Dfreview.State (readState, stateLine, withState)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), Who (..))
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.History (WorkflowRun (..))
@@ -245,6 +246,11 @@ spec = do
       startState artifact `shouldBe` emptyState 7
       startOnFailure artifact `shouldBe` Nothing
 
+    it "gives the comment that asked for the run the refusal's reaction, when there are both" $ do
+      let reactionTo asked refusalReaction = startReaction (startArtifact facts{startFactsOptions = options{optComment = asked}} (No (Refusal CodeClosed "Closed." refusalReaction)))
+      reactionTo (Just 100) (Just Trigger.Confused) `shouldBe` Just (Reaction 100 "confused")
+      [reactionTo (Just 100) Nothing, reactionTo Nothing (Just Trigger.Confused), reactionTo Nothing Nothing] `shouldBe` [Nothing, Nothing, Nothing]
+
     it "records whether staff of either team asked for it" $ do
       runTeamStaff (startRun artifact) `shouldBe` Just False
       runTeamStaff (startRun (startArtifact facts{startFactsOptions = options{optActor = Just "staff"}} refusal)) `shouldBe` Just True
@@ -267,6 +273,8 @@ spec = do
         listing earlier = pure (Right (map (reportRun "7") (9 : earlier)))
         unread = pure (Left "GitHub answered 403")
         uncounted = "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. The next daily pass looks at this issue again."
+        -- a /verify so many seconds after the start of run 4
+        verifyBy login seconds = report{commentId = 101, commentAuthor = login, commentBody = "/verify", commentCreatedAt = addUTCTime seconds at}
         runsOf artifact = map entryRun (stateRuns (startState artifact))
 
     it "goes by the state when it can be read, whatever runs the list has" $ do
@@ -311,6 +319,9 @@ spec = do
           listed = fmap (reportRun "8" 5 :) <$> listing [8, 6]
       startGo <$> withinDailyLimits 4 readable listed `shouldReturn` True
       startReason <$> withinDailyLimits 3 readable listed `shouldReturn` reached
+      -- the state cannot be read, and the list shows that run 8 came after the first /verify and before the second
+      mapM (\seconds -> startReason <$> withinDailyLimits 3 facts{startFactsComments = [report, verifyBy "reviewer" seconds]} listed) [-60, 60]
+        `shouldReturn` [reached, "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC."]
       artifact <- withinDailyLimits 3 facts listed
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6])
       fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) reached)
@@ -324,10 +335,40 @@ spec = do
       startReason <$> withinDailyLimits 30 facts{startFactsOptions = options{optMode = Measure}} unneeded `shouldReturn` "Measurement run by `grantee`"
       startReason <$> withinDailyLimits 30 facts{startFactsLocal = True} unneeded `shouldReturn` "Delivery report posted by `grantee`."
 
+    it "tells a reviewer whose /verify is over the limit on all issues to ask again, and reacts on it" $ do
+      let asked = readable{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer", optComment = Just 101}, startFactsComments = [verifyBy "reviewer" 60]}
+      artifact <- withinDailyLimits 2 asked (fmap (reportRun "8" 5 :) <$> listing [8, 6])
+      startReason artifact `shouldBe` "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC."
+      startReaction artifact `shouldBe` Just (Reaction 101 "confused")
+      -- the run of a report edit that replaced the /verify's says the same, and puts no reaction on the report
+      replacing <- withinDailyLimits 2 asked{startFactsOptions = options{optTrigger = ByReportEdit}} (listing [8, 6])
+      (startReason replacing, startReaction replacing) `shouldBe` (startReason artifact, Nothing)
+
+    it "does in a run that replaced it what a listed reviewer's /verify asks that is newer than the issue's last run" $ do
+      let startedOn given comments = withinDailyLimits 30 given{startFactsOptions = options{optTrigger = ByReportEdit}, startFactsComments = report : comments} (listing [])
+          startedWith = startedOn readable
+          -- the state also holds a run an hour before run 4
+          withOlderRun = readable{startFactsWho = baseWho{whoState = held{stateRuns = stateRuns held <> [RunEntry 3 (addUTCTime (-3600) at) (Just "grantee") ByReport True False]}}}
+          -- run 4's review has read the report, so that the edit's own request is refused
+          alreadyRead = readable{startFactsWho = baseWho{whoState = held{stateReportHash = Just "hash-of-now", stateLastRun = Just 4}}}
+          request artifact = (startReason artifact, runForce (startRun artifact), runCharged (startRun artifact), startReaction artifact)
+          own = ("Delivery report edited by `grantee`.", False, True, Nothing)
+      -- also when the run's own request is refused
+      mapM (fmap request . (`startedOn` [verifyBy "reviewer" 60])) [readable, alreadyRead]
+        `shouldReturn` replicate 2 ("`/verify` by `reviewer`.", True, False, Just (Reaction 101 "eyes"))
+      -- of two, the last, also when the grantee wrote one after it
+      startReaction <$> startedWith [verifyBy "reviewer" 60, (verifyBy "reviewer" 120){commentId = 102}, (verifyBy "grantee" 180){commentId = 103}] `shouldReturn` Just (Reaction 102 "eyes")
+      -- one that run 4 answered, though it is newer than the run before; a grantee's own; and an outsider's
+      mapM (fmap request . startedOn withOlderRun . pure) [verifyBy "reviewer" (-60), verifyBy "grantee" 60, verifyBy "other" 60] `shouldReturn` [own, own, own]
+      -- without a run in the state nothing shows which were answered
+      request <$> startedOn factsWithoutComment [verifyBy "reviewer" 60] `shouldReturn` own
+      -- a run that something forces does what it was started for
+      request <$> withinDailyLimits 30 readable{startFactsOptions = options{optMode = Measure}, startFactsComments = [report, verifyBy "reviewer" 60]} (listing []) `shouldReturn` ("Measurement run by `grantee`", True, False, Nothing)
+
     it "starts a /verify by the comment the dispatch names, and only when the dispatch's actor wrote it" $ do
-      let verifyBy author = facts{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer"}, startFactsComments = [report{commentId = 99, commentAuthor = "reviewer", commentBody = "/verify"}, report{commentAuthor = author, commentBody = "/verify"}]}
-      startReason <$> withinDailyLimits 30 (verifyBy "Reviewer") (listing []) `shouldReturn` "`/verify` by `reviewer`."
-      startReason <$> withinDailyLimits 30 (verifyBy "other") (listing []) `shouldReturn` "The run names no `/verify` comment of its starter."
+      let commandBy author = readable{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer"}, startFactsComments = [report{commentId = 99, commentAuthor = "reviewer", commentBody = "/verify"}, report{commentAuthor = author, commentBody = "/verify"}]}
+      startReason <$> withinDailyLimits 30 (commandBy "Reviewer") (listing []) `shouldReturn` "`/verify` by `reviewer`."
+      startReason <$> withinDailyLimits 30 (commandBy "other") (listing []) `shouldReturn` "The run names no `/verify` comment of its starter."
 
   describe "stateWarning" $
     it "names the bot comment whose state cannot be read, and is silent when the state can be read or there is no comment" $ do
@@ -364,9 +405,15 @@ spec = do
       (artifacts, written) <- startsOn (withReviews [(30, "00:00:00"), (40, "00:00:01"), (41, "00:00:01")] (issueAnswers at 7 "" [])) [start 40, start 41]
       [(startGo artifact, startReason artifact) | artifact <- artifacts]
         `shouldBe` [ (True, "Manual run by `reviewer-one`")
-                   , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
+                   , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC.")
                    ]
       filter ("run=" `T.isPrefixOf`) (T.lines written) `shouldBe` ["run=true", "run=false"]
+
+    it "leaves out of the bot comment the lines a person added that the writer would refuse" $ do
+      let edited = issueComment at 7 1 "dev-fund-reviewer[bot]" (withState (emptyState 7) "**Status:** Old.\nThe review.\n@champ please look\n/verify\nIts end.")
+      (artifacts, _) <- startsOn (withReviews [] (issueAnswers at 7 "" [edited])) [options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing}]
+      [checkComment (bodyOf write) | artifact <- artifacts, Just write <- [startComment artifact, startOnFailure artifact]] `shouldBe` [Right (), Right ()]
+      [T.isSuffixOf "\nThe review.\nIts end." (bodyOf write) | artifact <- artifacts, Just write <- [startComment artifact]] `shouldBe` [True]
 
     it "gives the workflow the time until which it waits for the test host" $ do
       let start = options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing}

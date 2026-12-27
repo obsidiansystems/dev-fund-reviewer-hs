@@ -127,8 +127,8 @@ logLine line = BS.hPutStr stderr (line <> "\n")
 ghException :: SomeException -> GhError
 ghException = GhFailed . failureLine
 
--- | The seconds to wait before each of the four new tries of a read, as
--- for the model's API ("Dfreview.Agent.Model").
+-- | The seconds to wait before each of the four new tries of a read or an
+-- edit.
 readWaits :: [Int]
 readWaits = [2, 4, 8, 16]
 
@@ -204,7 +204,7 @@ httpRetrying gh waits req = retrying report waits (statusCode . Client.responseS
     report why = logLine (Client.method req <> " " <> Client.host req <> Client.path req <> ": " <> TE.encodeUtf8 why)
 
 -- | One request to @https://api.github.com/<path>@, sent again after each
--- of the waits as 'retrying' says. A write is given none: GitHub may have
+-- of the waits as 'retrying' says. A POST is given none: GitHub may have
 -- carried out a try whose answer failed.
 request :: FromJSON a => GitHub -> [Int] -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
 request gh waits method path body = (>>= answerValue) <$> answerTo gh waits method path body
@@ -301,9 +301,10 @@ nextLink = regex "<https://api\\.github\\.com/([^<>]*)>; rel=\"next\""
 ghPost :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
 ghPost gh path body = request gh [] "POST" path (Just (encode body))
 
--- | PATCH a REST path with a JSON body and read the JSON answer.
+-- | PATCH a REST path with a JSON body and read the JSON answer. It is sent
+-- again as a read is, since the same edit made twice changes nothing.
 ghPatch :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
-ghPatch gh path body = request gh [] "PATCH" path (Just (encode body))
+ghPatch gh path body = request gh readWaits "PATCH" path (Just (encode body))
 
 -- | A GraphQL query or mutation. The answer is the @data@ member; an
 -- answer with @errors@ is a failure.

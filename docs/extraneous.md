@@ -30,8 +30,8 @@ The same reasoning recurs, so it is stated once here:
 ## 3. Deferred runs, gates-only refreshes and merging cancelled runs
 
 - **What they did:** a run over the prototype's global daily cap was stored in the bot's state and started by the next daily pass. When a gate's inputs changed but the report had not, the daily pass re-ran only the gates and rewrote that part of the comment. When a newer event cancelled a queued run, the newer run took over the older one's starters and trigger. About 500 lines across `trigger.ts`, `route.ts` and `start.ts`, plus state fields.
-- **Why extraneous:** P: "A daily pass catches any report the bot missed and skips unchanged ones." The proposal's rule is simple: a changed report is reviewed, an unchanged one is skipped. A deferred run is unnecessary because the daily pass already finds a report that has no review. Merging cancelled runs only affects which names the report credits for starting it. These three features are also why the prototype states its trigger rules three times.
-- **What covers the risk:** a refused run gets a status line that says why. A listed reviewer can rerun at any time with the label or `/verify`, without limit.
+- **Why extraneous:** P: "A daily pass catches any report the bot missed and skips unchanged ones." The proposal's rule is simple: a changed report is reviewed, an unchanged one is skipped. A deferred run is unnecessary because the daily pass already finds a report that has no review. Merging cancelled runs mostly affects which names the report credits for starting it. One part is back, since without it a request was lost. When a newer run cancels one that waited for a listed reviewer's `/verify`, its start does what that `/verify` asks (`Job.Start`). It reads the `/verify` from the issue's comments, so the state has no field for it. These three features are also why the prototype states its trigger rules three times.
+- **What covers the risk:** a refused run gets a status line that says why. A listed reviewer can rerun at any time with the label or `/verify`, within the bot's limit on the reviews of a day.
 - **Arguable: the gates-only refresh.** Without it, the gate lines of a posted review go stale: if the champion endorses a day after the review, the comment still says the gate is not passed until someone reruns. If reviewers find that misleading in practice, the cheap fix is to have the daily pass rerun the whole review when the gate hash changes, not to bring back a second kind of run.
 
 ## 4. Grantees by commit authorship
@@ -128,7 +128,7 @@ That is not an argument that the Haskell bot is tested enough; it is not. The mi
 |---|---|---|
 | Markdown parser, HTML tokenizer, tables | 8,000 | Extraneous: use GitHub's parser |
 | Holding texts to GitHub's page | 2,900 | Extraneous: checked the hand-written parser |
-| Deferred runs, cancelled-run merging | 400 | Extraneous |
+| Deferred runs, cancelled-run merging | 400 | Extraneous, but for a listed reviewer's waiting `/verify` |
 | Gates-only refresh | 150 | Arguable: gate lines can go stale |
 | Grantees by commit authorship | 200 | Extraneous: `/verify @login` |
 | MS-DEADLINE, REF-QUOTE, RULES-STALE, coverage, local report | 1,500 | Extraneous |

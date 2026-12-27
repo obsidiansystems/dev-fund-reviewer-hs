@@ -61,7 +61,7 @@ You, or somebody from outside both teams whom you name, start the run in the Fun
 - "review, or measure" (`mode`): `measure`
 - "an ISO time" (`as_of`): the cutoff
 
-The run posts nothing and may take up to 120 minutes (`config/limits.json`). It does not count when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
+The run posts nothing and may take up to 120 minutes (`config/limits.json`). Start the next one when it has ended, since the test host tests one review at a time. The run does not count when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
 
 When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. The milestone then does not count as one with LocalNet steps. Without a `dfreview-final` the review failed, so start it again. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
 

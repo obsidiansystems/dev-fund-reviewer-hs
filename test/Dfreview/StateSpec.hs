@@ -87,6 +87,11 @@ spec = do
       (readState 7 . commentBody =<< found) `shouldBe` Just (emptyState 7)
       findBotComment "dev-fund-reviewer[bot]" [edited "someone-else"] `shouldBe` Nothing
 
+    it "gives a bot comment back without the lines a person added that the writer refuses, also one above the state line" $ do
+      let body = withState (emptyState 7) "The review."
+          edited = T.replace "\n<!-- dfreview:state" "\n@champ please look\n<!-- dfreview:state" body <> "\n/verify"
+      fmap commentBody (findBotComment "dev-fund-reviewer[bot]" [comment 1 "dev-fund-reviewer[bot]" edited]) `shouldBe` Just body
+
     it "counts the charged runs of the UTC day, a refunded one not" $ do
       let state =
             (emptyState 7)
@@ -118,3 +123,7 @@ spec = do
       chargedToday (at "2026-10-28T11:00:00Z") state `shouldBe` 1
       let refunded = refundRun 1 state
       chargedToday (at "2026-10-28T11:00:00Z") refunded `shouldBe` 0
+
+    it "marks a refunded run that was not charged too, and no other run" $ do
+      let uncharged run = (chargedRun run "2026-10-28T10:00:00Z" "alice"){entryCharged = False}
+      map entryRefunded (stateRuns (refundRun 1 (emptyState 7){stateRuns = [uncharged 2, uncharged 1]})) `shouldBe` [False, True]

@@ -5,7 +5,6 @@ module Dfreview.Post.RenderSpec (spec, checks, start) where
 
 import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -29,7 +28,8 @@ import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
-  , Spend
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
   , noSpend
   )
@@ -342,9 +342,9 @@ spec = do
       let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
           comment checked = renderComment (review Open []){reviewEvidence = Just checked{evidenceStop = False}, reviewAssess = Just skipped} (rechecked [])
           because why = T.isInfixOf ("The AI review did not run (" <> why <> "), so no criterion has a verdict.")
-          -- what follows these words on an issue in this state, with these champions and reports
+          -- the notices that follow this one on an issue in this state, with these champions and reports
           afterwards state champions reports =
-            mapMaybe (T.stripPrefix "The AI review did not run (the model's API answered 401), so no criterion has a verdict.") $
+            drop 1 . dropWhile (/= "The AI review did not run (the model's API answered 401), so no criterion has a verdict.") . filter (/= "") $
               notices
                 (review state [])
                   { reviewStart = start{startChampions = champions}
@@ -354,20 +354,27 @@ spec = do
 
       it "says why the AI review did not run, and calls no criterion Can't verify" $ do
         comment evidence `shouldSatisfy` because "the model's API answered 401"
+        comment evidence `shouldSatisfy` T.isInfixOf "\n> Model: none, the AI review did not run."
         T.count "**No verdict**" (comment evidence) `shouldBe` 2
         comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
 
+      it "says in the header and in the notice that the AI review did not finish, once the model had answered a pass that judges" $ do
+        let answered = PassCost{passCostName = "investigate", passCostUsd = 0.5, passCostTurns = 1, passCostStopped = Just "the model's API answered 401"}
+            begun = renderComment (review Open []){reviewEvidence = Just evidence{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [answered]}} (rechecked [])
+        begun `shouldSatisfy` T.isInfixOf "\n> Model: none, the AI review did not finish."
+        begun `shouldSatisfy` T.isInfixOf "The AI review did not finish (the model's API answered 401), so no criterion has a verdict."
+
       it "says that a new review starts when the report changes or on `/verify`" $
-        afterwards Open [] [report "Delivered."] `shouldBe` [" The bot starts a new review when the report changes, or on `/verify`."]
+        afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the report changes, or on `/verify`."]
 
       it "says who can start a new review on a closed issue" $ do
         afterwards Closed [] [report "Delivered."]
-          `shouldBe` [" A listed reviewer can start a new review with `/verify`."]
+          `shouldBe` ["A listed reviewer can start a new review with `/verify`."]
         afterwards Closed ["champ-one"] [report "Delivered."]
-          `shouldBe` [" A listed reviewer or the milestone's champion can start a new review with `/verify`."]
+          `shouldBe` ["A listed reviewer or the milestone's champion can start a new review with `/verify`."]
 
       it "says nothing of another review when no report was read" $
-        [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[""], [""]]
+        [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[], []]
 
       it "says that a reviewer has to check which criteria have evidence, when no evidence map finished" $ do
         forM_ [Nothing, Just unfinished] $ \made ->
@@ -702,6 +709,25 @@ spec = do
       let refused = Just "it was made for another review"
       notices (review Open []){reviewResult = Nothing, reviewSandboxNote = refused, reviewAssess = Just assessed{assessSandboxRefused = refused}}
         `shouldBe` ["The test host's result was not used: it was made for another review.", ""]
+
+    it "says once how to start a new review after one whose AI review stopped early or did not run, whose test host's result is missing or was not used, or both" $ do
+      let reported = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report "Delivered."]}}
+          made stopped note = AssessArtifact{assessAssessment = Just (assessment []){assessmentStopped = stopped}, assessAiSkipped = Nothing, assessSandboxRefused = note, assessSpend = memptySpend}
+          noticesIn reviewed = filter (/= "") (notices reviewed{reviewChecks = reported})
+          noticesOf stopped note = noticesIn (review Open []){reviewAssess = Just (made stopped note)}
+          noResult = "The test host gave no result."
+          early = "The AI review stopped early (time limit). A criterion it did not reach is Can't verify."
+          untested = noResult <> " This review built and tested nothing of the delivered code."
+          again = "The bot starts a new review when the report changes, or on `/verify`."
+      noticesOf (Just "time limit") (Just noResult) `shouldBe` [early, untested, again]
+      noticesOf (Just "time limit") Nothing `shouldBe` [early, again]
+      noticesOf Nothing (Just noResult) `shouldBe` [untested, again]
+      noticesOf Nothing Nothing `shouldBe` []
+      let skipped = (made Nothing (Just noResult)){assessAssessment = Nothing, assessAiSkipped = Just "no model credentials"}
+      noticesIn (review Open []){reviewAssess = Just skipped}
+        `shouldBe` ["The AI review did not run (no model credentials), so no criterion has a verdict.", untested, again]
+      noticesIn (review Open []){reviewSandboxNote = Just "it was made for another review"}
+        `shouldBe` ["The test host's result was not used: it was made for another review.", again]
 
   describe "checkWords" $ do
     it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do

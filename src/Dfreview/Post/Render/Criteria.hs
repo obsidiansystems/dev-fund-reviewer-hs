@@ -22,7 +22,8 @@ import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), conte
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 
 -- | The section, as lines. A criterion has no verdict when the AI review
--- did not run; the notices or the evidence section above say why.
+-- did not run or did not finish; the notices or the evidence section above
+-- say why.
 criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
 criteriaSection issue review rechecked =
   ["### Criteria", ""]

@@ -87,13 +87,13 @@ spec = do
       resending atOnce id send `shouldThrow` anyException
       sent `shouldReturn` 1
 
-    it "sends a write once, since it is given no waits: GitHub may have carried out a try whose answer failed" $ do
+    it "sends a POST once, since it is given no waits: GitHub may have carried out a try whose answer failed" $ do
       (send, sent) <- scripted [pure 502, pure 201]
       resending [] id send `shouldReturn` 502
       sent `shouldReturn` 1
 
   describe "graphqlWaits" $ do
-    it "sends a query again after 2, 4, 8 and 16 seconds, as with the model's API, and a mutation once" $ do
+    it "sends a query again after 2, 4, 8 and 16 seconds, and a mutation once" $ do
       graphqlWaits "query { viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
 

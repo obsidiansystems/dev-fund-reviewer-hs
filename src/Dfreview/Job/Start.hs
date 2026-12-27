@@ -39,12 +39,14 @@ import Dfreview.Job.Env (Env (..), writeResult)
 import Dfreview.Job.Route (startLine)
 import Dfreview.Post.Render (cutToFit)
 import Dfreview.State (readState, recordRun, refundRun)
-import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
+import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide, refusedReaction)
+import Dfreview.Trigger qualified as Trigger
+import Dfreview.Trigger.Decision (refuse)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginFor, proposalAreas, readFacts)
 import Dfreview.Trigger.History (WorkflowRun, capRefusal, dispatchedBefore, readRunsOfDay, rebuiltState)
 import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusAndState, withStatusLine)
 import Dfreview.Types.People (FundLists (..), Tagging (..))
-import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
+import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import System.Environment (lookupEnv)
@@ -82,6 +84,8 @@ data StartFacts = StartFacts
   , startFactsComments :: [Comment]
   -- ^ The issue's comments, with the one the dispatch names.
   , startFactsBotComment :: Maybe Comment
+  -- ^ The bot comment, without the lines the writer would refuse, which a
+  -- person added to it.
   , startFactsGrantees :: [Text]
   , startFactsChampions :: [Text]
   , startFactsReviewers :: [Text]
@@ -154,20 +158,39 @@ withinDailyLimits cap facts readRuns = case decideStart facts of
     | not (startFactsLocal facts)
     , requestMode request == Review -> do
         listed <- readRuns
-        let before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
+        let before = dispatchedBefore (startFactsAt facts) (optRunId options) <$> listed
             known = either (const facts) (withRebuiltState facts) before
         pure . startArtifact known $ case decideStart known of
-          Start _
-            | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
+          Start admitted
+            | Just why <- capRefusal (requestTrigger admitted) cap (length <$> before) ->
+                -- the reaction goes on the comment that the dispatch names
+                refuse CodeCapped why (refusedReaction (optTrigger options))
           decided -> decided
   decided -> pure (startArtifact facts decided)
-
--- | The start's own decision on the run that the dispatch names.
-decideStart :: StartFacts -> Decision
-decideStart facts = redecide (startFactsWho facts) (optTrigger options) (optActor options) comment (optMode options)
   where
     options = startFactsOptions facts
-    comment = startingComment (optActor options) (startFactsComments facts) (optComment options)
+
+-- | The start's own decision on the run that the dispatch names. A run that
+-- nothing forces does what the last @/verify@ of a listed reviewer asks that
+-- no run has answered: GitHub cancels a run that waits for the issue when a
+-- newer one is dispatched. When the run of that @/verify@ still waits behind
+-- this one, the review is made twice, and no @/verify@ is lost.
+decideStart :: StartFacts -> Decision
+decideStart StartFacts{startFactsOptions = options, startFactsWho = who, startFactsComments = comments}
+  | forced own = own
+  | otherwise = fromMaybe own (find forced (map asked (reverse unanswered)))
+  where
+    StartOptions{optTrigger = trigger, optActor = actor, optComment = asking, optMode = mode} = options
+    own = redecide who trigger actor (startingComment actor comments asking) mode
+    forced = \case
+      Start request -> requestForce request
+      _ -> False
+    asked command = redecide who ByCommand (Just (commentAuthor command)) (Just (commentId command, commentBody command)) Review
+    -- the state holds the run of every review that started, and an empty one,
+    -- as after the bot comment was deleted, does not tell what was answered
+    unanswered = case stateRuns (whoState who) of
+      [] -> []
+      runs -> [written | written <- comments, all ((< commentCreatedAt written) . entryAt) runs]
 
 -- | The facts with a state rebuilt from the issue's runs among these, when
 -- the bot comment's cannot be read. The comment gets the new state line, so
@@ -223,8 +246,8 @@ environment name fallback = T.pack . fromMaybe (T.unpack fallback) <$> lookupEnv
 startArtifact :: StartFacts -> Decision -> StartArtifact
 startArtifact facts decision = case decision of
   Start request -> started facts request
-  No refusal -> refused facts (refusalReason refusal)
-  Marked _ -> refused facts "A mark was acknowledged."
+  No refusal -> refused facts (refusalReaction refusal) (refusalReason refusal)
+  Marked _ -> refused facts Nothing "A mark was acknowledged."
 
 -- | The artifact of a run that goes on: its entry on the state, the comment
 -- with the new status line, the comment to post if a later job fails, and
@@ -235,7 +258,7 @@ started facts request =
     { startState = counted
     , startComment = comment
     , startOnFailure = onFailure
-    , startReaction = reaction
+    , startReaction = reactionOn (requestCommentId request) (requestReaction request)
     , startGrantees = addLogins (requestLink request) (startFactsGrantees facts)
     }
   where
@@ -255,21 +278,27 @@ started facts request =
       "Run "
         <> T.pack (show (optRunId options))
         <> " could not finish; `/verify` repeats it. Any earlier review is below."
-    reaction = do
-      word <- reactionWord <$> requestReaction request
-      cid <- requestCommentId request
-      pure Reaction{reactionComment = cid, reactionContent = word}
 
 -- | The artifact of a run that does not go on: no state entry, and the bot
--- comment, when there is one, shows the refusal in its status line. A
--- refusal posts no new comment.
-refused :: StartFacts -> Text -> StartArtifact
-refused facts reason =
+-- comment, when there is one, shows the refusal in its status line. The
+-- comment that asked for the run gets the refusal's reaction. A refusal
+-- posts no new comment.
+refused :: StartFacts -> Maybe Trigger.Reaction -> Text -> StartArtifact
+refused facts reaction reason =
   (baseArtifact facts (dispatchRunInfo facts) False reason)
     { startComment = fmap showRefusal (startFactsBotComment facts)
+    , startReaction = reactionOn (optComment (startFactsOptions facts)) reaction
     }
   where
     showRefusal comment = CommentWrite{commentWriteId = Just (commentId comment), commentWriteBody = cutToFit (withStatusLine reason (commentBody comment))}
+
+-- | A decision's reaction on the comment that asked for the run, when there
+-- are both.
+reactionOn :: Maybe Int -> Maybe Trigger.Reaction -> Maybe Reaction
+reactionOn asking reaction = do
+  cid <- asking
+  word <- reactionWord <$> reaction
+  pure Reaction{reactionComment = cid, reactionContent = word}
 
 -- | The fields every start artifact shares; the two outcomes add the rest.
 baseArtifact :: StartFacts -> RunInfo -> Bool -> Text -> StartArtifact

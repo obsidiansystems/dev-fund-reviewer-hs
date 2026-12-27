@@ -24,6 +24,7 @@ import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Text (firstLine, linesOf)
 import Dfreview.Types.State
+import Dfreview.Write.Check (withoutRefused)
 import Numeric (showHex)
 
 -- | The state line as the bot writes it: a hidden JSON object in an HTML comment.
@@ -85,16 +86,18 @@ readState issue body = case linesOf body of
   _ -> Nothing
 
 -- | The bot's comment on an issue: the oldest one by the bot's login that
--- starts with the marker. An edit in a browser can end its lines in CRLF, so
--- it comes back with line feeds alone, as the bot writes it.
+-- starts with the marker. A person can edit it, so it comes back as the bot
+-- writes it: with line feeds alone, since an edit in a browser can end its
+-- lines in CRLF, and without the lines the writer refuses, one of which can
+-- stand where the state is read.
 findBotComment :: Text -> [Comment] -> Maybe Comment
 findBotComment botLogin comments =
   case filter isBotComment comments of
     [] -> Nothing
-    botComments -> Just (withLineFeeds (foldr1 older botComments))
+    botComments -> Just (asWritten (foldr1 older botComments))
   where
     older a b = if commentId a <= commentId b then a else b
-    withLineFeeds comment = comment{commentBody = T.replace "\r\n" "\n" (commentBody comment)}
+    asWritten comment = comment{commentBody = withoutRefused (T.replace "\r\n" "\n" (commentBody comment))}
     isBotComment comment =
       T.toLower (commentAuthor comment) == T.toLower botLogin
         && firstLine (commentBody comment) == commentMarker
@@ -122,14 +125,14 @@ recordRun entry state =
     keepRuns = 150
     dropOld = filter (\e -> diffUTCTime (entryAt entry) (entryAt e) <= 7 * 86400)
 
--- | A run refunded: the grantee is not charged for it after all.
+-- | A run refunded: the grantee is not charged for it after all. A run that
+-- was not charged is marked too, so that the start sees that its review was
+-- given back.
 refundRun :: Int -> BotState -> BotState
 refundRun runId state =
   state
     { stateRuns =
-        [ if entryRun entry == runId && entryCharged entry && not (entryRefunded entry)
-            then entry{entryRefunded = True}
-            else entry
+        [ if entryRun entry == runId then entry{entryRefunded = True} else entry
         | entry <- stateRuns state
         ]
     }

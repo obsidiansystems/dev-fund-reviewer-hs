@@ -27,7 +27,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
 | assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
 | verify | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
-| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish. If it cannot set the Status, the job fails after everything else is written. |
+| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish, but not over a review posted since the run started. If it cannot set the Status, the job fails after everything else is written. |
 | manifest | `manifest.json` | Records what happened in the run. |
 
 The bot is split into three programs because each one is trusted with something different:
@@ -51,7 +51,7 @@ The bot is split into three programs because each one is trusted with something 
 |---|---|
 | The hand-written Markdown parser (8,000 lines), the HTML tokenizer and the Unicode tables | The rewrite uses `cmark-gfm`, which is GitHub's own Markdown parser. |
 | The machinery that compared every text against GitHub's rendered HTML page (`held.ts`, `page.ts`, the page recorder and watcher, the emoji table) | This existed to double-check the hand-written parser. With GitHub's own parser, it is no longer needed. |
-| The "gates-only refresh" mode, deferred runs, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
+| The "gates-only refresh" mode, deferred runs, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. A run that takes the place of one that waited for a listed reviewer's `/verify` does what that asks. |
 | The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
 | The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |

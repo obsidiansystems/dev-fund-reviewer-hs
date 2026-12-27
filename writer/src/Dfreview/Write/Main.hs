@@ -25,14 +25,14 @@ import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHub
 import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, readForGates, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub (..), describeError)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
-import Dfreview.Write.Check (ackReaction, checkCc, checkComment, checkLogin, failureTextDue, markerFirst, maxChars, movedOn)
+import Dfreview.Write.Check (ackReaction, checkCc, checkComment, checkLogin, failureTextDue, markerFirst, maxChars, movedOn, postedSince)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -80,17 +80,19 @@ readComments gh issue = do
   either (fail . T.unpack . describeError) pure answer
 
 -- | The bot comment to write: a given id is used only when it is the App's
--- comment with the marker on this issue; without one, the oldest such
--- comment; 'Nothing' when the issue has none, so a comment is posted.
+-- comment with the marker on this issue; without one, or when that comment
+-- was deleted since the run started, the oldest such comment; 'Nothing' when
+-- the issue has none, so a comment is posted.
 resolveBotComment :: GitHub -> Text -> Int -> Maybe Int -> IO (Maybe Comment)
-resolveBotComment gh bot issue given = case given of
-  Just ident -> do
-    answer <- comment gh ident
-    found <- either (fail . T.unpack . describeError) pure answer
-    unless (botOwns bot found && commentIsOn issue found) $
-      fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
-    pure (Just found)
+resolveBotComment gh bot issue = \case
   Nothing -> findBotComment bot <$> readComments gh issue
+  Just ident ->
+    comment gh ident >>= \case
+      Left GhNotFound -> resolveBotComment gh bot issue Nothing
+      Left err -> fail (T.unpack (describeError err))
+      Right found
+        | botOwns bot found && commentIsOn issue found -> pure (Just found)
+        | otherwise -> fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
 
 botOwns :: Text -> Comment -> Bool
 botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFirst (commentBody found)
@@ -253,14 +255,17 @@ publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Tex
 publishFailure gh bot start record = case startOnFailure start of
   Nothing -> pure ([], "The run did not finish, so the board is left as it is.")
   Just body -> do
+    let issue = startIssue start
     when (runMode (startRun start) == Measure) $
       fail "start.json's onFailure is of a measurement, and a measurement writes nothing"
     checkOrFail "start.json's onFailure" (checkComment (commentWriteBody body))
-    target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
-    stillOurs (startIssue start) start target
-    written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
-    record written
-    pure ([written], "The run did not finish, so the board is left as it is.")
+    target <- resolveBotComment gh bot issue (commentWriteId body)
+    stillOurs issue start target
+    line <- case postedSince (liveState issue target) start of
+      Just why -> pure ("the text of a run that could not finish was not written: " <> why)
+      Nothing -> putComment gh issue (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
+    record line
+    pure ([line], "The run did not finish, so the board is left as it is.")
 
 -- | Stop the job after GitHub refused the review's comment, once the text
 -- for a run that could not finish is written there instead. The error says

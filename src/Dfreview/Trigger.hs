@@ -35,6 +35,7 @@ module Dfreview.Trigger
   , decide
   , dailyDecision
   , redecide
+  , refusedReaction
 
     -- * The commands' first lines
   , isMarkLine
@@ -57,7 +58,7 @@ import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
 import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusLine)
 import Dfreview.Trigger.Verify (isVerifyLine, verifyNamed)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
-import Dfreview.Types.State (BotState (..))
+import Dfreview.Types.State (BotState (..), RunEntry (..))
 
 -- | Whether an event is from a bot account: the payload says so, the login
 -- ends in @[bot]@, or it is the bot's own.
@@ -145,14 +146,21 @@ withActor actor decideBy = maybe (refuse CodeIgnored "The run names no starter."
 -- as a report, and an edit of it is decided as the route decides an edit by
 -- its author. With none passed, the report is the issue body or a comment
 -- that the actor edited but did not write, and the decision rests on the
--- actor alone.
+-- actor alone. A run that waited for another starts nothing when that one
+-- read the change too, unless its run was given back.
 reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
-reportRedecide who trigger actor comment = withActor actor $ \by -> case comment of
-  Nothing -> reportChange who trigger by Nothing
-  Just (cid, body)
-    | not (whoCouldBeReport who body) -> notReport
-    | trigger == ByReportEdit -> reportEdit who by by (Just cid)
-    | otherwise -> reportChange who trigger by (Just cid)
+reportRedecide who trigger actor comment
+  | reviewed who (whoReportHash who) && not givenBack =
+      refuse CodeUnchanged "The posted review has read the delivery report as it stands now, so no new one was started." Nothing
+  | otherwise = withActor actor $ \by -> case comment of
+      Nothing -> reportChange who trigger by Nothing
+      Just (cid, body)
+        | not (whoCouldBeReport who body) -> notReport
+        | trigger == ByReportEdit -> reportEdit who by by (Just cid)
+        | otherwise -> reportChange who trigger by (Just cid)
+  where
+    state = whoState who
+    givenBack = or [entryRefunded entry | entry <- stateRuns state, Just (entryRun entry) == stateLastRun state]
 
 -- | A measurement: forced and uncharged whoever dispatched it, and of no
 -- trigger's rule.
@@ -182,7 +190,7 @@ dailyDecision who hash
   | not (whoMilestone who) = notMilestone
   | not (whoOpen who) = refuse CodeClosed "The daily pass skips closed issues." Nothing
   | not (whoReported who) = refuse CodeNoReport "Daily pass: no delivery report on this issue." Nothing
-  | unchanged = refuse CodeUnchanged "Daily pass: nothing changed since the review the comment shows." Nothing
+  | reviewed who hash = refuse CodeUnchanged "Daily pass: nothing changed since the review the comment shows." Nothing
   | otherwise =
       admit
         who
@@ -195,11 +203,11 @@ dailyDecision who hash
           , requestLink = []
           , requestReaction = Nothing
           , requestMode = Review
-          , requestReason = case readHash of
+          , requestReason = case stateReportHash (whoState who) of
               Nothing -> "Daily pass: no posted review has read the delivery report."
               Just _ -> "Daily pass: the delivery report changed."
           }
-  where
-    -- the hash of what the posted review read
-    readHash = stateReportHash (whoState who)
-    unchanged = readHash == Just hash
+
+-- | Whether the posted review read the delivery report with this hash.
+reviewed :: Who -> Text -> Bool
+reviewed who hash = stateReportHash (whoState who) == Just hash

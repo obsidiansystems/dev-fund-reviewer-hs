@@ -3,14 +3,15 @@
 -- one, the test host's signed result; it runs the runs pass when a run was
 -- asked for or has a record, then the refute pass, and writes
 -- @assess.json@ from the pure 'finishAssessment', or with the reason alone
--- when the AI review did not run.
-module Dfreview.Job.Assess (assessJob, didNotRun, stoppedEarly) where
+-- when the AI review gave no verdict.
+module Dfreview.Job.Assess (assessJob, tooLate, withoutVerdict, stoppedEarly) where
 
-import Data.Foldable (asum)
+import Data.Foldable (asum, for_)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
@@ -28,13 +29,16 @@ import Dfreview.Types.Artifacts
   , Spend (..)
   , StaticAnalysisArtifact (..)
   , addPass
+  , judgingPasses
   )
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
 import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..))
+import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
 
@@ -59,6 +63,9 @@ assessJob env allowUnsigned = do
   case modelOr of
     Left why -> writeSkipped spend sandboxNote why
     Right model -> do
+      attempt <- fmap T.pack <$> lookupEnv "GITHUB_RUN_ATTEMPT"
+      late <- tooLate start attempt <$> getCurrentTime
+      for_ late (fail . T.unpack)
       runsCaps <- capsFor (envLimits env) "runs"
       refuteCaps <- capsFor (envLimits env) "refute"
       facts <- factsOf env checks runs
@@ -77,21 +84,21 @@ assessJob env allowUnsigned = do
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript queued afterRuns
       let afterRefute = maybe afterRuns resultState refute
           spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
-          stopped = stoppedEarly spendAfterRefute
+          verdicts = agentVerdicts afterRefute
           artifact =
             AssessArtifact
               { assessAssessment =
-                  Just (finishAssessment (criteriaOf checks) (agentClaims afterRefute) (agentVerdicts afterRefute) (modelId model) stopped)
+                  Just (finishAssessment (criteriaOf checks) (agentClaims afterRefute) verdicts (modelId model) (stoppedEarly spendAfterRefute))
               , assessAiSkipped = Nothing
               , assessSandboxRefused = sandboxNote
               , assessSpend = spendAfterRefute
               }
-      case didNotRun spendAfterRefute of
+      case withoutVerdict spendAfterRefute (Map.elems verdicts) of
         Just why -> writeSkipped spendAfterRefute sandboxNote why
         Nothing -> written artifact
   where
     writeSkipped spend note why = do
-      hPutStrLn stderr ("dfreview: the AI review did not run (" <> T.unpack why <> ")")
+      hPutStrLn stderr ("dfreview: the AI review gave no verdict (" <> T.unpack why <> ")")
       written
         AssessArtifact
           { assessAssessment = Nothing
@@ -101,20 +108,29 @@ assessJob env allowUnsigned = do
           }
     written artifact = artifact <$ writeResult env Assess artifact
 
--- | Why the AI review did not run, when the model answered none of its
--- passes, as when the API refuses the key: the evidence pass's reason, the
--- first of them. An assessment would call every criterion Can't verify, as
--- if the delivery could not be checked.
-didNotRun :: Spend -> Maybe Text
-didNotRun (Spend passes)
-  | all ((== 0) . passCostTurns) passes = passCostStopped =<< listToMaybe passes
+-- | Why these passes make no verdicts, when GitHub runs their job again, in
+-- the given attempt, after the review's time. Each would stop before its
+-- first turn, and a review without a verdict would replace the posted one.
+tooLate :: StartArtifact -> Maybe Text -> UTCTime -> Maybe Text
+tooLate start attempt now
+  | ranAgain && now > startDeadline start = Just "The time of this review is over. `/verify` starts a new one."
   | otherwise = Nothing
+  where
+    ranAgain = maybe False (/= T.pack (show (runAttempt (startRun start)))) attempt
 
--- | Why the AI review stopped early, when a pass did: the first stop of its
--- passes, in the order they ran. The evidence pass judges no criterion, so
--- its stop is not one of them.
+-- | Why the AI review gave no verdict, when it was stopped before the refute
+-- pass had tried to disprove one, as when the API refuses the key. An
+-- assessment would call every criterion Can't verify, as if the delivery
+-- could not be checked.
+withoutVerdict :: Spend -> [ItemVerdict] -> Maybe Text
+withoutVerdict spend verdicts
+  | any (isJust . verdictRefutation) verdicts = Nothing
+  | otherwise = stoppedEarly spend
+
+-- | Why the AI review stopped early, when a pass that judges the criteria
+-- did: the first stop of them, in the order they ran.
 stoppedEarly :: Spend -> Maybe Text
-stoppedEarly spend = asum [passCostStopped pass | pass <- spendPasses spend, passCostName pass /= "evidence"]
+stoppedEarly = asum . map passCostStopped . judgingPasses
 
 -- | What the passes read: the context, the checks and the runs that happened.
 factsOf :: Env -> StaticAnalysisArtifact -> [RunRecord] -> IO Facts

@@ -32,7 +32,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Starting a review: report, edit, label, command, daily pass | Required | Yes | Yes |
 | Three charged runs per issue per day | Required | Yes | Yes |
 | Daily limit on reviews of all issues | Worth having (cost) | Yes; counts the runs that went on, and holds the others for later | Yes; counts every dispatched run, and leaves the others to the daily pass |
-| Deferred runs, gates-only refresh, merging cancelled runs | Extraneous | Yes | No |
+| Deferred runs, gates-only refresh, merging cancelled runs | Extraneous | Yes | No, but for a listed reviewer's waiting `/verify` |
 | Fund-side lists: reviewers, tagging, grantees | Required | Yes | Yes |
 | Grantee from commit authorship | Extraneous | Yes | No; `/verify @login` instead |
 | Gates: champion, vote, dependencies, from `config/gates.yml` | Required | Yes | Yes |
@@ -77,7 +77,7 @@ The last two rows are the most important difference. The prototype is large and 
 
 - **Prototype** (`trigger.ts` 1,378, `pipeline/route.ts` 1,143, `pipeline/start.ts` 1,042, `state.ts` 409): the event matrix, admission, the daily pass with flood-resistant paging, deferred runs, gates-only refreshes, merging of cancelled runs, a global daily cap, and a rebuild of the run count from the Actions history when the bot comment's state is unusable.
 - **Haskell** (`Trigger`, `Trigger.*`, `State`, `Job.Route`, `Job.Start`; about 2,000 lines): two pure decisions in one module, `Trigger.decide` for the router and `Trigger.redecide` for the start, which decides again on the issue as it is when the run begins. Three charged runs per issue per UTC day, and thirty reviews per UTC day on all issues (`Trigger.History`), counted from GitHub's list of the workflow's runs. The same list gives an issue's own count when the bot comment's state cannot be used. A run is refunded when its AI review did not happen through no fault of the team.
-- **Extraneous, dropped:** deferred runs, gates-only refresh, merging cancelled runs.
+- **Extraneous, dropped:** deferred runs, gates-only refresh, merging cancelled runs but for a listed reviewer's waiting `/verify`.
 
 **Quality.** The prototype states the same per-trigger rules three times (`decide`, `decideStart`, `route.fromPayload`) and repeats small helpers across files; a reviewer has to check that the copies agree. The Haskell version keeps both decisions side by side in one module with plain-English comments, and its tests cover the event matrix. Its daily pass and event parsing have run on GitHub's own events in a test repository. **Reviewability: Haskell clearly better; confidence: prototype better.**
 

@@ -97,6 +97,8 @@ The test host is a single Linux machine with Docker and gVisor, hosted by Obsidi
 
 The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. `config/test-host.json` in the bot's repository lists both, and a review on GitHub uses only results that a key listed there signed. A TLS proxy in front of it forwards the paths that the jobs on GitHub use (`sandbox/README.md`, step 13).
 
+The host tests one review at a time, and a review waits for its result until 95 minutes after its start. Several reviews started at once can therefore end with no builds or tests. Each then says so, and a `/verify` starts it again.
+
 `DFREVIEW_HOST_URL` is the host's HTTPS address, which Obsidian gives you. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. Set it to the same address and tell Obsidian, since the host's own settings must hold the same value (`sandbox/README.md`, step 10).
 
 ## The first run
@@ -117,7 +119,7 @@ A review starts when the grantee posts a delivery report on an open milestone is
 - a comment with more than 300 characters besides quoted lines, a word about the delivery, such as "delivered" or "released", and a link;
 - the issue's own text, when it says that something was delivered and has at least two links. The comments are then not read as the report.
 
-At 05:23 UTC every day, the daily pass looks at the open milestone issues that changed in the last 48 hours. It starts a review of each report that is new or changed since its last review, at most 50. It fails and starts none when 500 or more open issues and pull requests changed in that time. No more than 30 reviews run on one day (`reviewsPerDay` in `config/limits.json`), and the grantee starts at most three of them on one issue, edits of the report included (`runsPerDay`). The next daily pass looks again at the reports left over.
+At 05:23 UTC every day, the daily pass looks at the open milestone issues that changed in the last 48 hours. It starts a review of each report that is new or changed since its last review, at most 50. It fails and starts none when 500 or more open issues and pull requests changed in that time. No more than 30 reviews run on one day (`reviewsPerDay` in `config/limits.json`), and the grantee starts at most three of them on one issue, edits of the report included (`runsPerDay`). The next daily pass looks again at the reports left over. A `/verify` over the limit has to be repeated the next day.
 
 ## Updating the bot
 

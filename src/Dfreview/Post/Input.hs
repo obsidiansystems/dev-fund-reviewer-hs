@@ -12,6 +12,7 @@ module Dfreview.Post.Input
   , assessmentOf
   , outcomeOf
   , wasRefunded
+  , unjudged
   ) where
 
 import Data.Maybe (isNothing)
@@ -21,7 +22,9 @@ import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
+  , PassCost (..)
   , StaticAnalysisArtifact (..)
+  , judgingPasses
   )
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Milestone (contextDelivery)
@@ -75,14 +78,26 @@ outcomeOf mode evidence assessed
   | otherwise = Nothing
 
 -- | Whether the run is refunded: it found no delivery report, or the AI
--- review did not run. The grantee is not charged for either.
+-- review did not run. The grantee is not charged for either. A review that
+-- was stopped before it gave a verdict has cost what it cost, so it is
+-- charged.
 wasRefunded :: ReviewData -> Bool
 wasRefunded (reviewEvidence -> Just evidence)
   | completenessNoReport (evidenceCompleteness evidence) = True
   | Just why <- evidenceAiSkipped evidence = noteOr (evidenceStop evidence) why
 wasRefunded (reviewAssess -> Just assess)
-  | isNothing (assessAssessment assess) = True
+  | isNothing (assessAssessment assess) = not (startedJudging assess)
 wasRefunded _ = False
+
+-- | What the comment says that an AI review without a verdict did.
+unjudged :: ReviewData -> Text
+unjudged review
+  | maybe False startedJudging (reviewAssess review) = "did not finish"
+  | otherwise = "did not run"
+
+-- | Whether the model answered a pass that judges the criteria.
+startedJudging :: AssessArtifact -> Bool
+startedJudging = any ((> 0) . passCostTurns) . judgingPasses . assessSpend
 
 -- A stop the evidence check itself asked for is no fault of the bot.
 noteOr :: Bool -> Text -> Bool

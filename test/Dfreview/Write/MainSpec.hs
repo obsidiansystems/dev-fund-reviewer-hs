@@ -113,6 +113,32 @@ spec = do
       published gh start Nothing `shouldReturn` wrote [failureEdited] "The run did not finish, so the board is left as it is."
       map callBody <$> writing calls `shouldReturn` [object ["body" .= botText failed]]
 
+    it "writes no such text over this run's own review, as when GitHub runs some of its jobs again and one of them fails" $ do
+      (gh, calls) <- answering (issueWith (commentsAfter 7))
+      published gh start Nothing
+        `shouldReturn` wrote
+          ["the text of a run that could not finish was not written: the bot comment shows a review posted since this run started, so nothing was written over it"]
+          "The run did not finish, so the board is left as it is."
+      writing calls `shouldReturn` []
+
+    it "sends the review again after an answer of 502" $ do
+      (gh, calls) <- answeringAfter $ \earlier call ->
+        if callMethod call == "PATCH" && all ((/= "PATCH") . callMethod) earlier then (502, object []) else afterRun6 call
+      published gh start (Just reviewAlone) `shouldReturn` wrote [reviewEdited] "The run leaves the Status as it is."
+      requests (writing calls) `shouldReturn` ["PATCH comments/102", "PATCH comments/102"]
+
+    it "posts the review as a new comment when the bot comment was deleted since the run started, or edits the one that the start posted in its place" $ do
+      (gh, calls) <- answering (issueWith others)
+      published gh start (Just reviewAlone) `shouldReturn` wrote ["the bot comment: posted comment 900"] "The run leaves the Status as it is."
+      requests (writing calls) `shouldReturn` ["POST 7/comments"]
+      (replaced, _) <- answering (issueWith (others <> [comment 104 bot (botText started)]))
+      published replaced start (Just reviewAlone) `shouldReturn` wrote ["the bot comment: edited comment 104"] "The run leaves the Status as it is."
+
+    it "writes nothing when GitHub refuses the read of the bot comment that start.json names, and looks for no other one" $ do
+      (gh, calls) <- answering (refusing "GET comments/102" afterRun6)
+      published gh start (Just final) `shouldWriteNothing` "GitHub answered 403"
+      requests calls `shouldReturn` ["GET comments/102"]
+
     it "writes an issue's first review over the bot comment that the start posted, which start.json and final.json do not name" $ do
       (gh, _) <- answering (issueWith (others <> [comment 102 bot (botText started)]))
       published gh (naming Nothing){startState = emptyState 7} (Just reviewAlone{finalComment = (finalComment final){commentWriteId = Nothing}})
@@ -277,6 +303,10 @@ unlinkedWriteSpec = do
 
   it "sets the line above a posted review, and keeps the bot comment's state and the review" $
     written [botComment [review], report]
+      `shouldBe` Right CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line, review]}
+
+  it "leaves out of the bot comment a line that a person added and the writer refuses" $
+    written [botComment [review, "@champ please look"], report]
       `shouldBe` Right CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line, review]}
 
   it "writes nothing while the bot comment shows a review running, as the review's end writes the whole comment" $

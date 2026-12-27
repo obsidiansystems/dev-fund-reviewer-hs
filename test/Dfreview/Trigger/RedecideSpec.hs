@@ -5,6 +5,7 @@ module Dfreview.Trigger.RedecideSpec (spec) where
 import Dfreview.Trigger
 import Dfreview.Trigger.TestWho (baseWho)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
+import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Test.Hspec
 
 spec :: Spec
@@ -41,6 +42,18 @@ spec = describe "redecide" $ do
       `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
     redecide baseWho{whoCouldBeReport = const False} ByReportEdit (Just "reviewer") (Just (100, "A question.")) Review
       `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
+
+  it "starts no run for a report or an edit that the posted review has read, unless that review was given back" $ do
+    let decided hash refunded trigger = redecide baseWho{whoState = posted hash refunded} trigger (Just "grantee") (Just (100, "Delivered: repo at v1.")) Review
+        -- run 6 posted the review that the comment shows, and run 5 was given back
+        posted hash refunded = (emptyState 7){stateReportHash = Just hash, stateLastRun = Just 6, stateRuns = [ran 6 refunded, ran 5 True]}
+        ran ident = RunEntry ident (whoNow baseWho) (Just "grantee") ByReport True
+        unchanged = refuse CodeUnchanged "The posted review has read the delivery report as it stands now, so no new one was started." Nothing
+    map (decided "hash-of-now" False) [ByReport, ByReportEdit] `shouldBe` [unchanged, unchanged]
+    -- run 7 was given back, and run 6 is more than seven days older, so that the state has dropped it; the report is the issue's body
+    redecide baseWho{whoState = (posted "hash-of-now" False){stateRuns = [ran 7 True]}} ByReport (Just "grantee") Nothing Review `shouldBe` unchanged
+    decided "hash-of-now" True ByReportEdit `shouldBe` start ByReportEdit (Just "grantee") True False Nothing
+    decided "hash-of-posted" False ByReportEdit `shouldBe` start ByReportEdit (Just "grantee") True False Nothing
 
   it "decides a listed reviewer's edit of the grantee's report again as an uncharged run" $
     redecide baseWho ByReportEdit (Just "reviewer") Nothing Review
