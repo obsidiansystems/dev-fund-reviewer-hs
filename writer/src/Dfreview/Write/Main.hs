@@ -238,14 +238,15 @@ publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Tex
 publishFailure gh bot start record = case startOnFailure start of
   Nothing -> pure ([], "The run did not finish, so the board is left as it is.")
   Just body -> do
+    let issue = startIssue start
     when (runMode (startRun start) == Measure) $
       fail "start.json's onFailure is of a measurement, and a measurement writes nothing"
     checkOrFail "start.json's onFailure" (checkComment (commentWriteBody body))
-    target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
-    stillOurs (startIssue start) start target
-    line <- case postedSince (liveState (startIssue start) target) start of
+    target <- resolveBotComment gh bot issue (commentWriteId body)
+    stillOurs issue start target
+    line <- case postedSince (liveState issue target) start of
       Just why -> pure ("the text of a run that could not finish was not written: " <> why)
-      Nothing -> putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
+      Nothing -> putComment gh issue (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
     record line
     pure ([line], "The run did not finish, so the board is left as it is.")
 
