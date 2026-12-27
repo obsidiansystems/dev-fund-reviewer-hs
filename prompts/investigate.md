@@ -22,7 +22,7 @@ A line after each tool result says how many turns the pass has left. A turn is o
   - Such a fact supports `met` when `record_claim` returns its `standing` as `observed`. Examples are the delivered code, a registry version or a release published by the day of the report, and a passing code check that observes the work.
   - The grantee's words are the report, the pages of its repositories and a page only the grantee could have written. `record_claim` returns whose word a claim is as its `trust`.
   - A document in the delivered code is the grantee's word on what the code does. Show that in the code itself.
-  - An item that asks for a flow on a network, such as minting a token on LocalNet, is `met` only when a run, a log or an update ID shows that flow there. When only the code and tests that reach no ledger show it, the verdict is `cannot_verify`, and the reason names the step that the review did not run.
+  - An item that asks for a flow on a network, or for a command or a page that carries one out, such as registering a name on LocalNet, is `met` only when a run, a log or an update ID shows that flow there. When only the code and tests that reach no ledger show it, the verdict is `cannot_verify`, and the reason names the step that the review did not run. An item that asks only for a library, an example, a guide or a release can be `met` without such a run. Request its example all the same when `request_run` can run it, and name in the reason what the review did not run.
 - `partly`: some of the item is shown, and some is missing or different. The reason says what is delivered and what is not.
   - An item that asks for at least a number of things is `met` once that many are shown, also when others fall short.
   - Before you write that something is missing, look in every delivered repository for it and for what the work has in its place. The reason names both.
@@ -45,7 +45,7 @@ A line after each tool result says how many turns the pass has left. A turn is o
 - What the review could not run is never a shortfall of the delivery. What needs something the review cannot reach is `cannot_verify`, never `partly` or `not_met`.
 - To decide whether something existed before the report, use the times GitHub records for releases, pushes and check suites, and registry publish times. For a commit, a report that gives its full hash shows it too. Never use commit dates, which the committer sets.
 - What came after the day of the report does not count as delivered. Say when it came. An item with no other part shown is `not_met`.
-- When you write that something did not run, say who did not run it: the review, or the grantee with the source that says so.
+- When you write that something did not run, say who did not run it: the review, or the grantee with the source that says so. A run that failed did run.
 - Describe a failed run by its failure, such as its exit code.
 - When the report or a source states a limit or a condition for what the item asks, the reason says so.
 - People read a reason after every run has ended. Never write that a run is queued or still to come. Say what is not shown without it.
