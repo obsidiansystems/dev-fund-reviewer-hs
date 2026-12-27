@@ -5,6 +5,7 @@ module Dfreview.Evidence.ChecklistSpec (spec) where
 import Data.Aeson (eitherDecode, encode)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist
+import Dfreview.Evidence.TestAsk (docsEntry)
 import System.FilePath ((</>))
 import Test.Hspec
 
@@ -37,6 +38,10 @@ spec = describe "Dfreview.Evidence.Checklist" $ do
     case loaded of
       Left why -> expectationFailure (T.unpack why)
       Right list -> eitherDecode (encode list) `shouldBe` Right list
+
+  it "reads an item that an older run's checks hold, which names no exception, as one with none" $
+    eitherDecode "{\"id\":\"EC-12\",\"title\":\"One docs entry point\",\"when\":\"the milestone delivers documentation\",\"applies_to\":[],\"blocks\":\"never\",\"ask\":\"Give one docs URL.\",\"present_if\":[]}"
+      `shouldBe` Right docsEntry{itemNotMissingIf = []}
 
   it "refuses a file whose signal name is not one the code knows" $ do
     loaded <- loadChecklist (fixturePath </> "bad-signal.json")

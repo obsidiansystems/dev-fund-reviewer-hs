@@ -647,13 +647,15 @@ spec = do
       renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = listed}}} (rechecked judged)
         `shouldSatisfy` T.isInfixOf "\n|---|---|\n| Not met | A6 |\n| Partly met | A5 |\n| Can't verify | A2 |\n| Heads-up | A4 |\n| Met | A1, A3 |\n\nEvidence check: incomplete\n\n### Gates\n"
 
-    it "starts with no table when no criterion got a verdict, and with no line when there was no evidence check and nothing to check either" $ do
+    it "starts with no table when no criterion got a verdict, with the count of findings alone when there was no evidence check, and with no line when there was nothing to check either" $ do
       let none = (review Open []){reviewEvidence = Nothing}
       renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete\n\n### Gates\n"
       forM_ [renderComment (review Open []) (rechecked []), renderComment none (rechecked [])] $ \without ->
         without `shouldSatisfy` (not . T.isInfixOf "| Verdict |")
       forM_ ["Evidence check", "\n\n\n"] $ \absent ->
         renderComment none (rechecked []) `shouldSatisfy` (not . T.isInfixOf absent)
+      renderComment none{reviewChecks = (checks Open){checksChecks = [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]}} (rechecked [])
+        `shouldSatisfy` T.isInfixOf "\n\n1 finding from the code checks\n\n### Gates\n"
 
     it "says that what was delivered is not known and was not checked, with no count of findings, when there is no report or only one by an account not linked to the grant" $
       forM_ [unread [], unread ["outsider"]] $ \unreadBody -> do

@@ -291,8 +291,8 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
 
   describe "judgeDrop" $
     it "takes accepted claims on the report, a page, a code check or the milestone's own words, and at least one" $ do
-      let accepted = Map.fromList [(ident, aClaim ident input) | (ident, input) <- [("aaa111", comment0 1 1), ("bbb222", SpecText ProposalText 4 5), ("ccc333", TextAtRef "acme/sdk" "src/Main.hs" 1 5)]]
-      judgeDrop accepted ["aaa111", "bbb222"] `shouldBe` Right ()
+      let accepted = Map.fromList [(ident, aClaim ident input) | (ident, input) <- [("aaa111", comment0 1 1), ("bbb222", SpecText ProposalText 4 5), ("ccc333", TextAtRef "acme/sdk" "src/Main.hs" 1 5), ("ddd444", UrlText "https://acme.example/docs" "The guide."), ("eee555", CodeCheck "f0f0f0")]]
+      judgeDrop accepted ["aaa111", "bbb222", "ddd444", "eee555"] `shouldBe` Right ()
       judgeDrop accepted [] `shouldSatisfy` refusedWith "at least one accepted claim"
       judgeDrop accepted ["zzz999"] `shouldSatisfy` refusedWith "not accepted claims: zzz999"
       judgeDrop accepted ["aaa111", "ccc333"] `shouldSatisfy` refusedWith "TEXT_AT_REF claims are not used here"

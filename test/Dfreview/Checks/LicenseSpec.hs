@@ -28,17 +28,17 @@ spec = do
     it "names no license of a repository with a file for each of two, and does not ask GitHub, which names one alone" $
       checkingCode (fmap (map outcome) . licenseChecks) ["The code is under MIT."] [(sdk, [("LICENSE-APACHE", ""), ("LICENSE-MIT", "")])] (const (200, licensed "Apache-2.0"))
         `shouldReturn` ([(Pass, "LICENSE-APACHE is in acme/sdk at 0123456789ab.")], [])
-    it "fails a commit without a license file and leaves one whose code could not be read unverified, and asks GitHub about neither" $ do
-      checkingCode (fmap (map outcome) . licenseChecks) [] [(sdk, [("src/App.js", "")])] (const (200, licensed "MIT"))
-        `shouldReturn` ([(Fail, "acme/sdk has no license file at the delivered commit 0123456789ab.")], [])
+    it "fails each commit without a license file and leaves one whose code could not be read unverified, and asks GitHub about none of them" $ do
+      checkingCode (fmap (map outcome) . licenseChecks) [] [(target, [("src/App.js", "")]) | target <- [sdk, sdk{targetRepo = "acme/web"}]] (const (200, licensed "MIT"))
+        `shouldReturn` ([(Fail, repo <> " has no license file at the delivered commit 0123456789ab.") | repo <- ["acme/sdk", "acme/web"]], [])
       checking (fmap (map outcome) . licenseChecks) [] [sdk{targetRepo = "acme/cli"}] (const (200, licensed "MIT"))
         `shouldReturn` ([(Unverified, "The delivered code of acme/cli at 0123456789ab could not be read.")], [])
   describe "namedLicenses" $
     it "reads the ways to write each license, a bare BSD as either of the two, and no other work of Apache" $
       map
         namedLicenses
-        ["Apache-2.0", "Apache License, Version 2.0", "Apache Software License 2.0", "(MIT)", "BSD 2-Clause", "BSD-3-Clause", "the BSD license", "MPL 2.0", "GPLv3", "AGPL-3.0", "Apache Kafka, Apache 2.4, permitted, LGPL, GPLv2"]
-        `shouldBe` [["Apache-2.0"], ["Apache-2.0"], ["Apache-2.0"], ["MIT"], ["BSD-2-Clause"], ["BSD-3-Clause"], ["BSD-2-Clause", "BSD-3-Clause"], ["MPL-2.0"], ["GPL-3.0"], ["AGPL-3.0"], []]
+        ["Apache-2.0", "Apache License, Version 2.0", "Apache Software License 2.0", "(MIT)", "BSD 2-Clause", "BSD-3-Clause", "the BSD license", "MPL 2.0", "Mozilla Public License 2.0", "GPLv3", "AGPL-3.0", "Apache Kafka, Apache 2.4, permitted, LGPL, GPLv2"]
+        `shouldBe` [["Apache-2.0"], ["Apache-2.0"], ["Apache-2.0"], ["MIT"], ["BSD-2-Clause"], ["BSD-3-Clause"], ["BSD-2-Clause", "BSD-3-Clause"], ["MPL-2.0"], ["MPL-2.0"], ["GPL-3.0"], ["AGPL-3.0"], []]
 
 -- | GitHub's answer on a repository whose license file it reads as this one.
 licensed :: Text -> Value

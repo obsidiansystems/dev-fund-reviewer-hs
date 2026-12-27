@@ -367,15 +367,18 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         checkedBlocks item `shouldBe` True
       [] -> expectationFailure "no EC-G1"
 
-  it "asks no more for what the model dropped, but still stops for a missing item that blocks" $ do
+  it "asks no more for what the model dropped, also when its map did not finish, but still stops for a missing item that blocks" $ do
     list <- theChecklist
     let guessed = theContext{contextTargets = [aGuessedTarget]}
-        dropping items = decide list guessed [] (Just aFinishedMap{evidenceMapDropped = [DroppedAsk{droppedItem = item, droppedClaims = ["d1e001"]} | item <- items]})
+        droppingFrom made items = decide list guessed [] (Just made{evidenceMapDropped = [DroppedAsk{droppedItem = item, droppedClaims = ["d1e001"]} | item <- items]})
+        dropping = droppingFrom aFinishedMap
         asked = map (itemId . askItem) . asksOf list
         stopping = map checkedId . missingItems
     asked (dropping []) `shouldBe` ["EC-01", "EC-02", "EC-06"]
     asked (dropping ["EC-02"]) `shouldBe` ["EC-01", "EC-06"]
+    asked (droppingFrom anUnfinishedMap ["EC-02"]) `shouldBe` ["EC-01", "EC-06"]
     stopping (dropping ["EC-G1"]) `shouldBe` stopping (dropping [])
+    [(checkedState item, checkedWhy item) | item <- completenessItems (dropping ["EC-02"]), checkedId item == "EC-02"] `shouldBe` [(Present, Nothing)]
 
   it "asks the model about every missing item that does not block, but for the four that a code check settles" $ do
     list <- theChecklist
