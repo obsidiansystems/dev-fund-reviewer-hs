@@ -80,14 +80,14 @@ deliveredLine review = "Delivered: " <> listed
       | otherwise = "not known"
     checks = reviewChecks review
     targets = contextTargets (checksContext checks)
-    atCommit target =
-      codeOf (targetRepo target)
+    atCommit Target{targetRepo = repo, targetSha = sha, targetHow = how, targetGuessed = guessed} =
+      codeOf repo
         <> " at `"
-        <> T.take 12 (targetSha target)
+        <> T.take 12 sha
         <> "` ("
-        <> plain 400 (targetHow target)
-        <> (if targetGuessed target then ", a guess" else "")
-        <> foldMap notRead (find ((== targetRepo target) . unreadRepo) (checksUnread checks))
+        <> plain 400 how
+        <> (if guessed then ", a guess" else "")
+        <> foldMap notRead (find ((== repo) . unreadRepo) (checksUnread checks))
         <> ")"
     notRead unread = "; the code checks could not read its code: " <> plain 200 (unreadWhy unread)
 

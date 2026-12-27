@@ -135,9 +135,8 @@ unpack http folder repo sha = do
   downloaded <- httpGet http{httpMaxBytes = archiveCap, httpSeconds = archiveSeconds} (archiveUrl repo sha)
   case downloaded of
     Left why -> pure (Left why)
-    Right response
-      | responseStatus response /= 200 ->
-          pure (Left ("GitHub answered " <> T.pack (show (responseStatus response))))
+    Right response@Response{responseStatus = status}
+      | status /= 200 -> pure (Left ("GitHub answered " <> T.pack (show status)))
       | responseCut response -> pure (Left "the archive is larger than the review reads")
       | otherwise -> do
           removePathForcibly staging

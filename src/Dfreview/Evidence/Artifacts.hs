@@ -436,19 +436,20 @@ stateOf context checks artifact = case artifactKind artifact of
       _ -> False
     fundIssueOf = regexI "^https://github\\.com/canton-foundation/canton-dev-fund/issues/(\\d+)$"
     ofCheck check
-      | sameUrl && cannotOpen check = Just (ArtifactUnreachable, checkDetail check)
-      | sameUrl && showsAbsence check = Just (if mayOpen then ArtifactUnreachable else ArtifactDead, checkDetail check)
+      | sameUrl && cannotOpen check = Just (ArtifactUnreachable, detail)
+      | sameUrl && showsAbsence check = Just (if mayOpen then ArtifactUnreachable else ArtifactDead, detail)
       | artifactKind artifact == KindPath
           && showsAbsence check
-          && namesPath check =
-          Just (ArtifactDead, checkDetail check)
+          && namesPath detail =
+          Just (ArtifactDead, detail)
       -- the check names an update ID by its first 12 characters
       | artifactKind artifact == KindUpdate
-          && T.isInfixOf (T.take 12 ref) (checkDetail check) =
-          Just (ArtifactUnreachable, checkDetail check)
+          && T.isInfixOf (T.take 12 ref) detail =
+          Just (ArtifactUnreachable, detail)
       | otherwise = Nothing
       where
         sameUrl = normaliseUrl (checkSubject check) == ref
+        detail = checkDetail check
     -- whether the link may open though its check found nothing there: a
     -- path in a delivered repository is looked up at the delivered commit
     -- and on the link's branch, but not at a tag or a commit the link
@@ -464,7 +465,7 @@ stateOf context checks artifact = case artifactKind artifact of
     -- the path as the files check writes it, whole in the list of its
     -- sentence, so that a.md is not read in docs/a.md, nor report/ in the
     -- sentence's own words
-    namesPath check = any (listedIn (checkDetail check)) (candidatePaths [ref])
+    namesPath detail = any (listedIn detail) (candidatePaths [ref])
     listedIn sentence path = matches (regex ("(?:names |, | and )" <> literal path <> "(?=, | and )")) sentence
 
 -- | A raw file of a GitHub repository, or a host's root, which an address
