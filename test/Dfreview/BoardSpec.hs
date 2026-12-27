@@ -7,6 +7,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Board
 import Dfreview.Config (BoardConfig (..), Root (..), loadBoardConfig)
+import Dfreview.Gates.ChampionSpec (readableBoard)
 import Dfreview.Types.Writes (BoardOutcome (..))
 import Test.Hspec
 
@@ -28,16 +29,7 @@ config =
     }
 
 base :: BoardView
-base =
-  BoardView
-    { viewIssueOpen = True
-    , viewMilestoneIssue = True
-    , viewOnBoard = True
-    , viewArchived = False
-    , viewCurrentStatus = Just "In Progress"
-    , viewStatusChanges = []
-    , viewReportChangedAt = Nothing
-    }
+base = readableBoard
 
 at :: Int -> UTCTime
 at seconds = UTCTime (fromGregorian 2026 1 1) (fromIntegral seconds)
