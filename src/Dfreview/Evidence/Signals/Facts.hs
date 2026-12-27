@@ -15,7 +15,6 @@ module Dfreview.Evidence.Signals.Facts
   , readmeText
   , issueText
   , checksOf
-  , failureOf
   , failureAmong
   , passedOf
   , kindsOfFacts
@@ -119,7 +118,9 @@ data Answer
     Yes Text
   | -- | The report does not give it, and why.
     No Text
-  | -- | Code cannot tell from what it read.
+  | -- | Code cannot tell from what it read, and what is unclear.
+    Unclear Text
+  | -- | Code cannot tell, and the comment does not list the item then.
     CannotTell
   deriving stock (Eq, Show)
 
@@ -167,12 +168,8 @@ readmeText facts = T.intercalate "\n\n" (map visible (Map.elems (factsReadmes fa
 checksOf :: Facts -> Text -> [Check]
 checksOf facts rule = filter ((== rule) . checkRule) (factsChecks facts)
 
--- | Why a rule failed, in the words of its first failed check. A check that
--- passed may stand before it.
-failureOf :: Facts -> Text -> Maybe Text
-failureOf facts rule = failureAmong (checksOf facts rule)
-
--- | The words of the first of these checks that failed, if one did.
+-- | The words of the first of these checks that failed, if one did. A check
+-- that passed may stand before it.
 failureAmong :: [Check] -> Maybe Text
 failureAmong checks = checkDetail <$> find ((== Fail) . checkStatus) checks
 

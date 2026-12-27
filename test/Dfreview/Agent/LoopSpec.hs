@@ -1,9 +1,11 @@
 -- | What a consumer notices of the tool-use loop, on a scripted model:
 -- how a pass threads state, what the model is sent, when the limits stop
--- the pass, and what the model is told when a call is not run.
+-- the pass, when its tools are told of one, and what the model is told when
+-- a call is not run.
 module Dfreview.Agent.LoopSpec (spec) where
 
 import Control.Exception (throwIO)
+import Control.Monad (forM_)
 import Data.Aeson (Key, Value (..), decode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as BL
@@ -168,6 +170,12 @@ spec = do
       sent <- requests
       map (resultsIn . last . messagesOf) (drop 1 sent) `shouldBe` [[("t1", said (object []), False), ("t2", said (failure "Decide now."), True)]]
 
+    it "tells the tools of a limit in the pass's last turn, after its last tool call, once its input tokens are used and once the conversation leaves no room for another turn, and of none before" $
+      forM_ [(caps 2 2, usage, False), (caps 1 2, usage, True), (caps 2 1, usage, True), ((caps 2 2){capInputTokens = 10}, usage, True), (caps 2 2, bigUsage, True)] $ \(limits, tokens, told) -> do
+        (model, _) <- scripted [answerWith "end_turn" tokens [ask "t1" "read", ask "t2" "finish"]]
+        result <- runPass model{modelWindow = 100_000} (budget 10) countingPass{passCaps = limits} start
+        testAtLimit (resultState result) `shouldBe` told
+
     it "does not count a finish beside a decision that was refused" $ do
       (model, requests) <- scripted [answer [ask "t1" "decide", ask "t2" "finish"], answer [ask "t3" "finish"]]
       result <- runPass model (budget 10) countingPass start
@@ -274,10 +282,10 @@ listOf = \case
 
 -- State and pass ---------------------------------------------------------
 
-data TestState = TestState {testCount :: Int, testDone :: Bool}
+data TestState = TestState {testCount :: Int, testDone :: Bool, testAtLimit :: Bool}
 
 start :: TestState
-start = TestState{testCount = 0, testDone = False}
+start = TestState{testCount = 0, testDone = False, testAtLimit = False}
 
 -- | A pass with a read that counts its calls, a decision that is always
 -- refused, and a finish.
@@ -292,6 +300,7 @@ countingPass =
     , passCaps = caps 10 10
     , passFinished = testDone
     , passReopen = \s -> s{testDone = False}
+    , passAtLimit = \s -> s{testAtLimit = True}
     , passLimitNote = "Decide now."
     , passTranscript = Nothing
     }

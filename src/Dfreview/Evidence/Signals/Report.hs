@@ -16,9 +16,9 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (groupBy, partition)
+import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
@@ -47,7 +47,7 @@ import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..)
 -- commit hash stands in the same paragraph as its name.
 -- A link to it at a branch, such as @main@, is no fixed version, but it
 -- is not missing evidence either: such a repository is not listed as
--- missing, and if no other is left the answer is 'CannotTell'.
+-- missing, and if no other is left the answer is 'Unclear' and names it.
 -- For a repository whose MS-REF check failed, linked at a branch or not,
 -- the answer gives that check's words, which name what the report cites
 -- that the repository does not have.
@@ -55,9 +55,10 @@ namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
-  | null targets = CannotTell
+  | null targets = Unclear "The review read no delivered repository."
   | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
-  | null missing = CannotTell
+  | null missing =
+      Unclear ("The report links " <> sentenceList unpinned <> " at what may be a branch, and a branch can change.")
   | otherwise = No (T.unwords missing)
   where
     targets = contextTargets (factsContext facts)
@@ -158,7 +159,8 @@ evidenceMap facts
     count = T.pack . show . length
 
 -- | No link the checks opened is closed to a reader: no failed or private
--- MS-EVIDENCE check.
+-- MS-EVIDENCE check, and none that found a file or a folder absent at a
+-- guessed commit, where that is no failure ('namedFiles').
 linksOpen :: Facts -> Answer
 linksOpen facts = case problems of
   [] -> Yes "links that open"
@@ -166,10 +168,10 @@ linksOpen facts = case problems of
   where
     evidence = checksOf facts "MS-EVIDENCE"
     problems = mapMaybe problem evidence
-    problem check = case checkStatus check of
-      Fail -> Just (checkSubject check <> ": " <> checkDetail check)
-      Unverified | checkCode check == Just SignIn -> Just (checkSubject check <> " asks for a sign-in")
-      _ -> Nothing
+    problem check@Check{checkSubject = address, checkCode = code}
+      | checkStatus check == Fail || code == Just Absent = Just (address <> ": " <> checkDetail check)
+      | code == Just SignIn = Just (address <> " asks for a sign-in")
+      | otherwise = Nothing
 
 -- | The report links the merged amendment to the proposal, or a pull
 -- request of the Fund other than the proposal's own.
@@ -199,7 +201,8 @@ testSteps facts
   | Just command <- stepsIn text = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern text = Yes "a link to a README section of steps"
-  | unreadReadme facts || not (null (docsSites facts)) = CannotTell
+  | unreadReadme facts || not (null (docsSites facts)) =
+      Unclear "The review found no build or test command, but a README or docs site that it did not read may give one."
   | noReadmeRead facts = No "No build or test command is given in the report."
   | otherwise = No "No build or test command is given, in the report or the README."
   where
@@ -288,10 +291,11 @@ beforeNumber :: Text
 beforeNumber = "\\s*(?:version\\s*)?(?::\\s*)?(?:>=?\\s*)?v?"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
--- failure says which are not.
+-- check that found some absent says which are not. At a guessed commit that
+-- is no failure, but the files are asked for all the same.
 namedFiles :: Facts -> Answer
 namedFiles facts
-  | Just why <- failureOf facts "MS-FILES" = No why
+  | Just gone <- find ((== Just Absent) . checkCode) (checksOf facts "MS-FILES") = No (checkDetail gone)
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 
@@ -299,21 +303,23 @@ namedFiles facts
 -- published: an MS-VERSION failure says which were not, and one pass says
 -- what was. Only the failure of a package the criteria name counts. When
 -- they name none of the packages, any may be theirs, so a failure counts
--- where no other version passed and the report links no release. With no
--- check, registry page or release, the answer says which of a registry URL
--- and a version the report leaves out. Code cannot tell when it gives both.
+-- where no other version passed and the report links no release. Where the
+-- checks decided nothing, the answer gives the words of one, of a package
+-- the criteria name if there is one. With no check, registry page or
+-- release, it says which of a registry URL and a version the report leaves
+-- out, or that the review did not look the package up when it gives both.
 packagePublished :: Facts -> Answer
 packagePublished facts
   | Just why <- failureAmong promised = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
   | null promised, not (matches releasePattern text), Just why <- failureAmong checks = No why
   | matches registryPagePattern text = Yes "a registry page or release"
-  | not (null checks) = CannotTell
+  | Just undecided <- listToMaybe (promised <> checks) = Unclear (checkDetail undecided)
   | otherwise = case (not (null addresses), hasVersion) of
       (False, False) -> No "No registry URL or package version is given."
       (False, True) -> No "A package version is given, but no registry URL."
       (True, False) -> No "A registry URL is given, but no package version."
-      (True, True) -> CannotTell
+      (True, True) -> Unclear "A registry URL and a package version are given, but the review did not look the package up."
   where
     text = allText facts
     checks = checksOf facts "MS-VERSION"

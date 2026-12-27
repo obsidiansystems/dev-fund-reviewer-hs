@@ -48,7 +48,7 @@ renderComment review rechecked = joinBlocks (header review <> notices review <> 
     issue = startIssue (reviewStart review)
     sections =
       gates issue review
-        <> evidenceSection issue review
+        <> evidenceSection issue review rechecked
         <> criteriaSection issue review rechecked
         <> findingsSection review
         <> runsSection issue review

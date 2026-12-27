@@ -13,6 +13,7 @@ module Dfreview.Agent.Tools.Decide
   , setEvidenceTool
   , dropAskTool
   , finishMapTool
+  , finishClaimsTool
   , finishTool
   ) where
 
@@ -41,6 +42,7 @@ import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), 
 import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
+import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Claims.Common (lineLimit, shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -386,6 +388,27 @@ unmapped criteria mappings =
   , criterionId c `notElem` map mappingItem mappings
   , not (isProcess (criterionText c) || restatesDeliverables criteria c)
   ]
+
+-- The end of a pass --------------------------------------------------
+
+-- | End the first pass. The first call is refused while there are claims
+-- that no verdict or heads-up cites, and names them, since the comment
+-- would leave out without a word what they show. The next call ends the
+-- pass, and so does the first one at a limit ('agentFinishEnds').
+finishClaimsTool :: Tool AgentState
+finishClaimsTool = finishTool{toolRun = finish}
+  where
+    finish state input
+      | agentFinishEnds state || null left = toolRun finishTool state input
+      | otherwise = pure (state{agentFinishEnds = True}, refusal (asking left))
+      where
+        left = [claim | claim <- Map.elems (agentClaims state), claimId claim `notElem` cited]
+        cited = concatMap verdictClaims (agentVerdicts state)
+    asking claims =
+      "no verdict or heads-up cites:\n"
+        <> T.unlines [claimId claim <> ": " <> block readingOrigin (claimSummary claim) | claim <- claims]
+        <> "put what a claim shows into an item's reason only where the item's words name it, and cite the claim there; "
+        <> "leave the others uncited, then call finish again"
 
 -- | End the pass.
 finishTool :: Tool AgentState

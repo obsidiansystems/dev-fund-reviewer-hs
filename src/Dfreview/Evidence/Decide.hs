@@ -24,6 +24,7 @@ module Dfreview.Evidence.Decide
 
 import Data.List (find)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
@@ -178,12 +179,13 @@ criterionStates facts = map stateOf criteria
 -- | One checklist item, decided. An item that does not apply to the
 -- milestone's kinds, or whose trigger does not hold, is not applicable.
 -- Otherwise the first signal that finds the item present decides; failing
--- that, the first that finds it missing; failing that, code cannot tell.
--- Only a missing or undecided item can block the review. A missing item
--- that would block only for criteria whose evidence went to the committee
--- is Can't verify, and blocks nothing. The item that asks the report to
--- declare such evidence is never missing: with none declared, it does not
--- apply. Nor is one that blocks nothing and that the model's pass dropped.
+-- that, the first that finds it missing; failing that, code cannot tell,
+-- and the first that says what is unclear gives the reason. Only a missing
+-- or undecided item can block the review. A missing item that would block
+-- only for criteria whose evidence went to the committee is Can't verify,
+-- and blocks nothing. The item that asks the report to declare such
+-- evidence is never missing: with none declared, it does not apply. Nor is
+-- one that blocks nothing and that the model's pass dropped.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
@@ -191,7 +193,7 @@ checkedItem facts item
   | itemBlocks item == CondCantVerify = result NotApplicable Nothing False
   | not blocks && itemId item `elem` dropped = result Present Nothing False
   | why : _ <- [why | No why <- answers] = missing why
-  | otherwise = result NotDecided Nothing blocks
+  | otherwise = result NotDecided (listToMaybe [why | Unclear why <- answers]) blocks
   where
     applies = any (scopeHolds (factsKinds facts)) (itemAppliesTo item) && maybe True (`condition` facts) (itemTrigger item)
     answers = map (`signal` facts) (itemPresentIf item)

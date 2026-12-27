@@ -79,7 +79,8 @@ instance FromJSON ItemVerdict where parseJSON = genericParseJSON (recordOptions 
 data Assessment = Assessment
   { assessmentVerdicts :: [ItemVerdict]
   , assessmentClaims :: [VerifiedClaim]
-  -- ^ Every claim a verdict cites.
+  -- ^ Every claim a verdict cites and, in @verdicts.json@, those that show
+  -- why the evidence check dropped an ask.
   , assessmentModel :: Text
   , assessmentStopped :: Maybe Text
   -- ^ Why the passes ended early, if they did: a cost, time or turn limit.
