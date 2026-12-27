@@ -55,15 +55,21 @@ spec = do
 
   describe "capRefusal" $ do
     it "lets a review start below the limit" $
-      capRefusal 30 (Right 29) `shouldBe` Nothing
+      capRefusal ByReport 30 (Right 29) `shouldBe` Nothing
 
-    it "stops a review at the limit, and says that the daily pass comes back" $
-      capRefusal 30 (Right 30)
-        `shouldBe` Just "Not run: the bot's limit of 30 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
+    it "stops a review at the limit, and says that the daily pass comes back to a new or changed report" $
+      [capRefusal trigger 30 (Right 30) | trigger <- [ByReport, ByReportEdit, ByDaily]]
+        `shouldBe` replicate 3 (Just "Not run: the bot's limit of 30 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
 
     it "takes the limit as reached when the runs could not be counted" $
-      capRefusal 30 (Left "GitHub answered 403")
+      capRefusal ByReport 30 (Left "GitHub answered 403")
         `shouldBe` Just "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. The next daily pass looks at this issue again."
+
+    it "tells a person who asked for the review when to ask again, since the daily pass starts none of an unchanged report" $ do
+      [capRefusal trigger 30 (Right 30) | trigger <- [ByCommand, ByLabel, ByManual]]
+        `shouldBe` replicate 3 (Just "Not run: the bot's limit of 30 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC.")
+      capRefusal ByCommand 30 (Left "GitHub answered 403")
+        `shouldBe` Just "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. Ask again later."
 
   describe "WorkflowRun" $ do
     it "reads a run as GitHub's Actions API lists it" $

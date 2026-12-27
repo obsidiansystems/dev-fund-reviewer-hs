@@ -39,7 +39,9 @@ import Dfreview.Job.Env (Env (..), writeResult)
 import Dfreview.Job.Route (startLine)
 import Dfreview.Post.Render (cutToFit)
 import Dfreview.State (readState, recordRun, refundRun)
-import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
+import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide, refusedReaction)
+import Dfreview.Trigger qualified as Trigger
+import Dfreview.Trigger.Decision (refuse)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginFor, proposalAreas, readFacts)
 import Dfreview.Trigger.History (WorkflowRun, capRefusal, dispatchedBefore, readRunsOfDay, rebuiltState)
 import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusAndState, withStatusLine)
@@ -154,13 +156,17 @@ withinDailyLimits cap facts readRuns = case decideStart facts of
     | not (startFactsLocal facts)
     , requestMode request == Review -> do
         listed <- readRuns
-        let before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
+        let before = dispatchedBefore (startFactsAt facts) (optRunId options) <$> listed
             known = either (const facts) (withRebuiltState facts) before
         pure . startArtifact known $ case decideStart known of
-          Start _
-            | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
+          Start admitted
+            | Just why <- capRefusal (requestTrigger admitted) cap (length <$> before) ->
+                -- the reaction goes on the comment that the dispatch names
+                refuse CodeCapped why (refusedReaction (optTrigger options))
           decided -> decided
   decided -> pure (startArtifact facts decided)
+  where
+    options = startFactsOptions facts
 
 -- | The start's own decision on the run that the dispatch names.
 decideStart :: StartFacts -> Decision
@@ -223,8 +229,8 @@ environment name fallback = T.pack . fromMaybe (T.unpack fallback) <$> lookupEnv
 startArtifact :: StartFacts -> Decision -> StartArtifact
 startArtifact facts decision = case decision of
   Start request -> started facts request
-  No refusal -> refused facts (refusalReason refusal)
-  Marked _ -> refused facts "A mark was acknowledged."
+  No refusal -> refused facts (refusalReaction refusal) (refusalReason refusal)
+  Marked _ -> refused facts Nothing "A mark was acknowledged."
 
 -- | The artifact of a run that goes on: its entry on the state, the comment
 -- with the new status line, the comment to post if a later job fails, and
@@ -235,7 +241,7 @@ started facts request =
     { startState = counted
     , startComment = comment
     , startOnFailure = onFailure
-    , startReaction = reaction
+    , startReaction = reactionOn (requestCommentId request) (requestReaction request)
     , startGrantees = addLogins (requestLink request) (startFactsGrantees facts)
     }
   where
@@ -255,21 +261,27 @@ started facts request =
       "Run "
         <> T.pack (show (optRunId options))
         <> " could not finish; `/verify` repeats it. Any earlier review is below."
-    reaction = do
-      word <- reactionWord <$> requestReaction request
-      cid <- requestCommentId request
-      pure Reaction{reactionComment = cid, reactionContent = word}
 
 -- | The artifact of a run that does not go on: no state entry, and the bot
--- comment, when there is one, shows the refusal in its status line. A
--- refusal posts no new comment.
-refused :: StartFacts -> Text -> StartArtifact
-refused facts reason =
+-- comment, when there is one, shows the refusal in its status line. The
+-- comment that asked for the run gets the refusal's reaction. A refusal
+-- posts no new comment.
+refused :: StartFacts -> Maybe Trigger.Reaction -> Text -> StartArtifact
+refused facts reaction reason =
   (baseArtifact facts (dispatchRunInfo facts) False reason)
     { startComment = fmap showRefusal (startFactsBotComment facts)
+    , startReaction = reactionOn (optComment (startFactsOptions facts)) reaction
     }
   where
     showRefusal comment = CommentWrite{commentWriteId = Just (commentId comment), commentWriteBody = cutToFit (withStatusLine reason (commentBody comment))}
+
+-- | A decision's reaction on the comment that asked for the run, when there
+-- are both.
+reactionOn :: Maybe Int -> Maybe Trigger.Reaction -> Maybe Reaction
+reactionOn asking reaction = do
+  cid <- asking
+  word <- reactionWord <$> reaction
+  pure Reaction{reactionComment = cid, reactionContent = word}
 
 -- | The fields every start artifact shares; the two outcomes add the rest.
 baseArtifact :: StartFacts -> RunInfo -> Bool -> Text -> StartArtifact

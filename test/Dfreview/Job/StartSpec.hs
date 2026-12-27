@@ -245,6 +245,11 @@ spec = do
       startState artifact `shouldBe` emptyState 7
       startOnFailure artifact `shouldBe` Nothing
 
+    it "gives the comment that asked for the run the refusal's reaction, when there are both" $ do
+      let reactionTo asked refusalReaction = startReaction (startArtifact facts{startFactsOptions = options{optComment = asked}} (No (Refusal CodeClosed "Closed." refusalReaction)))
+      reactionTo (Just 100) (Just Trigger.Confused) `shouldBe` Just (Reaction 100 "confused")
+      [reactionTo (Just 100) Nothing, reactionTo Nothing (Just Trigger.Confused), reactionTo Nothing Nothing] `shouldBe` [Nothing, Nothing, Nothing]
+
     it "records whether staff of either team asked for it" $ do
       runTeamStaff (startRun artifact) `shouldBe` Just False
       runTeamStaff (startRun (startArtifact facts{startFactsOptions = options{optActor = Just "staff"}} refusal)) `shouldBe` Just True
@@ -267,6 +272,8 @@ spec = do
         listing earlier = pure (Right (map (reportRun "7") (9 : earlier)))
         unread = pure (Left "GitHub answered 403")
         uncounted = "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. The next daily pass looks at this issue again."
+        -- a /verify so many seconds after the start of run 4
+        verifyBy login seconds = report{commentId = 101, commentAuthor = login, commentBody = "/verify", commentCreatedAt = addUTCTime seconds at}
         runsOf artifact = map entryRun (stateRuns (startState artifact))
 
     it "goes by the state when it can be read, whatever runs the list has" $ do
@@ -324,10 +331,16 @@ spec = do
       startReason <$> withinDailyLimits 30 facts{startFactsOptions = options{optMode = Measure}} unneeded `shouldReturn` "Measurement run by `grantee`"
       startReason <$> withinDailyLimits 30 facts{startFactsLocal = True} unneeded `shouldReturn` "Delivery report posted by `grantee`."
 
+    it "tells a reviewer whose /verify is over the limit on all issues to ask again, and reacts on it" $ do
+      let asked = readable{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer", optComment = Just 101}, startFactsComments = [verifyBy "reviewer" 60]}
+      artifact <- withinDailyLimits 2 asked (fmap (reportRun "8" 5 :) <$> listing [8, 6])
+      startReason artifact `shouldBe` "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC."
+      startReaction artifact `shouldBe` Just (Reaction 101 "confused")
+
     it "starts a /verify by the comment the dispatch names, and only when the dispatch's actor wrote it" $ do
-      let verifyBy author = facts{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer"}, startFactsComments = [report{commentId = 99, commentAuthor = "reviewer", commentBody = "/verify"}, report{commentAuthor = author, commentBody = "/verify"}]}
-      startReason <$> withinDailyLimits 30 (verifyBy "Reviewer") (listing []) `shouldReturn` "`/verify` by `reviewer`."
-      startReason <$> withinDailyLimits 30 (verifyBy "other") (listing []) `shouldReturn` "The run names no `/verify` comment of its starter."
+      let commandBy author = readable{startFactsOptions = options{optTrigger = ByCommand, optActor = Just "reviewer"}, startFactsComments = [report{commentId = 99, commentAuthor = "reviewer", commentBody = "/verify"}, report{commentAuthor = author, commentBody = "/verify"}]}
+      startReason <$> withinDailyLimits 30 (commandBy "Reviewer") (listing []) `shouldReturn` "`/verify` by `reviewer`."
+      startReason <$> withinDailyLimits 30 (commandBy "other") (listing []) `shouldReturn` "The run names no `/verify` comment of its starter."
 
   describe "stateWarning" $
     it "names the bot comment whose state cannot be read, and is silent when the state can be read or there is no comment" $ do
@@ -364,7 +377,7 @@ spec = do
       (artifacts, written) <- startsOn (withReviews [(30, "00:00:00"), (40, "00:00:01"), (41, "00:00:01")] (issueAnswers at 7 "" [])) [start 40, start 41]
       [(startGo artifact, startReason artifact) | artifact <- artifacts]
         `shouldBe` [ (True, "Manual run by `reviewer-one`")
-                   , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
+                   , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. Ask again after 00:00 UTC.")
                    ]
       filter ("run=" `T.isPrefixOf`) (T.lines written) `shouldBe` ["run=true", "run=false"]
 

@@ -29,6 +29,7 @@ module Dfreview.Trigger.Decision
   , closed
   , notReport
   , nothingChanged
+  , refusedReaction
   ) where
 
 import Control.Monad (guard)
@@ -285,8 +286,8 @@ refuse :: Code -> Text -> Maybe Reaction -> Decision
 refuse reasonCode reason reaction =
   No Refusal{refusalCode = reasonCode, refusalReason = reason, refusalReaction = reaction}
 
--- | The reaction to a grantee's request that starts nothing: a @/verify@
--- gets the confused one, and no other trigger has a comment that asks.
+-- | The reaction to a request that starts nothing: a @/verify@ gets the
+-- confused one, and no other trigger has a comment that asks.
 refusedReaction :: Trigger -> Maybe Reaction
 refusedReaction trigger = Confused <$ guard (trigger == ByCommand)
 

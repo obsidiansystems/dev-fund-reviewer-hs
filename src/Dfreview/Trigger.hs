@@ -35,6 +35,7 @@ module Dfreview.Trigger
   , decide
   , dailyDecision
   , redecide
+  , refusedReaction
 
     -- * The commands' first lines
   , isMarkLine

@@ -1,5 +1,6 @@
 -- | The decision matrix of 'Dfreview.Trigger.decide', row by row, on pure
--- inputs; the status line; and the daily pass's decision.
+-- inputs; the status line; the daily pass's decision; and the reaction to a
+-- request that starts nothing.
 module Dfreview.TriggerSpec (spec) where
 
 import Data.Text (Text)
@@ -240,6 +241,11 @@ spec = do
       let who = baseWho{whoState = (emptyState 7){stateReportHash = Just "hash-of-now"}}
       dailyDecision who "hash-of-now"
         `shouldBe` refuse CodeUnchanged "Daily pass: nothing changed since the review the comment shows." Nothing
+
+  describe "refusedReaction" $
+    it "is the confused one for a /verify, and none for any other trigger" $
+      [(trigger, reaction) | trigger <- [minBound .. maxBound], Just reaction <- [refusedReaction trigger]]
+        `shouldBe` [(ByCommand, Confused)]
   where
     unlinked =
       "A delivery report by `other` was found. This account is not linked to the grant. \

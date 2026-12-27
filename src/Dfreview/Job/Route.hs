@@ -266,7 +266,8 @@ readLists root gh = do
   lists <- loadFundLists root gh
   either (fail . T.unpack) pure lists
 
--- | Open issues of the Fund's repository, newest change first.
+-- | Open issues of the Fund's repository, oldest change first: when the
+-- limits leave some out, these are the ones the next pass still finds.
 listIssues :: GitHub -> UTCTime -> IO [Issue]
 listIssues gh since = do
   answer <- ghGetAll gh 5 path
@@ -275,7 +276,7 @@ listIssues gh since = do
     path =
       "repos/"
         <> fundRepo
-        <> "/issues?state=open&sort=updated&direction=desc&since="
+        <> "/issues?state=open&sort=updated&direction=asc&since="
         <> T.pack (iso8601Show since)
 
 environment :: String -> Text -> IO Text

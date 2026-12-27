@@ -117,7 +117,7 @@ A review starts when the grantee posts a delivery report on an open milestone is
 - a comment with more than 300 characters besides quoted lines, a word about the delivery, such as "delivered" or "released", and a link;
 - the issue's own text, when it says that something was delivered and has at least two links. The comments are then not read as the report.
 
-At 05:23 UTC every day, the daily pass looks at the open milestone issues that changed in the last 48 hours. It starts a review of each report that is new or changed since its last review, at most 50. It fails and starts none when 500 or more open issues and pull requests changed in that time. No more than 30 reviews run on one day (`reviewsPerDay` in `config/limits.json`), and the grantee starts at most three of them on one issue, edits of the report included (`runsPerDay`). The next daily pass looks again at the reports left over.
+At 05:23 UTC every day, the daily pass looks at the open milestone issues that changed in the last 48 hours. It starts a review of each report that is new or changed since its last review, at most 50. It fails and starts none when 500 or more open issues and pull requests changed in that time. No more than 30 reviews run on one day (`reviewsPerDay` in `config/limits.json`), and the grantee starts at most three of them on one issue, edits of the report included (`runsPerDay`). The next daily pass looks again at the reports left over. A `/verify` over the limit has to be repeated the next day.
 
 ## Updating the bot
 

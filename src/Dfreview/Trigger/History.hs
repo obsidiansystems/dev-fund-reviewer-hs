@@ -7,7 +7,8 @@
 -- Fund wants to pay for. So the start of a review counts the reviews that
 -- were dispatched today before it, on all issues, and does not go on past
 -- the limit of @config/limits.json@. Nothing is held back for later: the
--- daily pass finds a report that was not reviewed.
+-- daily pass finds a report that was not reviewed, and whoever asked for a
+-- review asks again.
 --
 -- Every dispatched run counts, also one that its own start then refused.
 -- The router dispatches only what its rules admit, so such runs are few,
@@ -95,19 +96,23 @@ entryOf issue run = do
       , entryRefunded = False
       }
 
--- | Why a review does not start, given the limit and the count of today's
--- reviews before it, or why they could not be counted. Nothing when the
--- review is within the limit.
-capRefusal :: Int -> Either Text Int -> Maybe Text
-capRefusal cap counted = case counted of
+-- | Why a review does not start, given what starts it, the limit and the
+-- count of today's reviews before it, or why they could not be counted.
+-- Nothing when the review is within the limit. The daily pass makes up for
+-- a review of a new or changed report. It starts none that a person asked
+-- for, since the report can be one that was reviewed.
+capRefusal :: Trigger -> Int -> Either Text Int -> Maybe Text
+capRefusal trigger cap counted = case counted of
   Left why ->
-    Just ("Not run: today's reviews could not be counted (" <> why <> "), so the bot's limit of " <> shown <> " reviews a day could not be checked. " <> later)
+    Just ("Not run: today's reviews could not be counted (" <> why <> "), so the bot's limit of " <> shown <> " reviews a day could not be checked. " <> next "later")
   Right before
-    | before >= cap -> Just ("Not run: the bot's limit of " <> shown <> " reviews a day on all milestones (UTC) is reached. " <> later)
+    | before >= cap -> Just ("Not run: the bot's limit of " <> shown <> " reviews a day on all milestones (UTC) is reached. " <> next "after 00:00 UTC")
     | otherwise -> Nothing
   where
     shown = T.pack (show cap)
-    later = "The next daily pass looks at this issue again."
+    next askAgain
+      | trigger `elem` [ByReport, ByReportEdit, ByDaily] = "The next daily pass looks at this issue again."
+      | otherwise = "Ask again " <> askAgain <> "."
 
 -- | A page of GitHub's list of a workflow's runs.
 newtype RunPage = RunPage [WorkflowRun]
