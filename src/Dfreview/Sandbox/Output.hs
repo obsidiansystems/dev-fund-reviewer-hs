@@ -271,7 +271,7 @@ classify network fetch test = case test of
     | Just need <- logNeed network uncleanLog ->
         (Unverified, "the run needs " <> notProvided need)
     | otherwise ->
-        (Unverified, step <> " did not end cleanly, for a reason the log does not show: " <> failLine uncleanLog)
+        (Unverified, step <> " did not end cleanly: " <> failLine uncleanLog)
     where
       buildLog = failedBuild (phaseLog outcome)
       -- what did not end cleanly, with its own part of the log: the build
@@ -359,7 +359,7 @@ fetchFailed fetch
   | Just names <- hosts =
       (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
   | otherwise =
-      (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine (shownLog fetch))
+      (Unverified, "the dependencies could not be downloaded: " <> failLine (shownLog fetch))
   where
     -- what stopped the fetch, when it was more than a failed download
     stopped =

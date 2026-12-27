@@ -1,7 +1,6 @@
 -- | The commit a repository delivers: which tag or commit the report
--- names, and whether GitHub's own times show it was there when the report
--- was posted. The pure part chooses among the ones GitHub resolved; the
--- reads are thin.
+-- names, and what shows that it was there by the report's last change. The
+-- pure part chooses among the ones GitHub resolved; the reads are thin.
 module Dfreview.Checks.Delivered
   ( -- * What the report cites
     CitedRef (..)
@@ -26,6 +25,7 @@ module Dfreview.Checks.Delivered
 
     -- * The target
   , deliveredTarget
+  , ShownBy (..)
   , citedTarget
   , unreadTarget
   , BranchHead (..)
@@ -47,7 +47,7 @@ import Data.Char (isAlpha)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (sortOn)
-import Data.Maybe (catMaybes, isNothing, listToMaybe)
+import Data.Maybe (catMaybes, isJust, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -57,7 +57,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, ghGetUntil, logUnread)
 import Dfreview.Http (escapedPart)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
-import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
+import Dfreview.Regex (Regex, allCaptures, capture, matches, regex, regexI)
 import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (NamedCommit (..), ReportComment (..), Target (..))
@@ -116,9 +116,7 @@ pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
     commitOf = map commitCitation (firstGroup commitSha)
     treeOf = map commitCitation (firstGroup treeSha)
     versionOf = map tagCitation (firstGroup treeTag)
-    firstGroup pattern = case allCaptures pattern path of
-      ((value : _) : _) -> [value]
-      _ -> []
+    firstGroup pattern = maybeToList (capture pattern path)
 
 releaseTag :: Regex
 releaseTag = regex "^[^/]+/[^/]+/releases/(?:tag|download)/([^/#?]+)"
@@ -458,16 +456,22 @@ branchAt time = \case
     | noSuchRef err -> Right Nothing
     | otherwise -> Left (describeError err)
 
--- | Whether a time the team cannot set shows the commit was in the
--- repository when the report was posted: a check suite GitHub created for
--- it, or a push that made it or held it. Only the committer's date is the
--- team's word, so it shows nothing.
-commitShownBeforeReport :: GitHub -> UTCTime -> Text -> Text -> IO Bool
-commitShownBeforeReport gh reportAt repo sha = do
+-- | What shows that a commit was in the repository by the report's last
+-- change. The committer's date is the team's word, so it shows nothing.
+data ShownBy
+  = -- | The report holds the commit's full hash.
+    FullHash
+  | -- | GitHub created a check suite for it, or recorded a push that made it
+    -- or held it.
+    GitHubRecords
+
+-- | 'GitHubRecords' when they show that the commit was there by the report's
+-- last change.
+shownByGitHub :: GitHub -> UTCTime -> Text -> Text -> IO (Maybe ShownBy)
+shownByGitHub gh reportAt repo sha = do
   checked <- suiteShows gh repo sha reportAt
-  if checked
-    then pure True
-    else pushShows gh repo sha reportAt
+  recorded <- if checked then pure True else pushShows gh repo sha reportAt
+  pure (if recorded then Just GitHubRecords else Nothing)
 
 -- | Whether a check suite GitHub created for the commit shows it was in the
 -- repository before the report.
@@ -605,8 +609,8 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   case chooseRef reportAt resolved of
     Just pick -> do
       let sha = resolvedSha pick
-      shown <- if reportNamesSha reports sha then pure True else commitShownBeforeReport gh reportAt repo sha
-      let (target, refCheck) = citedTarget rules repo unread pick shown
+      shownBy <- if reportNamesSha reports sha then pure (Just FullHash) else shownByGitHub gh reportAt repo sha
+      let (target, refCheck) = citedTarget rules repo unread pick shownBy
       pure (target{targetAlsoNamed = namedBeside sha resolved}, refCheck)
     Nothing
       | null unread -> guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo reportAt
@@ -637,13 +641,13 @@ reportNamesSha reports sha =
   where
     pattern = regexI ("(^|[^0-9a-f])" <> sha <> "($|[^0-9a-f])")
 
--- | The target and check for a citation the repository has. The flag says
--- whether something other than the commit's own date shows it was there
--- by the time of the report. A citation GitHub could not be read for may
--- be a later delivery, so the check is then unverified. The other commits
--- the report names are left to 'deliveredTarget'.
-citedTarget :: Rules -> Text -> [(CitedRef, Text)] -> ResolvedRef -> Bool -> (Target, Check)
-citedTarget rules repo unread pick shown =
+-- | The target and check for a citation the repository has, by what shows
+-- that its commit was there by the report's last change. A citation GitHub
+-- could not be read for may be a later delivery, so the check is then
+-- unverified. The other commits the report names are left to
+-- 'deliveredTarget'.
+citedTarget :: Rules -> Text -> [(CitedRef, Text)] -> ResolvedRef -> Maybe ShownBy -> (Target, Check)
+citedTarget rules repo unread pick shownBy =
   ( Target
       { targetRepo = repo
       , targetSha = sha
@@ -652,9 +656,10 @@ citedTarget rules repo unread pick shown =
       , targetBeforeReport = shown
       , targetAlsoNamed = []
       }
-  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (named <> evidence <> later)
+  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (named <> evidence <> " by the report's last change." <> later)
   )
   where
+    shown = isJust shownBy
     sha = resolvedSha pick
     cited = resolvedCited pick
     how = citedRefHow cited
@@ -664,9 +669,10 @@ citedTarget rules repo unread pick shown =
     (chosen, named)
       | isCommit cited = (inReport, reportNames (commit <> " of " <> repo))
       | otherwise = (how <> " " <> inReport, how <> " of " <> repo <> " is " <> commit)
-    evidence
-      | shown = ", and GitHub's own records show it was there when the report was posted."
-      | otherwise = ", and only the date its committer set shows it was there before the report, which anyone can set."
+    evidence = case shownBy of
+      Just FullHash -> ", and the report holds its full hash, so it was there"
+      Just GitHubRecords -> ", and GitHub's own records show it was there"
+      Nothing -> ", but only the commit's own date, which anyone can set, shows it was there"
     later
       | null unread = ""
       | otherwise = " The delivery report also names " <> notLookedUp repo unread "a later version may be the delivered one"

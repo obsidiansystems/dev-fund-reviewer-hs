@@ -225,7 +225,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
 
   it "does not blame the memory for a run that failed when Docker killed no process of its container, or does not answer about it" $ \dir -> do
     (records, _) <- session dir [container "-test" (answer 1 "error: boom"), inspected "-a2-test" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
-    map recordDetail records `shouldBe` replicate 2 "the run's command did not end cleanly, for a reason the log does not show: error: boom"
+    map recordDetail records `shouldBe` replicate 2 "the run's command did not end cleanly: error: boom"
 
   it "says why it could not make a run's folder, and goes on with the next run" $ \dir -> do
     blockFolder dir "a1"

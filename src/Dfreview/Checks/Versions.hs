@@ -99,7 +99,7 @@ paragraphsOf = T.splitOn "\n\n" . T.unlines . map T.stripEnd . T.lines
 
 -- | A version of a package, from its name and version as a text writes them.
 written :: Ecosystem -> Text -> Text -> PackageVersion
-written ecosystem name version = PackageVersion ecosystem (clean name) (clean version)
+written ecosystem name version = PackageVersion{packageEcosystem = ecosystem, packageName = clean name, packageVersion = clean version}
 
 -- | A name, a version or a tag without the punctuation that may follow it
 -- in a sentence.
@@ -165,7 +165,7 @@ pypiClaim =
 promisedPackages :: [Criterion] -> [PackageVersion]
 promisedPackages criteria =
   nubOrd
-    [ PackageVersion Npm name version
+    [ PackageVersion{packageEcosystem = Npm, packageName = name, packageVersion = version}
     | text <- map criterionText criteria
     , matches npmWord text
     , (name : version : _) <- allCaptures promisedPackage text

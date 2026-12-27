@@ -27,7 +27,7 @@ import Data.Aeson (ToJSON (..), genericToJSON)
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -35,7 +35,7 @@ import Data.Text qualified as T
 import Dfreview.Json (enumOptions)
 import Dfreview.Marks.Command (Mark (..))
 import Dfreview.People (isReviewer, isTeamStaff)
-import Dfreview.Regex (Regex, allCaptures, regex)
+import Dfreview.Regex (Regex, capture, regex)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.People (People)
 import GHC.Generics (Generic)
@@ -133,14 +133,14 @@ isFence line =
 
 -- | The id that leads a list item or a table row of the comment.
 leadingId :: Text -> Maybe Text
-leadingId line = listToMaybe (concatMap (take 1) (allCaptures idPattern line))
+leadingId = capture idPattern
 
 idPattern :: Regex
 idPattern = regex "^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+|\\|\\s*)?(?:\\*\\*|__)?`([0-9a-f]{6})`"
 
 -- | The first criterion label of a line.
 labelOf :: Text -> Maybe Text
-labelOf line = listToMaybe (concatMap (take 1) (allCaptures labelPattern line))
+labelOf = capture labelPattern
 
 labelPattern :: Regex
 labelPattern = regex "(?<![A-Za-z0-9-])([AD][1-9][0-9]{0,2})(?![A-Za-z0-9-])"

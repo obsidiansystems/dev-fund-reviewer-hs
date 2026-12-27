@@ -6,8 +6,6 @@ module Dfreview.Host.Plan
     ArtifactText (..)
   , PlanBody (..)
   , parseBody
-  , planIdOf
-  , digestOf
   , isHex
 
     -- * The commit of the bot that made a plan
@@ -92,16 +90,6 @@ instance FromJSON PlanBody where
 parseBody :: ByteString -> Either Text PlanBody
 parseBody bytes =
   either (Left . T.pack) Right (eitherDecodeStrict' bytes)
-
--- | The id of a plan: the first 32 hex characters of the sha256 of its
--- body's bytes. The same bytes give the same plan the same id, so a retry
--- of one request finds the plan the host took for the first.
-planIdOf :: ByteString -> Text
-planIdOf = T.take 32 . sha256Hex
-
--- | The digest of one artifact, for a test that builds a plan.
-digestOf :: ArtifactText -> Text
-digestOf = artifactSha256
 
 -- | The commit of the bot that made a plan, as its @start.json@ names it.
 -- Nothing when it names none.

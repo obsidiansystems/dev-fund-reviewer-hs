@@ -26,6 +26,7 @@ module Dfreview.Verify.Claims.Common
   , normalizePath
   , ownPath
   , treePath
+  , shownSource
   , chosenWords
   ) where
 
@@ -38,7 +39,7 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
-import Dfreview.Markdown (renderedPath, shownChars)
+import Dfreview.Markdown (renderedPath, shownChars, shownFile)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
@@ -147,8 +148,8 @@ pageTrust sources facts cited answered = case (trustOf cited, trustOf answered) 
   where
     trustOf = trustOfUrl (factsThirdParties facts) (contextRepos (factsContext facts))
 
--- | A fact at a delivered commit is observed only when a time the team
--- cannot set shows the commit was there when the report was posted.
+-- | A fact at a delivered commit is observed only when more than the
+-- commit's own date shows that it was there by the report's last change.
 standingAt :: Target -> Standing
 standingAt target = if targetBeforeReport target then Observed else Stated
 
@@ -285,6 +286,14 @@ ownPath files path
 -- nothing in the tree looks like stays as it is.
 treePath :: Sources -> Text -> FilePath -> FilePath
 treePath sources repo path = fromMaybe path ((`ownPath` path) =<< sourceFiles sources repo)
+
+-- | A file of a delivered repository as GitHub shows it ('shownFile'), or
+-- 'Nothing' when it cannot be read. It is looked for by the path that the
+-- model reads ('treePath').
+shownSource :: Sources -> Text -> FilePath -> IO (Maybe Text)
+shownSource sources repo path = fmap (shownFile (T.pack own)) <$> sourceFile sources repo own
+  where
+    own = treePath sources repo path
 
 -- | Whether words the model chose, such as what an absence names, may stand
 -- among a claim's sources, where the comment shows them. They are no

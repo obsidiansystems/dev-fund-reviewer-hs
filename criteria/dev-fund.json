@@ -30,7 +30,7 @@
     {
       "id": "MS-REF",
       "severity": "minor",
-      "title": "The release tag or commit the delivery report cites exists, and a time GitHub records shows it was there when the report was posted"
+      "title": "The release tag or commit the delivery report cites exists, and its full hash in the report or a time GitHub records shows it was there by the report's last change"
     },
     {
       "id": "MS-NAMES",

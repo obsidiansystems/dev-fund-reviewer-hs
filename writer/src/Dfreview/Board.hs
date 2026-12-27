@@ -10,7 +10,6 @@ module Dfreview.Board
   , BoardRead
   , StatusChange (..)
   , decideStatus
-  , describeDecision
   , describeReason
   ) where
 
@@ -144,9 +143,3 @@ describeReason reason = case reason of
   StatusNotAllowed -> "the bot does not change the item's Status from where it is"
   AlreadySet -> "the item already has that Status"
   SetByPerson -> "a person changed the Status after the bot last wrote, and the report has not changed since"
-
--- | The decision in words, for the record of a publish.
-describeDecision :: BoardDecision -> Text
-describeDecision decision = case decision of
-  SetStatus target -> "set the Status to \"" <> target <> "\""
-  Leave reason -> "left the Status as it is: " <> describeReason reason

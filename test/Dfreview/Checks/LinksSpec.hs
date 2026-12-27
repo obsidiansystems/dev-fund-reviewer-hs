@@ -214,9 +214,9 @@ spec = do
             (checks, paths) <- checksWith [] (answer status) ["https://github.com/acme/tool/blob/main/audit.pdf"]
             paths `shouldBe` ["/repos/acme/tool/activity?ref=refs%2Fheads%2Fmain&per_page=100", "/repos/acme/tool/contents/audit.pdf?ref=" <> pushedSha]
             pure [(checkStatus c, checkCode c, checkDetail c) | c <- checks]
-      onBranch 200 `shouldReturn` [(Unverified, Nothing, "the path is not in acme/tool at 0123456789ab, but main had it when the report was posted, at commit aaaabbbbcccc")]
+      onBranch 200 `shouldReturn` [(Unverified, Nothing, "the path is not in acme/tool at 0123456789ab, but main had it when the report cited it, at commit aaaabbbbcccc")]
       onBranch 404 `shouldReturn` [(Fail, Just Absent, "The delivery report names this path, which is not in acme/tool at 0123456789ab.")]
-      onBranch 500 `shouldReturn` [(Unverified, Nothing, "the path is not in acme/tool at 0123456789ab; whether main had it when the report was posted could not be read: GitHub answered 500")]
+      onBranch 500 `shouldReturn` [(Unverified, Nothing, "the path is not in acme/tool at 0123456789ab; whether main had it when the report cited it could not be read: GitHub answered 500")]
     it "looks such a path up on a branch whose name holds a slash" $ do
       let answer call = (200, if "/git/matching-refs/" `T.isInfixOf` callPath call then recorded "[{\"ref\": \"refs/heads/release/1.2\"}]" else toJSON [push (targetSha tool) 4])
       (_, paths) <- checksWith [] answer ["https://github.com/acme/tool/blob/release/1.2/audit.pdf"]
@@ -226,13 +226,13 @@ spec = do
       (_, paths) <- atHead (\call -> (200, if callPath call == "/repos/acme/tool" then object ["default_branch" .= ("trunk" :: Text)] else recorded "[]"))
       paths `shouldBe` ["/repos/acme/tool", "/repos/acme/tool/activity?ref=refs%2Fheads%2Ftrunk&per_page=100"]
       (checks, _) <- atHead (const (500, Null))
-      map outcome checks `shouldBe` [(Unverified, "the path is not in acme/tool at 0123456789ab; whether the default branch had it when the report was posted could not be read: GitHub answered 500")]
+      map outcome checks `shouldBe` [(Unverified, "the path is not in acme/tool at 0123456789ab; whether the default branch had it when the report cited it could not be read: GitHub answered 500")]
     it "asks GitHub nothing for such a path whose link names a whole commit hash" $ do
       (checks, paths) <- checksWith [] (const (200, toJSON [push pushedSha 4])) ["https://github.com/acme/tool/blob/" <> pushedSha <> "/audit.pdf"]
       (map checkStatus checks, paths) `shouldBe` ([Fail], [])
     it "fails such a path where the branch held the delivered commit or GitHub records no push to it, and leaves it unverified where GitHub does not say what the branch held" $ do
       let lacking = (Fail, "The delivery report names this path, which is not in acme/tool at 0123456789ab.")
-          unknown why = (Unverified, "the path is not in acme/tool at 0123456789ab; whether main had it when the report was posted could not be read: " <> why)
+          unknown why = (Unverified, "the path is not in acme/tool at 0123456789ab; whether main had it when the report cited it could not be read: " <> why)
       forM_
         [ (200, toJSON [push (targetSha tool) 4], lacking)
         , (200, recorded "[]", lacking)
@@ -253,10 +253,10 @@ spec = do
               _ -> (404, Null)
             lacking = "the section is not in README.md of acme/tool at 0123456789ab"
         forM_
-          [ ((200, String "## Upgrade"), lacking <> ", but " <> branch <> " had it when the report was posted, at commit aaaabbbbcccc")
+          [ ((200, String "## Upgrade"), lacking <> ", but " <> branch <> " had it when the report cited it, at commit aaaabbbbcccc")
           , ((200, String "## Quick start"), lacking)
           , ((404, Null), lacking)
-          , ((500, Null), lacking <> "; whether " <> branch <> " had it when the report was posted could not be read: GitHub answered 500")
+          , ((500, Null), lacking <> "; whether " <> branch <> " had it when the report cited it could not be read: GitHub answered 500")
           ]
           $ \(onBranch, expected) -> do
             missing <- sections onBranch ["#upgrade"]
@@ -283,18 +283,20 @@ spec = do
   describe "pullVerdict" $ do
     let verdictOn = pullVerdict (onDay 10)
         fixedIn = verdictOn "Fixed in [#60](https://github.com/acme/tool/pull/60)."
-    it "fails a pull request closed without merging before the report was posted, though its line calls it merged" $
-      fst (verdictOn "Merged in [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 5))) `shouldBe` Fail
+    it "fails a pull request closed without merging before the report's last change, though its line calls it merged" $
+      verdictOn "Merged in [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 5))
+        `shouldBe` (Fail, "The delivery report cites a pull request that was closed without being merged on 2026-10-05, before the report's last change.")
     it "passes one merged after the report was posted, and says when" $
       fixedIn PullMerged (Just (onDay 15))
-        `shouldBe` (Pass, "the pull request is merged, on 2026-10-15, after the report was posted")
+        `shouldBe` (Pass, "the pull request is merged, on 2026-10-15, after the report cited it")
     it "passes one merged by the time the report was posted, or at a time GitHub does not give" $
       map (fixedIn PullMerged) [Just (onDay 10), Nothing]
         `shouldBe` replicate 2 (Pass, "the pull request is merged")
     it "says of an open one that it is not merged yet" $
       fixedIn PullOpen Nothing `shouldBe` (Unverified, "not merged yet")
     it "does not fail one closed after the report was posted, which was open then" $
-      fst (verdictOn "Two fixes are open: [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 15))) `shouldBe` Unverified
+      verdictOn "Two fixes are open: [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 15))
+        `shouldBe` (Unverified, "closed without merging on 2026-10-15, after the report cited it")
     it "does not fail one closed without merging when GitHub gives no time for the close" $
       fst (fixedIn PullClosed Nothing) `shouldBe` Unverified
     it "passes one closed without merging where its line says so" $
@@ -310,7 +312,7 @@ spec = do
   describe "issueState" $
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
       map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 10)), (False, Just (onDay 15)), (False, Nothing)]
-        `shouldBe` ["the issue is open", "the issue was closed on 2026-10-05", "the issue was closed on 2026-10-10", "the issue was closed on 2026-10-15, after the report was posted", "the issue is closed; GitHub gives no time for the close"]
+        `shouldBe` ["the issue is open", "the issue was closed on 2026-10-05", "the issue was closed on 2026-10-10", "the issue was closed on 2026-10-15, after the report cited it", "the issue is closed; GitHub gives no time for the close"]
   describe "webFindings" $ do
     let link = Link "https://example.org/moved" "the page" 1
         moved = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
