@@ -3,8 +3,9 @@ module Dfreview.Spec.CriteriaSpec (spec) where
 import Control.Exception (evaluate)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Spec.Draft (append, draft, finish, points, wrap)
 import Dfreview.Spec.Find (findSection)
-import Dfreview.Spec.Milestone (Reading (..), milestoneReading, readingCriteria)
+import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections (layoutOf)
 import Dfreview.Spec.Title (milestoneOf)
@@ -40,6 +41,18 @@ spec = describe "Dfreview.Spec.Criteria" $ do
       `shouldBe` [ "A wallet for the Canton Network.; It works on MainNet."
                  , "The wallet signs a transfer to another account.; It does so in under two seconds."
                  ]
+
+  it "keeps on a line of its own each point of a criterion that the milestone is not judged by, also one that wraps onto a second line" $ do
+    let doc =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "## Acceptance Criteria"
+            , "- A demo shows:\n  - Token flows; on *LocalNet*,\n    for two parties.\n  - The web UI.\n- The guide is\n  published.\n\n  It covers every step.\n- The code is open source."
+            ]
+    fmap (map notJudgedText . readingNotJudged) (readingFor doc "1")
+      `shouldBe` Just ["A demo shows:\nToken flows; on LocalNet, for two parties.\nThe web UI.", "The guide is published.\nIt covers every step.", "The code is open source."]
 
   it "keeps each criterion's Markdown beside what a reader sees of it" $ do
     let criteria = criteriaOf "## Milestone 1: CLI\n- The CLI prints `balance` and `owner` for each holding.\n" "1"
@@ -331,6 +344,13 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , "- **Deliverables:** A web wallet for every user."
             ]
     outsideFor amended "1" `shouldBe` Just "The wallet is a web page now."
+
+  describe "points" $
+    it "gives a draft with nothing under it as its one point, and else its own words and each item nested under it, with the line that the item wraps onto" $ do
+      let demo = draft Acceptance "A demo shows:" 1
+          flows = wrap " " "for *two* parties." 3 (append " " "Token flows" 2 demo)
+      map (points . finish) [demo, append "; " "The web UI." 4 flows]
+        `shouldBe` [["A demo shows:"], ["A demo shows:", "Token flows for two parties.", "The web UI."]]
 
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number = maybe [] readingCriteria (readingFor text number)

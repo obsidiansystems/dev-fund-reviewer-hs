@@ -16,6 +16,7 @@ module Dfreview.Spec.Draft
   , append
   , wrap
   , finish
+  , points
   , kept
   , numbered
   , firstOver
@@ -156,11 +157,20 @@ grow wrapped join raw line d
 -- | A draft as the reader leaves it: each paragraph that a wrapped line
 -- went on with is read whole.
 finish :: Draft -> Draft
-finish d
-  | draftOver d || null (draftParts d) = d{draftParts = []}
-  | otherwise = d{draftText = T.take maxCriterion (T.concat (map whole (reverse (draftParts d)))), draftParts = []}
+finish d@Draft{draftParts = written}
+  | draftOver d || null written = d{draftParts = []}
+  | otherwise = d{draftText = T.take maxCriterion joined, draftParts = parts}
   where
-    whole part = partJoin part <> (if partWrapped part then shown (partRaw part) else partText part)
+    joined = T.concat [partJoin part <> partText part | part <- reverse parts]
+    parts = map whole written
+    whole part = if partWrapped part then part{partText = shown (partRaw part)} else part
+
+-- | What a reader sees of each paragraph of a finished draft, in order. An
+-- item nested under it is one too.
+points :: Draft -> [Text]
+points d = case draftParts d of
+  [] -> [draftText d]
+  parts -> map partText (reverse parts)
 
 -- | The drafts that are criteria: one shorter than eight characters, or
 -- one that only says the milestone's title again, is left out.

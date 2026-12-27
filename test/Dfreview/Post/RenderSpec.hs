@@ -560,6 +560,11 @@ spec = do
       longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
       longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
 
+    it "shows each further line of a criterion that is not judged here as a point under it, cut by itself" $ do
+      let pointed = specification{specNotJudged = ["A demo shows:\n" <> T.replicate 301 "b" <> "\nThe web UI.", "D9"]}
+      renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = pointed}}} (rechecked [])
+        `shouldSatisfy` T.isInfixOf ("here:\n\n- A demo shows:\n  - " <> T.replicate 299 "b" <> "…\n  - The web UI.\n- D9\n")
+
     it "names the repositories the report links as code that the review did not check as delivered code, at most five" $ do
       let linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
           linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)

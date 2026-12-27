@@ -19,6 +19,8 @@ import Dfreview.Spec.Reference (numKey, severalNamed)
 -- | A criterion of the proposal that this milestone is not judged by.
 data NotJudged = NotJudged
   { notJudgedText :: Text
+  -- ^ What a reader sees of it, with each paragraph and each item nested
+  -- under it on a line of its own.
   , notJudgedLine :: Int
   , notJudgedEnd :: Int
   , notJudgedMilestones :: [Text]
