@@ -93,8 +93,9 @@ countedTests counts = testsPassed counts - testsPrintedSkip counts
 
 -- | What a test runner counted, in the comment's words: each count that is
 -- not zero. Tests that only printed that they skipped their work passed
--- too; they come last, on top of those counted as passed. A run's line and
--- the summary of its @RUN_RESULT@ claim both use these words.
+-- too; they come last, on top of those counted as passed. A run's line, the
+-- summary of its @RUN_RESULT@ claim and the messages to the model use these
+-- words.
 testWords :: TestCounts -> Text
 testWords tests
   | null parts = "no tests"

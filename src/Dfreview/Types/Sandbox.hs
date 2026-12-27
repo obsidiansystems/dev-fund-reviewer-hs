@@ -191,8 +191,8 @@ instance FromJSON RunRecord where parseJSON = genericParseJSON (recordOptions "r
 
 -- | How a run ended, in the comment's words: its exit, whether its time
 -- limit ended it, and its test counts, or that a test command that reported
--- no error printed none. A run's line and the summary of its @RUN_RESULT@
--- claim both use these words.
+-- no error printed none. A run's line, the summary of its @RUN_RESULT@ claim
+-- and the messages to the model use these words.
 runText :: RunRecord -> Text
 runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
   where

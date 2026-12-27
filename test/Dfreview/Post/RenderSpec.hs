@@ -537,12 +537,12 @@ spec = do
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
 
     it "keeps each run on one line and shows no hidden character, whatever the repository it names holds" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
+      notRunBody "the review knows no delivered commit of this repository" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
         `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
 
     it "names no commit for a run on a repository the review did not deliver" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo at main", recordSha = ""}
-        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the repository is not one this review delivered."
+      notRunBody "the review knows no delivered commit of this repository" runRecord{recordRepo = "other/repo at main", recordSha = ""}
+        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the review knows no delivered commit of this repository."
 
     it "names no command for a repository whose runs could not be planned" $
       notRunBody "its build files could not be read" runRecord{recordId = "unbuilt-1a2b3c4d", recordCommand = ""}
