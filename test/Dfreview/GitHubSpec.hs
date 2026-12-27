@@ -87,7 +87,7 @@ spec = do
       resending atOnce id send `shouldThrow` anyException
       sent `shouldReturn` 1
 
-    it "sends a write once, since it is given no waits: GitHub may have carried out a try whose answer failed" $ do
+    it "sends a POST once, since it is given no waits: GitHub may have carried out a try whose answer failed" $ do
       (send, sent) <- scripted [pure 502, pure 201]
       resending [] id send `shouldReturn` 502
       sent `shouldReturn` 1

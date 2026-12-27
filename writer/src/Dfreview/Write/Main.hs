@@ -25,7 +25,7 @@ import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHub
 import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub (..), describeError)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
@@ -80,17 +80,19 @@ readComments gh issue = do
   either (fail . T.unpack . describeError) pure answer
 
 -- | The bot comment to write: a given id is used only when it is the App's
--- comment with the marker on this issue; without one, the oldest such
--- comment; 'Nothing' when the issue has none, so a comment is posted.
+-- comment with the marker on this issue; without one, or when that comment
+-- was deleted since the run started, the oldest such comment; 'Nothing' when
+-- the issue has none, so a comment is posted.
 resolveBotComment :: GitHub -> Text -> Int -> Maybe Int -> IO (Maybe Comment)
-resolveBotComment gh bot issue given = case given of
-  Just ident -> do
-    answer <- comment gh ident
-    found <- either (fail . T.unpack . describeError) pure answer
-    unless (botOwns bot found && commentIsOn issue found) $
-      fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
-    pure (Just found)
+resolveBotComment gh bot issue = \case
   Nothing -> findBotComment bot <$> readComments gh issue
+  Just ident ->
+    comment gh ident >>= \case
+      Left GhNotFound -> resolveBotComment gh bot issue Nothing
+      Left err -> fail (T.unpack (describeError err))
+      Right found
+        | botOwns bot found && commentIsOn issue found -> pure (Just found)
+        | otherwise -> fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
 
 botOwns :: Text -> Comment -> Bool
 botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFirst (commentBody found)
