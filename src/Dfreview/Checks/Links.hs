@@ -46,8 +46,9 @@ import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
-import Dfreview.Http (Response (..), escapedPart, httpGet)
+import Dfreview.Http (Response (..), escapedPart)
 import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
+import Dfreview.Page (openPage)
 import Dfreview.Regex (Regex, allMatches, matches, regexI)
 import Dfreview.Spec.Notes (linesText)
 import Dfreview.Text (day, linesOf, plural, wasWere)
@@ -450,7 +451,7 @@ registryCheck input link registry ecosystem name = do
     Right _ -> [finding input link Pass ("the package is on " <> registry) Nothing | null (claimedPackages (linkUrl link))]
 
 webCheck :: CheckInput -> Link -> IO [Check]
-webCheck input link = webFindings input link <$> httpGet (inputHttp input) (linkUrl link)
+webCheck input link = webFindings input link <$> openPage (inputHttp input) (linkUrl link)
 
 -- | The check of a link to a page on the web, from what reading the page
 -- gave: why it could not be read, or its answer.

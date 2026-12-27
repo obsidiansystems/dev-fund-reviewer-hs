@@ -152,7 +152,7 @@ The verdict rules look at standing, at whether a run could show anything of the 
 
 **The plan sent to the test host contains no commands.** The jobs on GitHub send the test host `start.json`, `checks.json` and `queued.json`. For its runs it takes from them only the delivered commits, the package versions the report claims, and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
 
-**Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again.
+**Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again. For a video on YouTube that function gives the title and the channel, which it asks the site for, since the video's own page may name neither. The description of `read_page` tells the model that it sees no more of a video. The text itself holds only what the site gave, since a claim may quote it.
 
 **There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day. When the bot comment's state cannot be used, every run of the issue that day counts, unless the daily pass started it.
 

@@ -4,22 +4,77 @@
 -- the same words. Markup is parsed with @tagsoup@: script and style content
 -- is dropped, block boundaries become line breaks, entities are decoded, and
 -- whitespace is collapsed. The title is kept, since a page that a script
--- builds, such as a video's, may hold no other words. A page that is not
--- text, or that did not answer with a success status, is an error in words.
-module Dfreview.Page (pageText, answeredPage, htmlToText) where
+-- builds may hold no other words. A page that is not text, or that did not
+-- answer with a success status, is an error in words. The page of a video on
+-- YouTube is its title and its channel, as the site gives them.
+module Dfreview.Page (pageText, openPage, oembedAddress, videoPage, answeredPage, htmlToText) where
 
+import Data.Aeson (FromJSON (..), decodeStrict', withObject, (.:))
 import Data.Char (toLower)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TEE
 import Dfreview.Http (Http, Response (..), httpGet)
+import Dfreview.Regex (Regex, capture, regexI)
 import Text.HTML.TagSoup (Tag (..), parseTags)
 
 -- | The address that answered, after redirects, and the text a reader sees
--- on a web page, read through 'httpGet'.
+-- on a web page, read through 'openPage'.
 pageText :: Http -> Text -> IO (Either Text (Text, Text))
-pageText http url = fmap (>>= answeredPage) (httpGet http url)
+pageText http url = fmap (>>= answeredPage) (openPage http url)
+
+-- | GET a web page. A video's page on YouTube may name no video to a reader
+-- without scripts, and answers also when there is no such video, so the site
+-- is asked about the video first. When it does not say, the page is opened
+-- like any other.
+openPage :: Http -> Text -> IO (Either Text Response)
+openPage http url = case oembedAddress url of
+  Nothing -> opened
+  Just address -> do
+    answer <- httpGet http address
+    maybe opened (pure . Right) (either (const Nothing) (videoPage url) answer)
+  where
+    opened = httpGet http url
+
+-- | The oEmbed address at which YouTube tells what a video is, given the
+-- address of the video's page; 'Nothing' for any other page.
+oembedAddress :: Text -> Maybe Text
+oembedAddress url = ("https://www.youtube.com/oembed?format=json&url=https://youtu.be/" <>) <$> capture videoId url
+
+-- | The ID in the address of a video's page on YouTube. The page opens also
+-- when something follows the ID's 11 characters, such as a slash, but asked
+-- with that the site says that there is no such video.
+videoId :: Regex
+videoId = regexI "^https?://(?:(?:(?:www|m)\\.)?youtube\\.com/(?:watch\\?(?:[^#]*&)?v=|live/|shorts/)|youtu\\.be/)([\\w-]{1,11})"
+
+-- | The page of a video, given its address and what YouTube answered about
+-- it: the title and the channel, or that there is no such video. It answers
+-- 400 for an ID that no video can have, such as one that lost a letter.
+-- 'Nothing' when the answer says neither, as for a video that only some may
+-- see or that other pages may not show.
+videoPage :: Text -> Response -> Maybe Response
+videoPage url answer = case responseStatus answer of
+  200 -> titled <$> decodeStrict' (responseBody answer)
+  404 -> Just page
+  400 -> Just page{responseStatus = 404}
+  _ -> Nothing
+  where
+    page = answer{responseUrl = url}
+    titled video =
+      page
+        { responseBody = TE.encodeUtf8 (videoTitle video <> "\n" <> videoChannel video)
+        , responseContentType = "text/plain; charset=utf-8"
+        }
+
+-- | What YouTube tells of a video.
+data Video = Video
+  { videoTitle :: Text
+  , videoChannel :: Text
+  }
+
+instance FromJSON Video where
+  parseJSON = withObject "Video" $ \o -> Video <$> o .: "title" <*> o .: "author_name"
 
 -- | What a reader sees of an answer: the address that answered, after
 -- redirects, and the text of the page there.

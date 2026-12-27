@@ -207,6 +207,9 @@ spec = do
       map outcome checks
         `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
       paths `shouldBe` ["/guide"]
+    it "fails a video that is not there, though its page opens" $ do
+      (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
+      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone.")]
     it "looks a path that the delivered commit lacks up on the link's own branch, as the last push before the report left it" $ do
       let pushes = toJSON [push "ffff111122223333444455556666777788889999" 6, push pushedSha 4]
           answer status call = if "/activity?" `T.isInfixOf` callPath call then (200, pushes) else (status, Null)
