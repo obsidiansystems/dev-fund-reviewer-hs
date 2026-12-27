@@ -89,12 +89,12 @@ decideCiSpec = do
     fmap (outcome . decideCi Map.empty sdk) (eitherDecode "{\"total_count\": 120, \"check_runs\": [{\"name\": \"build\", \"conclusion\": \"failure\"}, {\"name\": \"lint\", \"conclusion\": \"success\"}, {\"name\": \"docs\", \"conclusion\": null}]}")
       `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing (117 more runs not read): build (failure). These did not fail: lint (success).")
 
-  it "leaves a commit with no run that succeeded or no completed run unverified, and says how many were not read, if any" $
+  it "leaves a commit with no run that succeeded, no completed run or no run at all unverified, and says how many were not read, if any" $
     map (outcome . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4, CheckRuns [] 0]
       `shouldBe` [ (Unverified, "The project's own CI at 0123456789ab has no check run that passed: deploy (skipped).")
                  , (Unverified, "The project's own CI at 0123456789ab has no check run that passed (2 more runs not read): deploy (skipped).")
                  , (Unverified, "the project's own CI at 0123456789ab has no completed check run (3 more runs not read).")
-                 , (Unverified, "the project's own CI at 0123456789ab has no completed check run.")
+                 , (Unverified, "GitHub lists no check run at 0123456789ab.")
                  ]
   where
     run name conclusion = CheckRun{ciRunName = name, ciRunConclusion = Just conclusion}

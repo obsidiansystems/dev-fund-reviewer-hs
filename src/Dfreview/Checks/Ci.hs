@@ -106,6 +106,7 @@ decideCi rules target runs =
             , n <- othersNamed
             ]
             notPassing
+      | ciTotal runs == 0 = "GitHub lists no check run at " <> short
       | null completed =
           "the " <> projectCi <> " has no completed check run" <> notRead
       | null successes =

@@ -303,7 +303,7 @@ The number after a cause is its count.
 - **Usage counts (6).** Only the bot lists a count that stands after its label or counts projects (`Checks.Usage`).
 - **A version stated for a list (4).** Only the bot reads one version given for three packages (`Checks.Versions.listedPackages`). It takes the commit of that version's tag as the delivered one (`Checks.Delivered.publishedVersions`).
 - **Settings that only the bot finds (4).** The prototype checks a README setting alone in a code span only where its line speaks of the environment or of setting it. The bot needs no such words (`Checks.Names.spanNames`). It also reads the names that a test hands to a function of its file (`Checks.TestReads`).
-- **Attached files and commits with no CI run (5).** Neither bot opens the pictures and videos attached to a report. Only the bot counts them and gives their lines (`Checks.Links`). Only the bot says that two delivered commits have no completed check run (`Checks.Ci`).
+- **Attached files and commits with no CI run (5).** Neither bot opens the pictures and videos attached to a report. Only the bot counts them and gives their lines (`Checks.Links`). Only the bot says that two delivered commits have no check run (`Checks.Ci`).
 
 ### Where the two say the same in other words
 
