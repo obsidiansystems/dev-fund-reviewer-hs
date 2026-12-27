@@ -65,6 +65,11 @@ spec = do
       (outlineItemLines blocks, outlineRuleLines blocks, outlineCodeBlocks blocks)
         `shouldBe` ([1, 2, 3], [5], [(7, 9)])
 
+  describe "linesOutsideCode" $
+    it "gives each line with its number, but none of a fenced or an indented code block" $
+      linesOutsideCode "Run it:\n\n```\nmake\n```\nDone, or:\n\n    make test\n"
+        `shouldBe` [(1, "Run it:"), (2, ""), (6, "Done, or:"), (7, "")]
+
   describe "fields" $ do
     it "reads a bold label line in both colon forms and a two-cell table row" $
       fields sampleFields

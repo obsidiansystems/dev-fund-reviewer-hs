@@ -30,6 +30,7 @@ import Dfreview.Checks.OnChainSpec qualified
 import Dfreview.Checks.ReportSpec qualified
 import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.TestReadsSpec qualified
+import Dfreview.Checks.UnfinishedSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
 import Dfreview.Config.LimitsSpec qualified
@@ -188,6 +189,7 @@ main = hspec $ do
   Dfreview.Checks.ReportSpec.spec
   Dfreview.Checks.ReposSpec.spec
   Dfreview.Checks.TestReadsSpec.spec
+  Dfreview.Checks.UnfinishedSpec.spec
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
   Dfreview.Config.LimitsSpec.spec

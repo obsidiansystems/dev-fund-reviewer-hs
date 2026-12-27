@@ -18,7 +18,7 @@ import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 
 -- | A version of a package, and whether it was published by the day of the
--- report.
+-- report. The summary gives the day it was published, so there is no quote.
 verifyPackage :: Sources -> Facts -> ClaimInput -> Ecosystem -> Text -> Text -> IO (Either Text VerifiedClaim)
 verifyPackage sources facts input ecosystem name version = do
   history <- sourceVersions sources ecosystem name
@@ -41,7 +41,7 @@ verifyPackage sources facts input ecosystem name version = do
                   Independent
                   standing
                   (name <> " " <> publishedVersion published <> " was published on " <> publishedDay <> "; " <> reportWords)
-                  (Just publishedDay)
+                  Nothing
                   [versionPage ecosystem name (publishedVersion published)]
               )
 

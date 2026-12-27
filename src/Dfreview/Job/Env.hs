@@ -68,8 +68,8 @@ writeResult = writeArtifact . envDir
 pastDeadline :: UTCTime -> IO Bool
 pastDeadline deadline = (> deadline) <$> getCurrentTime
 
--- | The sources that a model pass of this review reads, as its cutoff
--- leaves them.
+-- | The sources of this review as its cutoff leaves them, for a model pass
+-- and for the second read of its claims.
 passSources :: Env -> StartArtifact -> Facts -> IO Sources
 passSources env start facts =
   sourcesAsOf (startAsOf start) <$> liveSources (envGitHub env) (envHttp env) (envDir env) facts

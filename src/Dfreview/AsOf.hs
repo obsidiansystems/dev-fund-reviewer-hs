@@ -6,7 +6,8 @@
 -- left out, never read as it is today. A text read at a revision was last
 -- edited then. The last edit of a body that is the delivery report is read
 -- from GraphQL without a cutoff too, since the issue's own last change
--- moves with every comment.
+-- moves with every comment. A package version or a release that was
+-- published after the cutoff is left out ('itemsAt').
 module Dfreview.AsOf
   ( asOfCutoff
   , issueAsOf
@@ -19,6 +20,7 @@ module Dfreview.AsOf
   , titleAt
   , bodyAt
   , lastEditAt
+  , itemsAt
   ) where
 
 import Data.Aeson (FromJSON (..), Value, object, withObject, (.:), (.:?), (.=))
@@ -49,6 +51,12 @@ splitAtCutoff cutoff comments = partition (not . editedAfter) kept
   where
     kept = filter (\c -> commentCreatedAt c <= cutoff) comments
     editedAfter c = commentUpdatedAt c > cutoff
+
+-- | The items of a list that were there at the cutoff: those that came by
+-- then, and those that give no time. Without a cutoff, all of them.
+itemsAt :: Maybe UTCTime -> (a -> Maybe UTCTime) -> [a] -> [a]
+itemsAt Nothing _ = id
+itemsAt (Just cutoff) cameAt = filter (maybe True (<= cutoff) . cameAt)
 
 -- | When the last revision made at or before the cutoff was made, and its
 -- text; 'Nothing' when there is none or its text was deleted.

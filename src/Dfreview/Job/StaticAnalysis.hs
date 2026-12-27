@@ -27,7 +27,7 @@ staticAnalysisJob env = do
   board <- readOptionalInput env Board
   reqs <- collectRequirements env start
   (gates, gateNotes) <- collectGates (gatesInputOf env start board reqs)
-  checksOut <- collectChecks (checksInputOf env reqs)
+  checksOut <- collectChecks (checksInputOf env start reqs)
   let notes = reqsNotes reqs <> gateNotes <> coNotes checksOut
       artifact =
         StaticAnalysisArtifact
@@ -75,10 +75,10 @@ gatesInputOf env start board reqs =
     , giReports = reqsReports reqs
     }
 
--- | Assemble the input for the checks step from the environment and the
--- collected requirements.
-checksInputOf :: Env -> CollectedRequirements -> ChecksInput
-checksInputOf env reqs =
+-- | Assemble the input for the checks step from the environment, the start
+-- artifact, and the collected requirements.
+checksInputOf :: Env -> StartArtifact -> CollectedRequirements -> ChecksInput
+checksInputOf env start reqs =
   ChecksInput
     { ciRoot = envRoot env
     , ciLimits = limitsReads (envLimits env)
@@ -96,4 +96,5 @@ checksInputOf env reqs =
     , ciReportAt = reqsReportAt reqs
     , ciReportLinks = reqsReportLinks reqs
     , ciReportText = reqsReportText reqs
+    , ciAsOf = startAsOf start
     }

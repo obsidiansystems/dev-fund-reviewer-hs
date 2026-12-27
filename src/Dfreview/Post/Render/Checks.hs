@@ -100,9 +100,9 @@ checkWords check
       | isAddress = codeOf . cut 300 . oneLine
       | otherwise = plain 140
     isAddress = isWeb (checkSubject check)
-    -- MS-DELIVERY's detail is the bot's own words and the logins GitHub gave,
-    -- so an account in backquotes is code, as in the header. The detail of any
-    -- other rule can hold a submission's words.
+    -- In a fold MS-DELIVERY's detail is the bot's own words and the logins
+    -- GitHub gave, so an account in backquotes is code, as in the header. The
+    -- detail of any other rule can hold a submission's words.
     shown
       | checkRule check == "MS-DELIVERY" = prose
       | otherwise = plain

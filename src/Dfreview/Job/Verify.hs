@@ -15,7 +15,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
-import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, unsignedAllowed, writeResult)
+import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
@@ -39,7 +39,7 @@ import Dfreview.Types.Writes
   , Reaction (..)
   , StartArtifact (..)
   )
-import Dfreview.Verify.Sources (Facts (..), keptLogs, liveSources)
+import Dfreview.Verify.Sources (Facts (..), keptLogs)
 import System.FilePath ((</>))
 
 -- | The comment of one review, checked once more and written as
@@ -127,7 +127,7 @@ recheckedOf :: Env -> ReviewData -> IO Rechecked
 recheckedOf env review = do
   thirdParties <- loadThirdParties (envRoot env)
   let facts = factsOf review thirdParties
-  sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+  sources <- passSources env (reviewStart review) facts
   recheck sources facts (criteriaOf review) (fromMaybe emptyAssessment (assessmentOf review))
 
 -- | The verdicts as the comment posts them, with the claims they cite that

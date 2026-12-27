@@ -32,6 +32,8 @@ import System.Timeout (timeout)
 
 data Http = Http
   { httpManager :: Client.Manager
+  , httpAddresses :: Text -> IO [SockAddr]
+  -- ^ The addresses that a host name resolves to.
   , httpMaxBytes :: Int
   -- ^ Bytes read of one answer; the rest is dropped and 'responseCut' is set.
   , httpSeconds :: Int
@@ -43,7 +45,7 @@ data Http = Http
 newHttp :: Int -> IO Http
 newHttp maxBytes = do
   manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 20_000_000}
-  pure Http{httpManager = manager, httpMaxBytes = maxBytes, httpSeconds = 20}
+  pure Http{httpManager = manager, httpAddresses = addressesOf, httpMaxBytes = maxBytes, httpSeconds = 20}
 
 data Response = Response
   { responseStatus :: Int
@@ -70,7 +72,7 @@ httpGetWith http headers address = do
     go deadline hops url = case Client.parseRequest (T.unpack url) of
       Nothing -> pure (Left ("not an address: " <> url))
       Just request -> do
-        public <- isPublicHost (TE.decodeUtf8 (Client.host request))
+        public <- isPublicHost http (TE.decodeUtf8 (Client.host request))
         if not public
           then pure (Left ("the address is not a public one: " <> url))
           else do
@@ -135,14 +137,18 @@ resolveLocation request location
 escapedPart :: Text -> Text
 escapedPart = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
 
+-- | The addresses of a host, by a name lookup.
+addressesOf :: Text -> IO [SockAddr]
+addressesOf host = map addrAddress <$> getAddrInfo (Just defaultHints) (Just (T.unpack host)) Nothing
+
 -- | Whether every address a host name resolves to is a public one.
-isPublicHost :: Text -> IO Bool
-isPublicHost host = do
-  resolved <- try (getAddrInfo (Just defaultHints) (Just (T.unpack host)) Nothing)
+isPublicHost :: Http -> Text -> IO Bool
+isPublicHost http host = do
+  resolved <- try (httpAddresses http host)
   pure $ case resolved of
     Left (_ :: SomeException) -> False
     Right [] -> False
-    Right infos -> all (isPublicAddress . addrAddress) infos
+    Right addresses -> all isPublicAddress addresses
 
 -- | False for loopback, link-local, private, carrier-grade NAT, multicast
 -- and unspecified addresses, in IPv4 and IPv6.
