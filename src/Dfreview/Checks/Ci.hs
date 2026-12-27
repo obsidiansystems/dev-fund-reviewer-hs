@@ -14,10 +14,10 @@ import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), failedDetail)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (describeError, ghGet)
-import Dfreview.Text (mentioned, more, plural, upTo)
+import Dfreview.Text (firstWithin, mentioned, more, plural, upTo)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 
@@ -73,7 +73,8 @@ oneTarget input target = do
 -- the answer failed: a run that was not read could have failed. The
 -- sentence says how many were not read. It counts checks by name, one as not
 -- passing when any of its runs did not pass, since a nightly job has a run
--- for each night.
+-- for each night, and names those that did not fail too, as many as the
+-- comment has room for ('failedDetail').
 decideCi :: Rules -> Target -> CheckRuns -> Check
 decideCi rules target runs =
   (check rules "MS-CI" status subject (detail <> "."))
@@ -98,16 +99,13 @@ decideCi rules target runs =
       | otherwise = Pass
     detail
       | not (null failures) =
-          "The "
-            <> projectCi
-            <> " has "
-            <> T.pack (show (length failedChecks))
-            <> " of "
-            <> completedChecks
-            <> " not passing"
-            <> notRead
-            <> ": "
-            <> failedNames
+          firstWithin
+            (failedDetail target - 1)
+            [ notPassing <> ". These did not fail: " <> upTo n more (map runText others)
+            | not (null others)
+            , n <- othersNamed
+            ]
+            notPassing
       | null completed =
           "the " <> projectCi <> " has no completed check run" <> notRead
       | null successes =
@@ -127,9 +125,28 @@ decideCi rules target runs =
             <> described checks
     failedNames = upTo 4 more (map runText failedChecks)
     failedChecks = checksOf failures
+    others = filter ((`notElem` map nameOf failedChecks) . nameOf) checks
+    nameOf = ciRunName . fst
+    -- the words on the checks that failed, without the full stop that ends them
+    notPassing =
+      "The "
+        <> projectCi
+        <> " has "
+        <> T.pack (show (length failedChecks))
+        <> " of "
+        <> completedChecks
+        <> " not passing"
+        <> notRead
+        <> ": "
+        <> failedNames
     notRead
       | unread > 0 = " (" <> plural unread "more run" <> " not read)"
       | otherwise = ""
+
+-- | How many of the checks that did not fail the line on a failed one may
+-- name, the most first.
+othersNamed :: [Int]
+othersNamed = [8, 7 .. 1]
 
 withConclusion :: CheckRun -> Maybe (CheckRun, Text)
 withConclusion run = case ciRunConclusion run of

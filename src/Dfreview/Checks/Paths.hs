@@ -4,6 +4,8 @@
 module Dfreview.Checks.Paths
   ( candidatePaths
   , looseNames
+  , pathNames
+  , pathLabels
   , knownExtensions
   , pathInFiles
   , exactPathInFiles
@@ -25,6 +27,8 @@ import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, literal, matches, regex, regexI)
 import Dfreview.Workspace (skipFolders)
 import System.FilePath (splitDirectories, takeExtension)
@@ -44,9 +48,8 @@ candidatePaths = nubOrd . map withoutEndSlash . concatMap (filter isPath . pathW
 -- still be a branch's or a package's. Another name with a slash, as
 -- @acme\/sdk@, may be a repository's, and @pkg\/crypto.Sign@ names a function.
 looseNames :: [FilePath] -> [Text] -> [Text]
-looseNames files spans = [name | name <- nubOrd names, belowRoot name, name `notElem` sure]
+looseNames files spans = [name | name <- nubOrd (concatMap pathNames spans), belowRoot name, name `notElem` sure]
   where
-    names = map withoutEndSlash (concatMap pathWords spans)
     sure = candidatePaths spans
     belowRoot name = T.takeWhile (/= '/') name `Set.member` folders && matches belowFolder name
     folders = Set.fromList [T.pack folder | (folder, '/' : _) <- map (break (== '/')) files]
@@ -56,6 +59,26 @@ looseNames files spans = [name | name <- nubOrd names, belowRoot name, name `not
 -- match that has too many ways to try.
 belowFolder :: Regex
 belowFolder = regex "^[^/]+/(?:[\\w/-]+|(?:[\\w./-]*(?:\\*\\*/|[*?])){1,3}[\\w./-]*)$"
+
+-- | The words of a code span that may be paths, with no slash at their end.
+pathNames :: Text -> [Text]
+pathNames = map withoutEndSlash . pathWords
+
+-- | The labels of a text's links to a file or a folder that name only the
+-- path there, the end of it, as @Order.daml@, or a folder that it lies in,
+-- each with the line of its link. The check of the link looks that path up.
+pathLabels :: Text -> [(Int, Text)]
+pathLabels text =
+  [ (line, label)
+  | Link{linkUrl = url, linkLabel = label, linkLine = line} <- links text
+  , Just path <- [linkedPath url]
+  , all (pathInFiles [T.unpack path]) (pathNames label)
+  ]
+  where
+    linkedPath url = case classifyLink url of
+      LinkBlob _ _ path -> Just path
+      LinkTree _ _ path -> Just path
+      _ -> Nothing
 
 -- | The words of a code span that may be paths, without the punctuation
 -- around them. Words that only look like paths (a domain, a package scope, a

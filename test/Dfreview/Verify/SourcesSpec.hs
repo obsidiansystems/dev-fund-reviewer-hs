@@ -1,20 +1,24 @@
 -- | The logs of the test runs that a run folder keeps: those it holds with
--- the sha256 the host signed. What a review with a cutoff reads, which Scan
--- a setting names, and which paths the bot may ask it for.
+-- the sha256 the host signed. What a review with a cutoff reads, which
+-- releases of a repository count, which Scan a setting names, and which
+-- paths the bot may ask it for.
 module Dfreview.Verify.SourcesSpec (spec) where
 
+import Data.Aeson (Value (..))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Environment (withVariable)
+import Dfreview.GitHub (GhError (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Registry (Published (..))
+import Dfreview.StandIn (asking, recorded)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Verify.Sources (Release (..), Sources (..), configuredScan, isScanPath, keptLogs, sourcesAsOf)
+import Dfreview.Verify.Sources (Release (..), Sources (..), configuredScan, isScanPath, keptLogs, publishedReleases, sourcesAsOf)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -100,6 +104,13 @@ spec = do
           releases asOf = sourceReleases (sourcesAsOf asOf sources{sourceReleases = \_ -> pure (Right [early, late, tag])}) "acme/sdk"
       releases cutoff `shouldReturn` Right [early, tag]
       releases Nothing `shouldReturn` Right [early, late, tag]
+
+  describe "publishedReleases" $
+    it "gives the releases GitHub lists and leaves out a draft, or gives GitHub's answer when it lists none of them" $ do
+      let listed answer = fst <$> asking (const answer) (`publishedReleases` "acme/sdk")
+      listed (200, recorded "[{\"tag_name\": \"v1.1.0\", \"published_at\": null, \"draft\": true}, {\"tag_name\": \"v1.0.0\", \"published_at\": \"2026-01-05T00:00:00Z\", \"draft\": false}]")
+        `shouldReturn` Right [Release{releaseTag = "v1.0.0", releaseAt = Just (UTCTime (fromGregorian 2026 1 5) 0), releaseIsRelease = True}]
+      listed (404, Null) `shouldReturn` Left GhNotFound
 
   describe "configuredScan" $
     it "takes an empty or blank setting, or a slash alone, for no Scan, and an address without the blanks around it and its closing slash" $

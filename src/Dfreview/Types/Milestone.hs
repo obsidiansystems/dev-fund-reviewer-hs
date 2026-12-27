@@ -114,7 +114,8 @@ data Spec = Spec
   , specCriteria :: [Criterion]
   , specNotJudged :: [Text]
   -- ^ Criteria of the proposal that are set for another milestone or for
-  -- the whole grant, and so get no verdict here.
+  -- the whole grant, and so get no verdict here. Each has its paragraphs
+  -- and the items nested under it on lines of their own.
   , specProposal :: Maybe Proposal
   , specChampionLines :: [Text]
   -- ^ Every value the proposal states for its Champion field and its

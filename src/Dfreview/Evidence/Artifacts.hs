@@ -37,7 +37,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName, sharedEnding)
+import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName, pathLabels, sharedEnding)
 import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, linesOutsideCode, links, outline, ownText, visible, withoutEndMarks)
@@ -217,7 +217,9 @@ wordsBefore text at = T.filter notEmphasis (T.dropWhileEnd isWordChar (T.takeWhi
     isWordChar c = c /= ' ' && c /= '\t'
     notEmphasis c = c /= '*' && c /= '_'
 
--- | One of each, by kind and what it names: a link read twice names once.
+-- | One of each, by kind and what it names: a link read twice names once. A
+-- path that only labels a link to it is no artifact beside that link, since
+-- the files check leaves it to the check of the link.
 artifactsIn :: Text -> [Artifact]
 artifactsIn text =
   nubOrd
@@ -237,11 +239,14 @@ artifactsIn text =
     urls = map linkUrl (links text) <> bareAddresses text
     pathArtifacts =
       [ Artifact KindPath p
-      | groups <- groupsOf pathPattern text
+      | (at, line) <- zip [1 ..] (T.lines text)
+      , groups <- groupsOf pathPattern line
       , Just p <- [firstFull groups]
       , not (matches notAPath p)
       , not (matches libraryName p)
+      , (at, p) `notElem` labels
       ]
+    labels = pathLabels text
     packageArtifacts =
       [Artifact KindPackage p | groups <- groupsOf packagePattern text, Just p <- [firstFull groups]]
     pullArtifacts =

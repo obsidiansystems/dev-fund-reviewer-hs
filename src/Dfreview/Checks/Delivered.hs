@@ -31,6 +31,7 @@ module Dfreview.Checks.Delivered
   , BranchHead (..)
   , headAtReport
   , guessedTarget
+  , nameRelease
   , whyGuessed
   , targetBeforeReport
   , SuitePage
@@ -61,6 +62,7 @@ import Dfreview.Regex (Regex, allCaptures, capture, matches, regex, regexI)
 import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (NamedCommit (..), ReportComment (..), Target (..))
+import Dfreview.Verify.Sources (Release (..), publishedReleases)
 
 -- | A tag or commit the report names, and how the report says it:
 -- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@, or @version 1.2.0@
@@ -112,14 +114,14 @@ linkCitations = maybe [] pathCitations . T.stripPrefix "https://github.com/"
 pathCitations :: Text -> [CitedRef]
 pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
   where
-    tagOf = map releaseCitation (firstGroup releaseTag)
+    tagOf = map releaseCitation (firstGroup linkedRelease)
     commitOf = map commitCitation (firstGroup commitSha)
     treeOf = map commitCitation (firstGroup treeSha)
     versionOf = map tagCitation (firstGroup treeTag)
     firstGroup pattern = maybeToList (capture pattern path)
 
-releaseTag :: Regex
-releaseTag = regex "^[^/]+/[^/]+/releases/(?:tag|download)/([^/#?]+)"
+linkedRelease :: Regex
+linkedRelease = regex "^[^/]+/[^/]+/releases/(?:tag|download)/([^/#?]+)"
 
 commitSha :: Regex
 commitSha = regex "^[^/]+/[^/]+/commit/([0-9a-f]{7,40})"
@@ -407,6 +409,8 @@ noSuchRef = \case
 -- | The head of the default branch at the report.
 data BranchHead = BranchHead
   { headSha :: Text
+  , headBranch :: Maybe Text
+  -- ^ The branch's name, where GitHub gave it.
   , headPushed :: Bool
   -- ^ GitHub's record of pushes says so. Where the record does not reach
   -- back to the report or could not be read, this is the one commit GitHub
@@ -424,16 +428,19 @@ data BranchHead = BranchHead
 -- the log says why.
 headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
 headAtReport gh repo reportAt = do
-  pushes <- fromRight [] <$> branchPushes gh repo reportAt
+  named <- defaultBranch gh repo
+  pushes <- fromRight [] <$> branchPushes gh repo (fromRight "HEAD" named) reportAt
+  let branch = either (const Nothing) Just named
+      headOf sha = BranchHead{headSha = sha, headBranch = branch, headPushed = True, headShown = True, headReportAt = reportAt}
   case pushedHead reportAt pushes of
-    Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True, headShown = True, headReportAt = reportAt})
+    Just sha -> pure (Just (headOf sha))
     Nothing -> do
       answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
       case answer of
         Right (commit : _) -> do
           let sha = commitAnswerSha commit
           shown <- suiteShows gh repo sha reportAt
-          pure (Just BranchHead{headSha = sha, headPushed = False, headShown = shown == Right True, headReportAt = reportAt})
+          pure (Just (headOf sha){headPushed = False, headShown = shown == Right True})
         Right [] -> pure Nothing
         Left err ->
           Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its default branch then is not known" err
@@ -501,7 +508,7 @@ madeBy reportAt = maybe False (<= reportAt)
 -- could not be read.
 pushShows :: GitHub -> Text -> Text -> UTCTime -> IO (Either GhError Bool)
 pushShows gh repo sha reportAt = do
-  pushes <- branchPushes gh repo reportAt
+  pushes <- branchPushes gh repo "HEAD" reportAt
   either (pure . Left) shownIn pushes
   where
     shownIn pushes
@@ -533,11 +540,12 @@ pushesTo gh repo branch time = do
 pushPages :: Int
 pushPages = 10
 
--- | GitHub's record of the pushes to the default branch, back to the report
--- ('pushesTo'). When it could not be read, the log says why too.
-branchPushes :: GitHub -> Text -> UTCTime -> IO (Either GhError [PushAnswer])
-branchPushes gh repo reportAt = do
-  answer <- pushesTo gh repo "HEAD" reportAt
+-- | GitHub's record of the pushes to the default branch, given its name or
+-- @HEAD@, back to the report ('pushesTo'). When it could not be read, the
+-- log says why too.
+branchPushes :: GitHub -> Text -> Text -> UTCTime -> IO (Either GhError [PushAnswer])
+branchPushes gh repo branch reportAt = do
+  answer <- pushesTo gh repo branch reportAt
   case answer of
     Right _ -> pure answer
     Left err ->
@@ -591,7 +599,8 @@ instance FromJSON SuitePage where
 -- default branch at the time of the report. That is a guess, and the
 -- target is marked as one. If the repository has none of the tags and
 -- commits the report cites, the check fails, unless they are all release
--- links, which MS-EVIDENCE fails.
+-- links, which MS-EVIDENCE fails. A check that does not fail also names the
+-- newest release by then ('nameRelease').
 --
 -- A version the report states with no leading v ('publishedVersions') is
 -- looked up as a tag too, and fixes the code as a citation does. It names
@@ -621,7 +630,10 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       let (target, refCheck) = citedTarget rules repo unread pick shownBy
       pure (target{targetAlsoNamed = namedBeside sha resolved}, refCheck)
     Nothing
-      | null unread -> guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo reportAt
+      | null unread -> do
+          (target, refCheck) <- guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo reportAt
+          releases <- if checkStatus refCheck == Fail then pure [] else releasesOf gh repo
+          pure (target, nameRelease reportAt releases refCheck)
       | otherwise -> pure (unreadTarget rules repo unread)
 
 -- | The other commits among the citations the repository has, each once, by
@@ -639,6 +651,16 @@ namedBeside delivered resolved =
 -- ('publishedVersions', 'taggedNames') does not count.
 foundCited :: [CitedRef] -> [ResolvedRef] -> [ResolvedRef]
 foundCited cited = filter ((`elem` map citedRefHow cited) . citedRefHow . resolvedCited)
+
+-- | The releases a repository has published. When GitHub's list of them could
+-- not be read there are none here, and the log says why.
+releasesOf :: GitHub -> Text -> IO [Release]
+releasesOf gh repo = do
+  answer <- publishedReleases gh repo
+  case answer of
+    Right releases -> pure releases
+    Left err ->
+      [] <$ logUnread ("the releases of " <> repo) "the check of its commit names none" err
 
 -- | Whether a report comment contains the commit's full hash. Nobody can
 -- write a commit's hash before the commit exists, so a report that
@@ -736,12 +758,13 @@ guessedTarget rules repo cited resolved = \case
     ( guess "" "no commit before the report could be read" False
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
-  Just BranchHead{headSha = sha, headPushed = pushed, headShown = shown, headReportAt = reportAt} ->
-    let lastChange = "the delivery report's last change on " <> day reportAt
+  Just BranchHead{headSha = sha, headBranch = name, headPushed = pushed, headShown = shown, headReportAt = reportAt} ->
+    let branch = "the default branch" <> foldMap (" " <>) name
+        lastChange = "the delivery report's last change on " <> day reportAt
         how =
           if pushed
-            then "head of the default branch at " <> lastChange
-            else "last commit dated before " <> lastChange
+            then "head of " <> branch <> " at " <> lastChange
+            else "last commit of " <> branch <> " dated before " <> lastChange
      in ( guess sha how shown
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
@@ -763,6 +786,15 @@ guessedTarget rules repo cited resolved = \case
         , targetBeforeReport = shown
         , targetAlsoNamed = []
         }
+
+-- | The check of a commit the bot took as delivered, its words followed by
+-- the newest release the repository had published by the report, if any.
+nameRelease :: UTCTime -> [Release] -> Check -> Check
+nameRelease reportAt releases refCheck =
+  refCheck{checkDetail = checkDetail refCheck <> foldMap named (newestBy reportAt (Just . snd) published)}
+  where
+    published = [(tag, time) | Release{releaseTag = tag, releaseAt = Just time} <- releases]
+    named (tag, time) = " The newest release by then is " <> tag <> ", published on " <> day time <> "."
 
 -- | Why the report's citations do not fix the delivered code: there are
 -- none, the repository has none of them, or the commits they name were

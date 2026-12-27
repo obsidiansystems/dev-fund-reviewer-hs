@@ -1,7 +1,8 @@
 -- | MS-FILES: the repository paths the delivery report names, at each
 -- delivered commit. MS-LICENSE and MS-CI are reported together with it. A
 -- named document that no tree holds is asked for at the deployments the
--- report links, and a name that may be no path is never missing.
+-- report links, and a name that may be no path is never missing. A path that
+-- labels a link to it is left to the check of that link.
 module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, askedNote, servedChecks) where
 
 import Control.Monad (forM)
@@ -17,7 +18,7 @@ import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
 import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, unreadRepos)
 import Dfreview.Checks.License (licenseChecks)
-import Dfreview.Checks.Paths (candidatePaths, libraryName, looseNames, mayBeBuilt, mayBeServed, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, libraryName, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels)
 import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
@@ -102,13 +103,12 @@ laterFiles gh reportedAt target
   where
     repo = targetRepo target
 
--- | The code spans of the report, where it names paths.
+-- | The code spans of the report, where it names paths, but not those that
+-- label a link to the path they name.
 reportSpans :: CheckInput -> [Text]
-reportSpans input =
-  [ spanText
-  | comment <- contextDelivery (inputContext input)
-  , (_, spanText) <- codeSpans (ownText (reportBody comment))
-  ]
+reportSpans input = concatMap (spansIn . ownText . reportBody) (contextDelivery (inputContext input))
+  where
+    spansIn text = map snd (filter (`notElem` pathLabels text) (codeSpans text))
 
 -- | The paths named in the report, split into those a delivered tree holds
 -- and those it does not. A path may be written with the repository name in

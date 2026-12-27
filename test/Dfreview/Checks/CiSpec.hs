@@ -7,7 +7,8 @@ import Data.Text qualified as T
 import Dfreview.Checks.Ci (CheckRun (..), CheckRuns (..), ciChecks, decideCi)
 import Dfreview.Checks.TestInput (checking, outcome, sdk)
 import Dfreview.StandIn (recorded)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
+import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
 spec :: Spec
@@ -45,28 +46,48 @@ decideCiSpec = do
 
   it "counts eight nightly runs of one failing job as one check that did not pass, beside one that passed" $
     checkDetail (decideCi Map.empty sdk (CheckRuns (run "lint" "success" : replicate 8 (run "build" "failure")) 9))
-      `shouldBe` "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: build (failure)."
+      `shouldBe` "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: build (failure). These did not fail: lint (success)."
 
   it "counts a check as not passing when one of its runs did not pass, though another did" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "success", run "build" "failure", run "lint" "success"] 3))
-      `shouldBe` "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: build (failure)."
+      `shouldBe` "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: build (failure). These did not fail: lint (success)."
 
   it "names a check once with each way its own runs did not pass" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "cancelled", run "lint" "timed_out", run "docs" "success"] 4))
-      `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 completed checks not passing: build (failure, cancelled) and lint (timed_out)."
+      `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 completed checks not passing: build (failure, cancelled) and lint (timed_out). These did not fail: docs (success)."
 
-  it "names four of the checks that did not pass and counts the ones it leaves out" $
+  it "names beside a check that failed the first eight that did not, and says how many more there are" $
+    checkDetail (decideCi Map.empty sdk (CheckRuns (run "build" "failure" : run "deploy" "skipped" : passed 8) 10))
+      `shouldSatisfy` T.isSuffixOf ": build (failure). These did not fail: deploy (skipped), job 1 (success), job 2 (success), job 3 (success), job 4 (success), job 5 (success), job 6 (success), job 7 (success) and 1 more."
+
+  it "names only as many of the checks that did not fail as the comment has room for, fewer at a guessed commit, whose check a fold shows, and counts the others" $ do
+    let long = [run (T.replicate 60 "a" <> T.pack (show n)) "success" | n <- [1 .. 8 :: Int]]
+        detailAt target = checkDetail (decideCi Map.empty target (CheckRuns (run "build" "failure" : long) 9))
+        folded = detailAt sdk{targetGuessed = True}
+    detailAt sdk `shouldSatisfy` T.isSuffixOf "a8 (success)."
+    folded `shouldSatisfy` T.isSuffixOf "a3 (success) and 5 more."
+    T.length folded `shouldSatisfy` (<= foldedDetail)
+
+  it "names none of the checks that did not fail when there is no room for one beside those that did" $
+    checkDetail (decideCi Map.empty sdk (CheckRuns [run (T.replicate 900 "a") "failure", run "lint" "success"] 2))
+      `shouldSatisfy` T.isSuffixOf "a (failure)."
+
+  it "names four of the checks that did not pass and counts the ones it leaves out, also beside one that passed" $ do
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "failure", run "lint" "failure", run "test" "failure", run "docs" "failure", run "deploy" "failure"] 6))
       `shouldBe` "The project's own CI at 0123456789ab has 5 of 5 completed checks not passing: build (failure), lint (failure), test (failure), docs (failure) and 1 more."
+    checkDetail (decideCi Map.empty sdk (CheckRuns (run "audit" "success" : [run name "failure" | name <- ["build", "lint", "test", "docs", "deploy"]]) 6))
+      `shouldBe` "The project's own CI at 0123456789ab has 5 of 6 completed checks not passing: build (failure), lint (failure), test (failure), docs (failure) and 1 more. These did not fail: audit (success)."
 
   it "does not pass a commit with more runs than GitHub's answer holds, and says how many were not read" $ do
     let ci = decideCi Map.empty sdk (CheckRuns (passed 100) 120)
     checkStatus ci `shouldBe` Unverified
     checkDetail ci `shouldSatisfy` T.isInfixOf "has 100 completed checks (20 more runs not read): job 1 (success)"
+    checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure"] 3))
+      `shouldBe` "The project's own CI at 0123456789ab has 1 of 1 completed check not passing (2 more runs not read): build (failure)."
 
   it "reads GitHub's answer, a run with no conclusion yet too, and fails a commit with a failed run also when others were not read" $
     fmap (outcome . decideCi Map.empty sdk) (eitherDecode "{\"total_count\": 120, \"check_runs\": [{\"name\": \"build\", \"conclusion\": \"failure\"}, {\"name\": \"lint\", \"conclusion\": \"success\"}, {\"name\": \"docs\", \"conclusion\": null}]}")
-      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing (117 more runs not read): build (failure).")
+      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing (117 more runs not read): build (failure). These did not fail: lint (success).")
 
   it "leaves a commit with no run that succeeded or no completed run unverified, and says how many were not read, if any" $
     map (outcome . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4, CheckRuns [] 0]

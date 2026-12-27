@@ -28,7 +28,7 @@ spec = describe "reportError" $ do
       `gives` "forcestop_test.go:26: ForceStop: exit status 1 coreutils: unknown program 'docker'"
     ["    ledger_test.go:36: unexpected offers:", "        + offer 3", "    ledger_test.go:41: want 1 call"] `gives` "ledger_test.go:36: unexpected offers: + offer 3"
 
-  it "starts at the error that pytest or a Rust panic marks, else at testify's or at the one that a Rust test returned, and not at what the test printed" $ do
+  it "starts at the error that pytest, testify or a Rust panic marks, else at the one that a Rust test returned, and not at what the test printed" $ do
     ["read 2 offers", "Error: invalid amount", "", "thread 'tests::counts' (6) panicked at src/lib.rs:16:53:", "no offer"] `gives` "no offer"
     ["thread 'tests::counts' panicked at 'no offer', src/lib.rs:16:53"] `gives` "'no offer', src/lib.rs:16:53"
     ["E       assert (1 + 1) == 3", "--- Captured stderr call ---", "Error: no offer"] `gives` "assert (1 + 1) == 3"
@@ -37,6 +37,13 @@ spec = describe "reportError" $ do
     ["    ledger_test.go:36: ", "        \tError Trace:\t/w/src/ledger_test.go:36", "        \tError:      \tNot equal: ", "        \t            \texpected: 3", "        \t            \tactual  : 2", "        \tTest:       \tTestCounts"]
       `gives` "expected: 3 actual : 2"
     ["read 2 offers", "Error: \"no offer\""] `gives` "Error: \"no offer\""
+
+  it "starts at the message that a Go test gives in its own file, else at a helper's, and not at what the program printed" $ do
+    ["2026/12/27 18:31:03 create instance \"cancelme\": exit_code=2", "    cancel_test.go:123: DELETE status = 404, want 204"]
+      `gives` "cancel_test.go:123: DELETE status = 404, want 204"
+    ["    logger.go:146: INFO read 2 offers", "    ledger_test.go:36: got 2, want 3"] `gives` "ledger_test.go:36: got 2, want 3"
+    ["Error: unknown command", "    up_test.go:33: exit code 1, want 0"] `gives` "up_test.go:33: exit code 1, want 0"
+    ["read 2 offers", "Error: unknown command", "    helpers.go:44: no offer"] `gives` "helpers.go:44: no offer"
 
   it "leaves out the calls that a Python exception group prints before its error" $
     ["  + Exception Group Traceback (most recent call last):", "  |   File \"/w/repo/test_ledger.py\", line 9, in test_offers", "  |     async with TaskGroup() as group:", "  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)", "  +-+---------------- 1 ----------------"]

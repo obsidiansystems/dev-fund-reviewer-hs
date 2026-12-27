@@ -578,22 +578,27 @@ spec = do
       longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
       longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
 
-    it "names the repositories the report links as code that the review did not read, at most five" $ do
+    it "shows each further line of a criterion that is not judged here as a point under it, cut by itself" $ do
+      let pointed = specification{specNotJudged = ["A demo shows:\n" <> T.replicate 301 "b" <> "\nThe web UI.", "D9"]}
+      renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = pointed}}} (rechecked [])
+        `shouldSatisfy` T.isInfixOf ("here:\n\n- A demo shows:\n  - " <> T.replicate 299 "b" <> "…\n  - The web UI.\n- D9\n")
+
+    it "names the repositories the report links as code that the review did not check as delivered code, at most five" $ do
       let linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
           linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
           others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
-        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/toolkit` · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Started by"
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Also linked")
       linkedBody (T.unwords (take 5 others))
-        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
       linkedBody (T.unwords others)
-        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
-      let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True True at))
+      let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" (Just "main") True True at))
           guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)
-      guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch at the delivery report's last change on 2026-01-01, a guess) · Started by"
+      guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch main at the delivery report's last change on 2026-01-01, a guess) · Started by"
 
     it "says in the header why the code checks could not read a delivered repository, for each one they could not read, and links no address in the reason" $ do
       let docs = target{targetRepo = "acme/docs", targetHow = "head of the default branch", targetGuessed = True}

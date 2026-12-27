@@ -33,10 +33,11 @@ import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (failedReports)
+import Dfreview.Sandbox.Plan.Daml (fetchWords)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Text (cut, linesOf, more, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
-import Dfreview.Types.Sandbox (Network)
+import Dfreview.Types.Sandbox (Network (..))
 import Text.Read (readMaybe)
 
 -- | What one phase's container ended with.
@@ -451,12 +452,18 @@ memoryOrCompiler phase compilerError outcome
   | Just line <- toolchainTooOld logText =
       Just (Unverified, "the project needs a newer toolchain than the test environment has: " <> quoted line)
   | Just dar <- missingDar logText =
-      Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository")
+      Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository" <> mayFetch dar)
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
   | otherwise = Nothing
   where
     logText = shownLog outcome
+    -- a step that tried to fetch the DAR and could not would show in a host
+    -- that the proxy refused, or in the log by what it lacked, which is read
+    -- as that of an 'Offline' run so that no such line is left out
+    mayFetch dar
+      | null (phaseRefused outcome) && isNothing (logNeed Offline logText) = fetchWords dar
+      | otherwise = ""
 
 -- | What stopped the project's build step, when it failed, as its own part
 -- of the log shows.

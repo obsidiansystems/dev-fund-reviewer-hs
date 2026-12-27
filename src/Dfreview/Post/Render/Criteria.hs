@@ -3,12 +3,14 @@
 -- for a criterion the review checked but did not judge; then what a
 -- heads-up is, which of the criteria are the whole grant's, what the
 -- proposal says of the milestone outside its lists, and the criteria of the
--- proposal that this milestone is not judged by.
+-- proposal that this milestone is not judged by, each with its points on
+-- lines of their own.
 module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Post.Escape (plain, prose)
@@ -48,7 +50,7 @@ criteriaSection issue review rechecked =
       | null others = []
       | otherwise =
           ["", "The proposal sets these criteria for another milestone" <> orGrant <> ", so they are not judged here:", ""]
-            <> ["- " <> criterionWords other | other <- others]
+            <> concatMap notJudgedLines others
     others = specNotJudged spec
     -- the whole grant's criteria are among these where 'ofGrant' names none
     orGrant = if null ofGrant then " or for the whole grant" else ""
@@ -79,6 +81,11 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
         <> criterionWords (withoutEndMarks (criterionText criterion))
     kindOf (Just v) = if verdictVerdict v == HeadsUp then "heads-up" else "verdict"
     kindOf Nothing = "verdict"
+
+-- | A criterion that is not judged here, as an item of a list with each of
+-- its further lines nested under it, every one cut by itself.
+notJudgedLines :: Text -> [Text]
+notJudgedLines other = zipWith (<>) ("- " : repeat "  - ") (map criterionWords (T.lines other))
 
 -- | A criterion's words as its line shows them, whether it is judged here
 -- or not. A condition often stands at the end, so a long one is cut late.

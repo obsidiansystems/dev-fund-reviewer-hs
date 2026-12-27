@@ -10,7 +10,8 @@
 -- its comments: the others point at the issue and the proposal, not at
 -- evidence. Files attached to the report on GitHub are not opened, and one
 -- check tells their lines. A link that names a version of a package on its
--- registry is left to the check of claimed versions.
+-- registry is left to the check of claimed versions. The check of a
+-- deployment whose page opens says that the review did not try it out.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -21,6 +22,7 @@ module Dfreview.Checks.Links
   , Place (..)
   , placeAddress
   , wholeRepository
+  , notTried
   , pullVerdict
   , pullCode
   , closedWords
@@ -37,7 +39,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
-import Dfreview.Checks.Input (CheckInput (..), packageHistory)
+import Dfreview.Checks.Input (CheckInput (..), packageHistory, reportText)
 import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
@@ -45,6 +47,7 @@ import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
+import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
 import Dfreview.Http (Response (..), escapedPart)
 import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
@@ -95,12 +98,23 @@ reportLinks comments = mapMaybe (`Map.lookup` byAddress) (nubOrd (map address ci
 -- the attached files.
 linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
-  let cited = reportLinks (contextDelivery (inputContext input))
+  let context = inputContext input
+      cited = reportLinks (contextDelivery context)
+      deployed = map (normaliseUrl . snd) (deploymentLinks (reportText context))
       limit = readLinksPerReport (inputLimits input)
       (readNow, leftOut) = splitAt limit cited
   started <- getMonotonicTime
   (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
-  pure (concat checks <> notChecked input (length leftOut) (length late) <> attachedNote input)
+  pure (map (notTried deployed) (concat checks) <> notChecked input (length leftOut) (length late) <> attachedNote input)
+
+-- | The check of a link, given the addresses that the report calls live,
+-- deployed, hosted or a demo, each as 'normaliseUrl' gives it. Where the page
+-- of one opens, the check says that the review did not try it out.
+notTried :: [Text] -> Check -> Check
+notTried deployed c
+  | checkStatus c == Pass && normaliseUrl (checkSubject c) `elem` deployed =
+      c{checkDetail = "the page opens, but the review did not try out what runs there"}
+  | otherwise = c
 
 -- | Act on each item in turn while the clock is before the deadline: the items
 -- left at the deadline, and what the action gave for the others.

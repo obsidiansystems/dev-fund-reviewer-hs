@@ -11,7 +11,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, looseNames, mayBeBuilt, mayBeServed, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels, pathNames, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
@@ -56,6 +56,13 @@ spec = do
     it "gives once each folder with no slash at the end and each pattern that start at a folder at the root, and no candidate path, repository, feature, function, version, folder below another or pattern with over three wildcards" $
       looseNames ["pkg/crypto/key.go", "src/lib/a.rs", ".github/workflows/ci.yml", "README.md"] ["go vet ./pkg/crypto", "pkg/crypto", ".github/workflows", "src/**/*.rs", "src/l?b/", "src/*/**/*.rs", "src/*/*/*/*.rs", "src/lib/", "src/lib", "src/lib/a.rs", "acme/sdk", "tokio/full", "pkg/crypto.Sign", "pkg/cli@1.2.0", "lib/a", "*.rs", "src"]
         `shouldBe` ["pkg/crypto", ".github/workflows", "src/**/*.rs", "src/l?b", "src/*/**/*.rs"]
+  describe "pathNames" $
+    it "gives the words that may be paths with no ./ before them and no slash at their end, and drops a web address" $
+      pathNames "go vet ./pkg/crypto/ https://acme.example/docs/" `shouldBe` ["go", "vet", "pkg/crypto"]
+  describe "pathLabels" $
+    it "gives with its line each label that names its link's file or folder, the end of its path or a folder it lies in, and none that names another path or whose link leads to no file" $
+      pathLabels (T.intercalate "\n\n" [link "App.js" "blob/main/src/App.js", link "./src/lib/" "tree/main/src/lib", link "src" "blob/main/src/App.js", link "src/lib" "tree/main", link "App.js" "releases"])
+        `shouldBe` [(1, "App.js"), (3, "./src/lib/"), (5, "src")]
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True
@@ -216,6 +223,13 @@ spec = do
     it "counts a script named like a library, such as Node.js, only where a tree holds it" $
       (fst <$> said fileChecks sdk "It runs on `Node.js` and `Vue.JS`, and `App.js` is its page." (gitHub [] []))
         `shouldReturn` [(Pass, "App.js found in acme/sdk at 0123456789ab.")]
+    it "looks for no path that labels a link to it, unless the report names it on another line too, and for one that labels a link to another place or is not all that the label names" $ do
+      let foundFor report = do
+            (checks, _) <- checkingCode fileChecks [report] [(sdk, [("src/lib/App.js", "")])] (gitHub [] [])
+            pure [checkDetail c | c <- checks, checkRule c == "MS-FILES"]
+          linked = link "App.js" "blob/main/src/lib/App.js" <> ", " <> link "./src/lib/" "tree/main/src/lib" <> " and " <> link "src/" "blob/main/src/lib/App.js"
+      mapM foundFor [linked, linked <> "\n\nThe page is `App.js`.", link "src/lib" "tree/main" <> " and " <> link "App.js" "releases", link "App.js" "blob/main/src/Main.js" <> " and " <> link "node src/lib/App.js" "blob/main/src/lib/App.js"]
+        `shouldReturn` [[], ["App.js found in acme/sdk at 0123456789ab."], ["src/lib and App.js found in acme/sdk at 0123456789ab."], ["App.js and src/lib/App.js found in acme/sdk at 0123456789ab."]]
     it "holds a folder with no slash at the end and a pattern to the delivered files, names them first, and leaves one that no file bears out unverified, not missing" $ do
       (checks, _) <- checkingCode fileChecks ["`pkg/crypto/key.go`, `pkg/crypto`, `pkg/*/key.go`, `pkg/cli`"] [(sdk, [("pkg/crypto/key.go", "")])] (gitHub [] [(targetSha sdk, listOf ["pkg/crypto/key.go"])])
       map outcome (filter ((== "MS-FILES") . checkRule) checks)
@@ -292,6 +306,10 @@ said :: (CheckInput -> IO [Check]) -> Target -> Text -> Answers -> IO ([(Status,
 said checks target report answers = do
   (found, asked) <- checkingCode checks [report] [(target, [("src/App.js", "")])] answers
   pure ([outcome c | c <- found, checkRule c == "MS-FILES"], filter (not . T.isInfixOf "/check-runs?") asked)
+
+-- | A link to a place in acme/sdk that a code span labels.
+link :: Text -> Text -> Text
+link label place = "[`" <> label <> "`](https://github.com/acme/sdk/" <> place <> ")"
 
 -- | GitHub's answers about acme/sdk: the commits that a push before the
 -- report left as the head of its default branch, and the files of commits.

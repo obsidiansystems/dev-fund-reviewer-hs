@@ -148,6 +148,13 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       artifactsIn (line 3)
         `shouldMatchList` [Artifact KindPath "docs/guide.md", Artifact KindPackage "acme-core@1.2.3"]
 
+    it "leaves a path that only labels a link to it to that link, and finds one that stands on another line too or labels a link to another place" $ do
+      let link place = "[`docs/new.md`](https://github.com/acme/other/" <> place <> ")"
+          linked place = Artifact KindUrl ("https://github.com/acme/other/" <> place)
+          file = "blob/main/docs/new.md"
+      map artifactsIn [link file, link file <> "\n\nWe wrote `docs/new.md`.", link "releases"]
+        `shouldBe` [[linked file], [linked file, Artifact KindPath "docs/new.md"], [linked "releases", Artifact KindPath "docs/new.md"]]
+
     it "finds a path with its whole extension" $
       artifactsIn "The manifest is `package.json`, and the page is `src/App.tsx`."
         `shouldBe` [Artifact KindPath "package.json", Artifact KindPath "src/App.tsx"]

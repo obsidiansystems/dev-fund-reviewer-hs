@@ -11,6 +11,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Sandbox.Docker (Phase (..), phaseCommand)
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
+import Dfreview.Sandbox.Plan.Daml (fetchWords)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import System.Exit (ExitCode (..))
@@ -329,9 +330,15 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 "Error: SDK version 3.4.11 is not installed"
         `shouldBe` (Unverified, missing <> "Error: SDK version 3.4.11 is not installed")
 
-    it "does not blame the delivery for a DAR that the repository does not hold" $
-      ended 1 "damlc: .lib/splice-api-token-metadata-v1-1.0.0.dar: openBinaryFile: does not exist (No such file or directory)\nSeverity: DsError\nMessage: \nFailed to build package at /w/src/main."
-        `shouldBe` (Unverified, "the build needs .lib/splice-api-token-metadata-v1-1.0.0.dar, which is not in the delivered repository")
+    it "does not blame the delivery for a DAR that the repository does not hold, and says that the project may fetch it unless the run asked a host in vain" $ do
+      let dar = ".lib/splice-api-token-metadata-v1-1.0.0.dar"
+          lacking = "damlc: " <> dar <> ": openBinaryFile: does not exist (No such file or directory)\nSeverity: DsError\nMessage: \nFailed to build package at /w/src/main."
+          unresolved = "curl: (6) Could not resolve host: github.com\n" <> lacking
+          why = "the build needs " <> dar <> ", which is not in the delivered repository"
+      ended 1 lacking `shouldBe` (Unverified, why <> fetchWords dar)
+      ended 1 unresolved `shouldBe` (Unverified, why)
+      forM_ [lacking, unresolved] $ \logText ->
+        classify Offline (phase 1 logText){phaseRefused = ["github.com"]} Nothing `shouldBe` (Unverified, why <> "; the proxy refused github.com")
 
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"

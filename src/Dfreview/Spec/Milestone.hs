@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, regexI)
 import Dfreview.Spec.Criteria (bodyDrafts, outsideLists, sectionDrafts)
-import Dfreview.Spec.Draft (Draft (..), firstOver, kept, numbered, ranges)
+import Dfreview.Spec.Draft (Draft (..), firstOver, kept, numbered, points, ranges)
 import Dfreview.Spec.Find (Found (..), Matched (..))
 import Dfreview.Spec.Leads (leadScopes)
 import Dfreview.Spec.Notes (NotJudged (..), capital, linesText, notJudgedNote, overNote)
@@ -175,7 +175,12 @@ milestoneReading page layout found
       if oneMilestone
         then []
         else
-          [ NotJudged{notJudgedText = draftText d, notJudgedLine = draftLine d, notJudgedEnd = draftEnd d, notJudgedMilestones = ns}
+          [ NotJudged
+              { notJudgedText = T.intercalate "\n" (points d)
+              , notJudgedLine = draftLine d
+              , notJudgedEnd = draftEnd d
+              , notJudgedMilestones = ns
+              }
           | (d, Named ns) <- scoped
           , not (any mine ns)
           , not (null ns && closes)

@@ -1,9 +1,9 @@
 -- | The header of the bot's comment: what the review is of, whose report
 -- it read when a @/verify@ linked its author to the grant, or left unread
 -- when its author is not linked to it, what was delivered and why the code
--- of a delivered repository could not be read, which other linked
--- repositories were not read, who started it, and the fixed disclaimer with
--- the model and the bot's commit.
+-- of a delivered repository could not be read, the other linked
+-- repositories, which were not checked as delivered code, who started it, and
+-- the fixed disclaimer with the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
 import Data.List (find)
@@ -38,7 +38,7 @@ header review =
   where
     meta =
       T.intercalate " · " $
-        [issueLine, milestoneLine] <> reportLine review <> [deliveredLine review] <> notReadLine review <> [startLine review]
+        [issueLine, milestoneLine] <> reportLine review <> [deliveredLine review] <> alsoLinkedLine review <> [startLine review]
     start = reviewStart review
     issue = contextIssue context
     context = checksContext (reviewChecks review)
@@ -91,13 +91,13 @@ deliveredLine review = "Delivered: " <> listed
         <> ")"
     notRead unread = "; the code checks could not read its code: " <> plain 200 (unreadWhy unread)
 
--- | The repositories the report links as code whose code the review did
--- not read: not taken as delivered, past the limit, or with no commit read.
--- At most five are named.
-notReadLine :: ReviewData -> [Text]
-notReadLine review = case [repo | repo <- codeRepos reportLinks, not (any (sameRepo repo . targetRepo) targets)] of
+-- | The repositories the report links as code that the review did not check
+-- as delivered code: not taken as delivered, past the limit, or with no
+-- commit read. At most five are named.
+alsoLinkedLine :: ReviewData -> [Text]
+alsoLinkedLine review = case [repo | repo <- codeRepos reportLinks, not (any (sameRepo repo . targetRepo) targets)] of
   [] -> []
-  repos -> ["Also linked, not read: " <> upTo 5 more (map (codeOf . cut 140) repos)]
+  repos -> ["Also linked, not checked as delivered code: " <> upTo 5 more (map (codeOf . cut 140) repos)]
   where
     context = checksContext (reviewChecks review)
     targets = contextTargets context
