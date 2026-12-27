@@ -29,6 +29,7 @@ import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
 import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
+import Network.URI (escapeURIString, isAllowedInURI, parseURIReference, relativeTo, uriToString)
 import System.Timeout (timeout)
 
 data Http = Http
@@ -106,7 +107,7 @@ httpGetWith http waits address = do
                     if hops == 0
                       then pure (Left ("too many redirects from " <> url))
                       else case redirectTarget request location of
-                        Nothing -> pure (Left ("the redirect from " <> url <> " gives an address that is not UTF-8 text"))
+                        Nothing -> pure (Left ("the redirect from " <> url <> " gives no valid address"))
                         Just next -> go deadline (hops - 1) next
                 | otherwise ->
                     pure . Right $
@@ -130,21 +131,14 @@ readCapped limit response = do
     , BS.length bytes > limit
     )
 
--- | Where a redirect leads, from the request it answers and its
--- @Location@; 'Nothing' when that is not UTF-8 text, so that the one read
--- fails and no other.
+-- | Where a redirect leads, from the request it answers and its @Location@,
+-- which may be relative to the address of that request; 'Nothing' when it is
+-- no address, so that the one read fails and no other.
 redirectTarget :: Client.Request -> ByteString -> Maybe Text
-redirectTarget request bytes = case TE.decodeUtf8' bytes of
-  Left _ -> Nothing
-  Right location -> Just (resolveLocation request location)
-
-resolveLocation :: Client.Request -> Text -> Text
-resolveLocation request location
-  | "http://" `T.isPrefixOf` location || "https://" `T.isPrefixOf` location = location
-  | otherwise =
-      let scheme = if Client.secure request then "https://" else "http://"
-          origin = scheme <> TE.decodeUtf8 (Client.host request)
-       in if "/" `T.isPrefixOf` location then origin <> location else origin <> "/" <> location
+redirectTarget request bytes = do
+  location <- either (const Nothing) Just (TE.decodeUtf8' bytes)
+  reference <- parseURIReference (escapeURIString isAllowedInURI (T.unpack location))
+  pure (T.pack (uriToString id (reference `relativeTo` Client.getUri request) ""))
 
 -- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
 escapedPart :: Text -> Text
