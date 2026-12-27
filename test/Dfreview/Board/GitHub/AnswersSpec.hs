@@ -23,7 +23,7 @@ spec = do
       fromJSON (issueData 554 [] []) `shouldBe` Success issue{answerItemsTotal = 0, answerItems = []}
     it "keeps an item that GitHub answered as null, beside the item on the board" $
       fromJSON (issueData 554 [Null, onBoard "In Progress"] []) `shouldBe` Success issue{answerItemsTotal = 2, answerItems = Nothing : answerItems issue}
-    it "reads who changed the Status, when, and on which board" $
+    it "reads who changed the Status, when, on which board, and to what" $
       fromJSON (issueData 554 [onBoard "In Progress"] [statusChange fundBoardId "2026-11-19T09:30:00Z" person]) `shouldBe` Success issue{answerChanges = [change]}
 
 -- | The Fund's board as the writer reads it, with this field.
@@ -81,4 +81,5 @@ change =
     , statusActorType = Just "User"
     , statusActorLogin = Just "a-reviewer"
     , statusProject = Just "PVT_kwDOC1fJdc4Aq3Wb"
+    , statusTo = "In Progress"
     }

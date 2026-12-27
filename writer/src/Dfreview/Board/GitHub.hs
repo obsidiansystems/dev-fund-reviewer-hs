@@ -25,7 +25,7 @@ import Dfreview.Board.GitHub.Answers
   , OptionNode (optionNodeId, optionNodeName)
   , OrgNode (orgProjectV2)
   , ProjectNode (projectNodeClosed, projectNodeField, projectNodeId, projectNodeTitle)
-  , StatusChangeNode (statusActorLogin, statusActorType, statusAt, statusAutomated, statusProject)
+  , StatusChangeNode (statusActorLogin, statusActorType, statusAt, statusAutomated, statusProject, statusTo)
   )
 import Dfreview.Config (BoardConfig (..))
 import Dfreview.GitHub (GhError, GitHub, Issue (..), describeError, ghGraphql)
@@ -141,10 +141,8 @@ issueOfAnswer answer =
     , issueUrl = answerUrl answer
     }
 
--- | What the issue and its history give the decision. The read sees the
--- last 100 Status changes; when the bot's last write is older than that,
--- 'viewBotWroteAt' is 'Nothing' and a person's later move stands, which is
--- the cautious reading.
+-- | What the issue and its history give the decisions. The read sees the
+-- last 100 Status changes.
 viewOf :: ProjectNode -> ItemAnswer -> Maybe ItemNode -> BoardView
 viewOf project answer item =
   BoardView
@@ -153,15 +151,9 @@ viewOf project answer item =
     , viewOnBoard = isJust item
     , viewArchived = maybe False itemNodeArchived item
     , viewCurrentStatus = item >>= itemNodeStatus
-    , viewLastStatusChange = lastChange
-    , viewBotWroteAt = statusChangeAt <$> lastBotChange
+    , viewStatusChanges = reverse (sortOn statusChangeAt (mapMaybe (toChange project) (answerChanges answer)))
     , viewReportChangedAt = Nothing
     }
-  where
-    changes = sortOn statusChangeAt (mapMaybe (toChange project) (answerChanges answer))
-    lastChange = listToMaybe (reverse changes)
-    lastBotChange = listToMaybe (reverse (filter botChange changes))
-    botChange change = statusChangeByBot change || statusChangeAutomated change
 
 -- | One timeline event as a change on this project, when it has a time.
 toChange :: ProjectNode -> StatusChangeNode -> Maybe StatusChange
@@ -176,6 +168,7 @@ toChange project node = do
           , statusChangeBy = statusActorLogin node
           , statusChangeByBot = botActor node
           , statusChangeAutomated = statusAutomated node
+          , statusChangeTo = statusTo node
           }
 
 -- | Whether a Status change's actor is a bot account (any GitHub App,
@@ -224,7 +217,7 @@ boardQuery =
 
 itemQuery :: Text
 itemQuery =
-  "query($owner: String!, $repo: String!, $number: Int!, $field: String!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state title createdAt updatedAt url author { login } repository { nameWithOwner } labels(first: 100) { totalCount nodes { name } } projectItems(first: 100, includeArchived: true) { totalCount nodes { id isArchived project { id } fieldValueByName(name: $field) { ... on ProjectV2ItemFieldSingleSelectValue { name optionId } } } } timelineItems(last: 100, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt wasAutomated actor { __typename login } project { id } } } } } } }"
+  "query($owner: String!, $repo: String!, $number: Int!, $field: String!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state title createdAt updatedAt url author { login } repository { nameWithOwner } labels(first: 100) { totalCount nodes { name } } projectItems(first: 100, includeArchived: true) { totalCount nodes { id isArchived project { id } fieldValueByName(name: $field) { ... on ProjectV2ItemFieldSingleSelectValue { name optionId } } } } timelineItems(last: 100, itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) { nodes { ... on ProjectV2ItemStatusChangedEvent { createdAt wasAutomated status actor { __typename login } project { id } } } } } } }"
 
 setStatusMutation :: Text
 setStatusMutation =

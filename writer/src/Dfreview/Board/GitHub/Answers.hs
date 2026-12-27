@@ -104,6 +104,7 @@ data StatusChangeNode = StatusChangeNode
   , statusActorType :: Maybe Text
   , statusActorLogin :: Maybe Text
   , statusProject :: Maybe Text
+  , statusTo :: Text
   }
   deriving stock (Eq, Show)
 
@@ -158,6 +159,7 @@ instance FromJSON StatusChangeNode where
     actorType <- maybe (pure Nothing) (.:? "__typename") actor
     actorLogin <- maybe (pure Nothing) (.:? "login") actor
     project <- o .:? "project" >>= nestedId
+    to <- o .: "status"
     pure
       StatusChangeNode
         { statusAt = at
@@ -165,4 +167,5 @@ instance FromJSON StatusChangeNode where
         , statusActorType = actorType
         , statusActorLogin = actorLogin
         , statusProject = project
+        , statusTo = to
         }

@@ -49,6 +49,8 @@ data StatusChange = StatusChange
   -- ^ A bot account made the change: any GitHub App, or the board's own
   -- automation account.
   , statusChangeAutomated :: Bool
+  , statusChangeTo :: Text
+  -- ^ The column the item was moved to.
   }
   deriving stock (Eq, Show)
 
@@ -60,9 +62,8 @@ data BoardView = BoardView
   , viewArchived :: Bool
   , viewCurrentStatus :: Maybe Text
   -- ^ 'Nothing' for an item with no Status.
-  , viewLastStatusChange :: Maybe StatusChange
-  , viewBotWroteAt :: Maybe UTCTime
-  -- ^ When the bot or the board's automation last changed the Status.
+  , viewStatusChanges :: [StatusChange]
+  -- ^ The last changes of the item's Status, newest first.
   , viewReportChangedAt :: Maybe UTCTime
   -- ^ When the delivery report was last posted or edited. The writer fills
   -- this from @final.json@; 'Nothing' counts as unchanged.
@@ -88,17 +89,13 @@ targetOf :: BoardConfig -> BoardOutcome -> Maybe Text
 targetOf config outcome = Map.lookup (outcomeName outcome) (boardTargets config)
 
 -- | Whether a person's change still stands: the latest Status change was
--- theirs, after the bot's last write, and the report has not changed since.
+-- theirs, and the report has not changed since.
 personMoveStands :: BoardView -> Bool
-personMoveStands view = case viewLastStatusChange view of
-  Nothing -> False
-  Just change
-    | statusChangeByBot change || statusChangeAutomated change -> False
-    | not (afterBot change) -> False
-    | otherwise -> not (reportChangedAfter change)
-    where
-      afterBot move = maybe True (< statusChangeAt move) (viewBotWroteAt view)
-      reportChangedAfter move = maybe False (> statusChangeAt move) (viewReportChangedAt view)
+personMoveStands view = case viewStatusChanges view of
+  [] -> False
+  latest : _
+    | statusChangeByBot latest || statusChangeAutomated latest -> False
+    | otherwise -> maybe True (<= statusChangeAt latest) (viewReportChangedAt view)
 
 -- | The one transition the bot makes. Every refusal comes before every write.
 decideStatus :: BoardConfig -> BoardView -> Maybe BoardOutcome -> BoardDecision

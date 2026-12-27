@@ -26,7 +26,7 @@ spec = do
       (gh, _) <- answering (boardWith [item "PVTI_other" "PVT_other" (Just "Done"), onBoard "In Progress"] [])
       fmap fst <$> readBoard gh config 7 `shouldReturn` Right ids
 
-    it "reads who changed the Status last on the Fund's board, so that a person's move after the bot's write stands, and one before it does not" $ do
+    it "reads who changed the Status last on the Fund's board, in whatever order the changes come, so that a person's move after the bot's write stands, and one before it does not" $ do
       let decided changes = do
             (gh, _) <- answering (boardWith [onBoard "In Progress"] changes)
             Right (_, view) <- readBoard gh config 7
@@ -34,8 +34,9 @@ spec = do
           changed = statusChange fundBoardId
       decided [changed "2026-12-01T10:00:00Z" bot, changed "2026-12-01T11:00:00Z" person, statusChange "PVT_other" "2026-12-01T12:00:00Z" bot] `shouldReturn` Leave SetByPerson
       decided [changed "2026-12-01T10:00:00Z" person, changed "2026-12-01T11:00:00Z" bot] `shouldReturn` SetStatus "Ready for Milestone Review"
+      decided [changed "2026-12-01T11:00:00Z" person, changed "2026-12-01T10:00:00Z" bot] `shouldReturn` Leave SetByPerson
 
-    it "reads the answers that GitHub gave about a board like the Fund's: its ids, the item's Status, who changed it last, and when the bot did" $ do
+    it "reads the answers that GitHub gave about a board like the Fund's: its ids, the item's Status, and each change of it, newest first" $ do
       project <- recordedAnswer "board/project"
       issue <- recordedAnswer "board/item"
       (gh, _) <- answering (board project issue)
@@ -48,7 +49,14 @@ spec = do
             , ("Payment under way", "55a62420")
             , ("Done", "76a7502d")
             ]
-          botChangedAt = UTCTime (fromGregorian 2026 12 23) (timeOfDayToTime (TimeOfDay 16 25 29))
+          moved by isBot column time =
+            StatusChange
+              { statusChangeAt = UTCTime (fromGregorian 2026 12 23) (timeOfDayToTime time)
+              , statusChangeBy = Just by
+              , statusChangeByBot = isBot
+              , statusChangeAutomated = False
+              , statusChangeTo = column
+              }
           view =
             BoardView
               { viewIssueOpen = True
@@ -56,8 +64,12 @@ spec = do
               , viewOnBoard = True
               , viewArchived = False
               , viewCurrentStatus = Just "Ready for evidence"
-              , viewLastStatusChange = Just StatusChange{statusChangeAt = botChangedAt, statusChangeBy = Just "dev-fund-reviewer", statusChangeByBot = True, statusChangeAutomated = False}
-              , viewBotWroteAt = Just botChangedAt
+              , viewStatusChanges =
+                  [ moved "dev-fund-reviewer" True "Ready for evidence" (TimeOfDay 16 25 29)
+                  , moved "a-reviewer" False "In Progress" (TimeOfDay 12 59 3)
+                  , moved "a-reviewer" False "Ready for Vote" (TimeOfDay 12 55 14)
+                  , moved "dev-fund-reviewer" True "Ready for evidence" (TimeOfDay 12 53 31)
+                  ]
               , viewReportChangedAt = Nothing
               }
       readBoard gh config 7 `shouldReturn` Right (ids{idsOptions = Map.fromList options}, view)
