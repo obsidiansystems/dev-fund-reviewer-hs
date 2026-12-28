@@ -278,8 +278,7 @@ data VerifiedClaim = VerifiedClaim
   , claimSources :: [Text]
   -- ^ Addresses a reader can open to see the same thing, or the words
   -- that name a run, a Scan answer or a code check without an address.
-  -- Apart from the page of the review's own run, the comment links nothing
-  -- else, and never those words.
+  -- Of these the comment links only web addresses, never those words.
   }
   deriving stock (Eq, Show, Generic)
 
