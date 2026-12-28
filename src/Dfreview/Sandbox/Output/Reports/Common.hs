@@ -21,7 +21,7 @@ data Report = Report
   -- ^ The name of the test, or of one of them, as its runner prints it. A go
   -- package that failed with no failed test has none.
   , reportLines :: [Text]
-  -- ^ Its lines, without the one that names the test.
+  -- ^ Its lines, without the name of the test.
   }
   deriving stock (Eq, Show)
 

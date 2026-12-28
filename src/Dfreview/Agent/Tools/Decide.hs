@@ -34,9 +34,10 @@ import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Evidence.Artifacts (judgeDrop, judgeMapping)
 import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Decide (Ask (..))
+import Dfreview.Json (enumWord)
 import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Sandbox.Project (holds)
-import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
+import Dfreview.Sandbox.Templates (checkLocalnet, describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (joinedLines, sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
@@ -120,22 +121,7 @@ runLimit = 4
 
 -- | The template a tool input names, read without case, or 'Nothing'.
 templateOf :: Text -> Maybe RunTemplate
-templateOf name = find ((== T.toLower name) . templateWord) [minBound .. maxBound]
-  where
-    templateWord = \case
-      NodeScript -> "node_script"
-      CargoTest -> "cargo_test"
-      CargoBuild -> "cargo_build"
-      CargoRun -> "cargo_run"
-      GoTest -> "go_test"
-      Pytest -> "pytest"
-      DamlTest -> "daml_test"
-      DamlBuild -> "daml_build"
-      MavenTest -> "maven_test"
-      GradleTest -> "gradle_test"
-      SbtTask -> "sbt_task"
-      MakeTarget -> "make_target"
-      RepoScript -> "repo_script"
+templateOf name = find ((== T.toLower name) . enumWord) [minBound .. maxBound]
 
 -- | Why a run cannot be what the repository holds, when the files read
 -- for this review show that: a script that is not in the repository.
@@ -235,6 +221,7 @@ toolWords = \case
   Pytest -> ["pytest"]
   DamlTest -> ["dpm", "daml"]
   DamlBuild -> ["dpm", "daml"]
+  DamlScript -> ["dpm", "daml"]
   MavenTest -> ["mvn", "./mvnw"]
   GradleTest -> ["gradle", "./gradlew"]
   SbtTask -> ["sbt"]
@@ -295,6 +282,7 @@ requestRunTool =
         "false" -> Right False
         "" -> Right False
         word -> Left ("localnet is true, false or empty, not " <> word)
+      checkLocalnet template localnet
       variables <- mapM pairOf (T.words (textField input "env"))
       _ <- localnetExports variables
       unless (localnet || null variables) $ Left "only a run on LocalNet sets variables: give localnet true"

@@ -109,11 +109,13 @@ import Dfreview.Sandbox.NamesSpec qualified
 import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.Output.NeedsSpec qualified
 import Dfreview.Sandbox.Output.Reports.CommonSpec qualified
+import Dfreview.Sandbox.Output.Reports.DamlScriptSpec qualified
 import Dfreview.Sandbox.Output.Reports.ErrorSpec qualified
 import Dfreview.Sandbox.Output.Reports.JvmSpec qualified
 import Dfreview.Sandbox.Output.Reports.NodeTestSpec qualified
 import Dfreview.Sandbox.Output.ReportsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
+import Dfreview.Sandbox.Plan.DamlScriptSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.Proxy.LogsSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
@@ -269,11 +271,13 @@ main = hspec $ do
   Dfreview.Sandbox.Output.CountsSpec.spec
   Dfreview.Sandbox.Output.NeedsSpec.spec
   Dfreview.Sandbox.Output.Reports.CommonSpec.spec
+  Dfreview.Sandbox.Output.Reports.DamlScriptSpec.spec
   Dfreview.Sandbox.Output.Reports.ErrorSpec.spec
   Dfreview.Sandbox.Output.Reports.JvmSpec.spec
   Dfreview.Sandbox.Output.Reports.NodeTestSpec.spec
   Dfreview.Sandbox.Output.ReportsSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
+  Dfreview.Sandbox.Plan.DamlScriptSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.Proxy.LogsSpec.spec
   Dfreview.Sandbox.ProxySpec.spec

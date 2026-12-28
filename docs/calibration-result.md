@@ -181,7 +181,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 - **Live services, devices and scripts of a page.** They stay with the reviewer. The comment names what is missing to check them.
 - **Pages of the team.** A page that the team controls is the team's word, and that alone supports no `Met`. On 221 the reviewers opened two such pages and accepted the milestone, while no item that rests on such a page could read `Met` in the comment.
 - **Files that the report names.** The bot looks whether each of them is there and does not read them all. On 388 it did not read the one in which a reviewer found why the mint failed, and does not say so.
-- **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages. It does not start `dpm sandbox` and `dpm script` by hand, make a new app from a template or run an installer from a release.
+- **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages, and since the third round also the scripts of a Daml package on a Canton sandbox. It does not make a new app from a template or run an installer from a release.
 - **Numbers and prices.** The comment gives the number that a milestone asks for and the number found. It does not work out what part of an amount is due.
 - **Asks that the model drops.** The comment lists them with their sources and does not say why. On 446 it dropped two that reviewers made later, on hosted documents and on the security review.
 - **A proof on the line of another item.** On 221 the evidence check says that the report gives only a statement for the API tiers, though the report says on the line of the documentation page that this page holds them.

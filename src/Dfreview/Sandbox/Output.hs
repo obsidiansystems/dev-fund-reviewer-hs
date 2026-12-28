@@ -7,11 +7,13 @@
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
 -- limit, a full disk or @\/tmp@, a tool or a toolchain version the image
--- lacks, a DAR the repository does not hold, or a node, Docker, a browser,
--- credentials, the network or another service that the run or each of its
--- failed tests needed ("Dfreview.Sandbox.Output.Needs"). So is a run that
--- ended well when Cargo left a published crate out of its build. What the
--- review could not run is never held against the delivery.
+-- lacks, a DAR the repository does not hold, a Canton sandbox of the run's
+-- own that did not start or stopped answering, or a node, a fresh ledger,
+-- Docker, a browser, credentials, the network or another service that the
+-- run or each of its failed tests needed ("Dfreview.Sandbox.Output.Needs").
+-- So is a run that ended well when Cargo left a published crate out of its
+-- build, or when no script ran on its sandbox. What the review could not run
+-- is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -35,6 +37,7 @@ import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf,
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (failedReports)
 import Dfreview.Sandbox.Plan.Daml (fetchWords)
+import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Sandbox.Plan.Packages (probeCrate)
 import Dfreview.Text (cut, linesOf, more, sentenceList, upTo)
@@ -285,7 +288,7 @@ classify network fetch test = case test of
     | Just result <- timeOrTool "the run" outcome -> result
     | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result
     | failedTests > 0 -> failed
-    | endedWell -> maybe passed (Unverified,) notBuilt
+    | endedWell -> maybe passed (Unverified,) (notBuilt <|> noScript counts logText)
     | otherwise -> (status, why <> foldMap ("; " <>) notBuilt)
     where
       buildLog = failedBuild (phaseLog outcome)
@@ -300,7 +303,9 @@ classify network fetch test = case test of
       -- why a run did not end well when no test failed
       (status, why)
         | Just result <- memoryOrCompiler "the run" compileError unclean = result
-        | Just need <- logNeed network uncleanLog = (Unverified, "the run needs " <> notProvided need)
+        | sandboxNotStarted `T.isInfixOf` uncleanLog =
+            (Unverified, "the Canton sandbox that the review starts for the scripts did not start in time, so none of them ran")
+        | Just need <- logNeed network uncleanLog = (Unverified, "the run needs " <> notProvided uncleanLog need)
         | otherwise = (Unverified, step <> " did not end cleanly: " <> failLine uncleanLog)
       counted = counting (phaseLog outcome)
       counts = countsOf counted
@@ -315,7 +320,7 @@ classify network fetch test = case test of
           -- after it lacked
           | Just result <- buildStopped outcome -> result
           | otherwise ->
-              (Unverified, testsNeedWords <> notProvided need <> failedWhole <> memoryKill)
+              (Unverified, testsNeedWords <> notProvided logText need <> failedWhole <> memoryKill)
       failure = maybe (failLine logText) quoted (ownFailure reports)
       failedWhole = case packagesFailedWhole counted of
         [] -> ""
@@ -331,6 +336,18 @@ classify network fetch test = case test of
               <> " of them printed that they skipped their work"
           )
         Nothing -> (Pass, "the project's own command exited 0")
+
+-- | Why a run of a Daml package's scripts on a sandbox shows nothing though
+-- it ended well, given its test counts and its log: the package can have no
+-- script, or only some that take an argument, which @dpm script@ leaves out.
+noScript :: Maybe TestCounts -> Text -> Maybe Text
+noScript counts logText =
+  "the log shows no script that ran on the Canton sandbox"
+    <$ guard (isNothing counts && hadSandbox logText)
+
+-- | Whether a Canton sandbox of the run's own started, as its log says.
+hadSandbox :: Text -> Bool
+hadSandbox = T.isInfixOf sandboxStarted
 
 -- | How 'classify' begins the detail of a run each of whose failed tests
 -- needed what the test environment does not provide.
@@ -500,9 +517,15 @@ shownLog :: PhaseOutcome -> Text
 shownLog = clean . phaseLog
 
 -- | The words for a need that the test environment does not meet, and the
--- line that shows it.
-notProvided :: Need -> Text
-notProvided need = needWhat need <> ", which the test environment does not provide: " <> quoted (needLine need)
+-- line of the given log that shows it. The node that a run with a sandbox of
+-- its own did not reach is that sandbox.
+notProvided :: Text -> Need -> Text
+notProvided logText need = needWhat need <> lacked <> quoted (needLine need)
+  where
+    lacked
+      | hadSandbox logText && needWhat need `elem` localnetNeeds =
+          ", and the sandbox that the review started for the scripts stopped answering: "
+      | otherwise = ", which the test environment does not provide: "
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
 -- it and the path in 'refusedJdk', and cut at 200 characters.

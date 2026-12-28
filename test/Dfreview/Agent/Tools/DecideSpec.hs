@@ -153,6 +153,7 @@ spec = do
       refusedFor "pytest" Pytest ["tests"] "testpaths = [\"tests\"]"
       refusedFor "dpm or daml" DamlTest ["./main"] "  - ./main"
       refusedFor "dpm or daml" DamlBuild ["./interfaces"] "  - ./interfaces"
+      refusedFor "dpm or daml" DamlScript ["./demo"] "  - ./demo"
       refusedFor "mvn or ./mvnw" MavenTest ["deploy"] "<goal>deploy</goal>"
       refusedFor "gradle or ./gradlew" GradleTest ["deploy"] "tasks.register(\"deploy\") {"
     it "reads a line with those that a backslash joins to it, whichever of them the step cites, and with no other" $ do
@@ -164,7 +165,7 @@ spec = do
       citedAt 4 CargoRun ["--features", "devnet"] `shouldBe` notAWord "devnet"
       citedAt 5 MakeTarget ["devnet"] `shouldBe` Right (onReadme 5)
     it "takes a path in the folder of a Daml package, such as that of its archive, for the folder" $
-      forM_ [(DamlTest, "examples/swap/Test"), (DamlBuild, "./examples/swap/Test")] $ \(template, folder) ->
+      forM_ [(DamlTest, "examples/swap/Test"), (DamlBuild, "./examples/swap/Test"), (DamlScript, "examples/swap/Test")] $ \(template, folder) ->
         citedStep (run template [folder]) (onReadme 1) (Just "dpm script --dar ./examples/swap/Test/.daml/dist/swap-0.1.0.dar --all")
           `shouldBe` Right (onReadme 1)
     it "takes a path for no folder that only starts alike, for no name of the tool and for no argument of another template" $ do
