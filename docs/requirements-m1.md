@@ -16,5 +16,5 @@ The requirements were collected by FTP for the prototype. This file records wher
 ## How requirements are gathered
 
 - Public comments on the proposal PR, and on the milestone issues once the bot runs there.
-- The questions in [committee-questions-m1.md](committee-questions-m1.md), sent to committee members and Foundation reviewers. An answer given in public is linked. An answer given in private is added only in wording the person approves.
+- The questions in [committee-questions-m1.md](committee-questions-m1.md) for committee members and Foundation reviewers. An answer given in public is linked. An answer given in private is added only in wording the person approves.
 - Each requirement gets a row here with its source and the code that meets it. Its id, `REQ-1` and so on, is also the row's anchor (`docs/requirements-m1.md#req-1`).
