@@ -120,7 +120,7 @@ data Spec = Spec
   , specChampionLines :: [Text]
   -- ^ Every value the proposal states for its Champion field and its
   -- co-champion fields, as written, each kept apart: a champion is found in
-  -- one statement, and two statements joined name nobody.
+  -- one statement, and of two statements joined only the first name is read.
   , specOrganization :: Maybe Text
   -- ^ The organization the proposal names, as written.
   , specNotes :: [Text]
