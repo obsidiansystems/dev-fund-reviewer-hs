@@ -9,14 +9,14 @@ import Control.Monad (forM)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
 import Data.List (find, partition)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
-import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, targetUrl, unreadRepos)
 import Dfreview.Checks.License (licenseChecks)
 import Dfreview.Checks.Paths (candidatePaths, libraryName, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels)
 import Dfreview.Checks.Url (dropScheme)
@@ -129,8 +129,11 @@ pathChecks rules named unresolved trees
     (built, missing) = partition mayBeBuilt notFound
     -- the pass names the trees that hold a found path, not every tree
     passChecks =
-      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt (holding trees found) <> ".")
+      [ (check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt holders <> "."))
+          { checkUrl = firstUrl holders
+          }
       | not (null found)
+      , let holders = holding trees found
       ]
     failChecks =
       [ ( check
@@ -141,6 +144,7 @@ pathChecks rules named unresolved trees
             (notIn trees missing <> ".")
         )
           { checkCode = Just Absent
+          , checkUrl = firstUrl readable
           }
       | not (null missing)
       ]
@@ -156,7 +160,12 @@ pathChecks rules named unresolved trees
           "; GitHub's lists of the files of " <> sentenceList noList <> ", at the delivered commit and at the report, could not all be read whole."
       | otherwise = "; the review did not read the delivered code of " <> sentenceList noCode <> "."
     -- a repository whose archive was read lacks only GitHub's list of files
-    (noList, noCode) = partition (`elem` map (targetRepo . fst) (readTrees trees)) unread
+    (noList, noCode) = partition (`elem` map (targetRepo . fst) readable) unread
+    readable = readTrees trees
+
+-- | GitHub's page of the first of these delivered trees.
+firstUrl :: [(Target, [FilePath])] -> Maybe Text
+firstUrl = fmap (targetUrl . fst) . listToMaybe
 
 -- | The start of a sentence on paths of the report.
 theReportNames :: [Text] -> Text

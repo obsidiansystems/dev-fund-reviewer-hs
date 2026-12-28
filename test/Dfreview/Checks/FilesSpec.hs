@@ -10,7 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), targetUrl)
 import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels, pathNames, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
@@ -152,6 +152,9 @@ spec = do
     it "names with a found path only the trees that hold one" $
       map checkDetail (pathChecks Map.empty ["proto/version.go"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["README.md"])])
         `shouldBe` ["proto/version.go found in acme/sdk at 0123456789ab."]
+    it "links the delivered code that holds a found path, and the first that was read and lacks a missing one" $
+      map checkUrl (pathChecks Map.empty ["proto/version.go", "main.rs"] [] [(delivered "acme/cli", Just ["README.md"]), (delivered "acme/sdk", Just ["proto/version.go"])])
+        `shouldBe` map (Just . targetUrl . delivered) ["acme/sdk", "acme/cli"]
     it "names with the found paths each tree that holds any of them, and no other" $
       map checkDetail (pathChecks Map.empty ["proto/version.go", "src/main.rs"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["src/main.rs"]), (delivered "acme/docs", Just ["README.md"])])
         `shouldBe` ["proto/version.go and src/main.rs found in acme/sdk at 0123456789ab and acme/cli at 0123456789ab."]
@@ -167,6 +170,10 @@ spec = do
       let why others = map checkDetail (pathChecks Map.empty ["src/main.rs", "dist/index.js"] ["acme/sdk"] ((delivered "acme/sdk", Just ["README.md"]) : others))
       why [] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole."]
       why [(delivered "acme/cli", Nothing)] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; the review did not read the delivered code of acme/cli."]
+  describe "targetUrl" $
+    it "is GitHub's page of the delivered commit, or of the repository where no commit was taken as delivered" $
+      map (\sha -> targetUrl (delivered "acme/sdk"){targetSha = sha}) ["0123abc", ""]
+        `shouldBe` ["https://github.com/acme/sdk/tree/0123abc", "https://github.com/acme/sdk"]
   describe "heldByNone" $
     it "holds for a name that no tree has, and for none while a tree could not be read or where no repository was identified" $ do
       let unheld unresolved trees = filter (heldByNone unresolved trees) ["scheme.md", "setup.md"]

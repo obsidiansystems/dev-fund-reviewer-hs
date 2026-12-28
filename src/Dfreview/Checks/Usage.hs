@@ -5,13 +5,13 @@ module Dfreview.Checks.Usage (usageSentences, sentencesCounting, CountPatterns, 
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), atLine)
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Seen (..), ownText, seen, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, matches, regex, regexI, replaceAll)
 import Dfreview.Text (cut)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Check (Check, Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | The sentences of a text with a count of usage in them: a number within
@@ -135,23 +135,23 @@ usageCounts =
         <> "|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic"
     )
 
--- | Up to ten usage claims of the delivery, each an unverified check.
+-- | Up to ten usage claims of the delivery, each an unverified check with the
+-- address of the comment that makes it.
 usageChecks :: CheckInput -> [Check]
-usageChecks input = map (one (inputRules input)) (take 10 claims)
-  where
-    claims =
-      concatMap
-        (usageSentences . ownText . reportBody)
-        (contextDelivery (inputContext input))
+usageChecks input =
+  take
+    10
+    [ one (inputRules input) comment claim
+    | comment <- contextDelivery (inputContext input)
+    , claim <- usageSentences (ownText (reportBody comment))
+    ]
 
-one :: Rules -> (Int, Text) -> Check
-one rules (number, sentence) =
-  ( check
+one :: Rules -> ReportComment -> (Int, Text) -> Check
+one rules comment (number, sentence) =
+  atLine comment number $
+    check
       rules
       "MS-CLAIM"
       Unverified
       ("Claim on line " <> T.pack (show number) <> " of the delivery report")
       ("The report states \"" <> cut 200 (withoutEndMarks (seenText (seen sentence))) <> "\". It is listed for a person to check; usage is not assessed.")
-  )
-    { checkLine = Just number
-    }

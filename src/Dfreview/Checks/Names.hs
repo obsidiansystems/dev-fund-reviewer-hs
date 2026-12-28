@@ -14,7 +14,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText, targetUrl)
 import Dfreview.Checks.Paths (containerFile, examplePath, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
@@ -269,7 +269,10 @@ nameChecks input = do
             Just (path, Just text)
               | not (null (unheld settings)) ->
                   unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) ownCode) settings
-            _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
+            _ ->
+              [ c{checkUrl = Just (targetUrl target)}
+              | c <- namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
+              ]
           needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
           skips = concatMap (filter needed . uncurry skippingTests) ownCode
       pure (readmeChecks <> testsVerdict rules target skips, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
@@ -338,9 +341,9 @@ namesVerdict rules subject source settings
 -- | The check of the settings the delivery report gives a value, each with
 -- the place in the delivered code that holds it. It is left out with no
 -- delivered repository, and when the code of one was not read, as the
--- names may be there; it is marked when a commit it read is a guess. A
--- failed one links the first of the report's comments that names a setting
--- the code does not.
+-- names may be there; it is marked when a commit it read is a guess. It
+-- links the first of the report's comments that names a setting the code
+-- does not, or that names any setting when the code names them all.
 reportVerdict :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [ReportComment] -> [(Text, Maybe Text)] -> [Check]
 reportVerdict rules trees unresolved comments settings
   | not (allTreesRead trees unresolved) = []
@@ -349,7 +352,10 @@ reportVerdict rules trees unresolved comments settings
       | c <- namesVerdict rules "Delivery report" "delivery report" settings
       ]
   where
-    address = listToMaybe [reportUrl comment | comment <- comments, any (`holdsWord` reportBody comment) (unheld settings)]
+    address = listToMaybe [reportUrl comment | comment <- comments, any (`holdsWord` reportBody comment) looked]
+    looked = case unheld settings of
+      [] -> map fst settings
+      missing -> missing
 
 -- | The sentence that settings are read by the code, given whose they are
 -- and each with the file that holds it, no longer than a fold shows of a
@@ -384,11 +390,15 @@ readByCode whose found = firstWithin foldedDetail (map counting (inits most)) in
 -- otherwise it names up to three names the code reads that end in an
 -- underscore and one of them, and how many more there are. The other
 -- settings pass beside it with the files that hold them ('readByCode'),
--- so that a reader can see a hit in a comment.
+-- so that a reader can see a hit in a comment, and link the delivered code.
 unreadVerdict :: Rules -> Target -> Readme -> [Text] -> [(Text, Maybe FilePath)] -> [Check]
 unreadVerdict rules target (Readme path text) envReads settings =
   finding{checkUrl = Just (fileUrl target path line)}
-    : [check rules "MS-NAMES" Pass (targetRepo target <> ": README settings the code reads") (readByCode "The README's other" found) | not (null found)]
+    : [ (check rules "MS-NAMES" Pass (targetRepo target <> ": README settings the code reads") (readByCode "The README's other" found))
+          { checkUrl = Just (targetUrl target)
+          }
+      | not (null found)
+      ]
   where
     unread = unheld settings
     found = [(name, T.pack place) | (name, Just place) <- settings]

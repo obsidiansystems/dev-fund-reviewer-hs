@@ -12,7 +12,8 @@ import Dfreview.Config (ThirdParties (..))
 import Dfreview.Host.QueueSpec (logFile, run)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
 import Dfreview.Types.Sandbox (RunRecord (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, shownSource, targetOf, treePath, wholeWordHits)
+import Dfreview.Types.TestMilestone (openProposal)
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, proposalUrl, quoteSpan, quoteText, shownSource, targetOf, treePath, wholeWordHits)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
@@ -42,6 +43,11 @@ spec = do
       address "README.rst" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/README.rst?plain=1#L1-L2"
       address "src/lib.rs" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/src/lib.rs#L1-L2"
       address "docs/guide.md" Nothing `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/docs/guide.md"
+
+  describe "proposalUrl" $
+    it "is GitHub's page of the proposal's file, or of its lines when a range is given" $
+      map (proposalUrl openProposal) [Nothing, Just (40, 72)]
+        `shouldBe` map ("https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md" <>) ["", "?plain=1#L40-L72"]
 
   describe "lineSlice" $ do
     it "reads 60 lines, and refuses more even when the text has them" $ do

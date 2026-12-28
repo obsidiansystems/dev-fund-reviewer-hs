@@ -8,6 +8,7 @@ import Dfreview.Checks.TestInput (inputOnDisk)
 import Dfreview.Checks.Unfinished (unfinishedChecks, unfinishedLines)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -42,6 +43,7 @@ spec = do
         `shouldBe` ["Line 2 of the delivery report is still to be filled in: \"Adoption: TBD\".", "Line 1 of the delivery report is still to be filled in: \"| Case study | TBA |\"."]
       [(checkRule one, checkStatus one, checkSeverity one, checkLine one) | one <- found]
         `shouldBe` [("MS-DELIVERY", Fail, Minor, Just 2), ("MS-DELIVERY", Fail, Minor, Just 1)]
+      map checkUrl found `shouldBe` map (Just . reportUrl) (contextDelivery (inputContext input))
     it "cuts the quoted words at 200 characters" $ do
       input <- inputOnDisk ["Audit: TBD" <> T.replicate 200 "!"] []
       map checkDetail (unfinishedChecks input)

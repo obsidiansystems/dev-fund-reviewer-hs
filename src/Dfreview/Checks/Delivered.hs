@@ -53,6 +53,7 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
+import Dfreview.Checks.Input (targetUrl)
 import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, ghGetUntil, logUnread)
@@ -623,7 +624,7 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       stated = statedRefs repo reportText sections cited
   (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
-  case chooseRef reportAt resolved of
+  linked <$> case chooseRef reportAt resolved of
     Just pick -> do
       let sha = resolvedSha pick
       shownBy <- if reportNamesSha reports sha then pure (Right (Just FullHash)) else shownByGitHub gh reportAt repo sha
@@ -635,6 +636,9 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
           releases <- if checkStatus refCheck == Fail then pure [] else releasesOf gh repo
           pure (target, nameRelease reportAt releases refCheck)
       | otherwise -> pure (unreadTarget rules repo unread)
+  where
+    -- the check links the code that was taken as delivered
+    linked (target, refCheck) = (target, refCheck{checkUrl = Just (targetUrl target)})
 
 -- | The other commits among the citations the repository has, each once, by
 -- the first words the report has for it.

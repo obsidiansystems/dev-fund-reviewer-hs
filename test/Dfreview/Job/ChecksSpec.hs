@@ -14,11 +14,13 @@ import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Criterion (..)
   , CriterionKind (..)
+  , Proposal (..)
   , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
   , Target (..)
   )
+import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec (describe, it, shouldBe)
 import Test.Hspec qualified as Hspec
 
@@ -215,15 +217,19 @@ spec = do
         `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
 
   describe "specChecks" $ do
-    it "says where the lists were read from and how many of each" $ do
+    it "says where the lists were read from and how many of each, and links the milestone's section of the proposal, or all of it when no section is known" $ do
       let filled =
             emptySpec
               { specCriteria = [criterion "D1" "The SDK.", criterion "D2" "The docs.", criterion "A1" "Tests pass."]
+              , specProposal = Just openProposal{proposalSection = Just (40, 72)}
               }
           checks = specChecks filled
       map checkStatus checks `shouldBe` [Pass]
       map checkDetail checks
         `shouldBe` ["2 deliverables and 1 acceptance criterion, read from the proposal"]
+      map checkUrl checks `shouldBe` [Just "https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md?plain=1#L40-L72"]
+      map (map checkUrl . specChecks) [filled{specProposal = Just openProposal}, filled{specProposal = Nothing}]
+        `shouldBe` [[Just "https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md"], [Nothing]]
 
     it "names the issue body when the criteria were read from it" $ do
       let fromIssue =
@@ -234,6 +240,7 @@ spec = do
           checks = specChecks fromIssue
       map checkDetail checks
         `shouldBe` ["0 deliverables and 1 acceptance criterion, read from the issue body, because the proposal has no section for this milestone"]
+      map checkUrl checks `shouldBe` [Nothing]
 
     it "counts a lowercase-d criterion as a deliverable" $ do
       let filled = emptySpec{specCriteria = [criterion "d1" "The SDK."]}

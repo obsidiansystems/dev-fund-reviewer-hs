@@ -49,6 +49,7 @@ import Dfreview.Types.Milestone
   , Criterion (..)
   , IssueRef
   , OtherComment
+  , Proposal (..)
   , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
@@ -56,6 +57,7 @@ import Dfreview.Types.Milestone
   , reportAuthors
   , reportTime
   )
+import Dfreview.Verify.Claims.Common (proposalUrl)
 import Dfreview.Verify.Sources (configuredScan)
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
@@ -253,7 +255,8 @@ deliveryCheck _ reports@(first : _) =
         ]
 
 -- | MS-SPEC: the milestone's deliverables and acceptance criteria can be
--- read, with how many of each and where they were read from.
+-- read, with how many of each and where they were read from. The check links
+-- the milestone's section of the proposal.
 specChecks :: Spec -> [Check]
 specChecks spec
   | null criteria = [unverifiedSpec]
@@ -271,7 +274,7 @@ specChecks spec
                 <> ", read from "
                 <> source
           , checkSeverity = Minor
-          , checkUrl = Nothing
+          , checkUrl = page
           , checkLine = Nothing
           , checkCode = Nothing
           , checkAtGuess = False
@@ -283,9 +286,10 @@ specChecks spec
     criteria = specCriteria spec
     (deliverables, acceptance) = partition isDeliverable criteria
     nAcceptance = length acceptance
-    source = case specSource spec of
-      FromProposal -> "the proposal"
-      FromIssue why -> "the issue body, because " <> why
+    (source, page) = case specSource spec of
+      FromProposal -> ("the proposal", sectionUrl <$> specProposal spec)
+      FromIssue why -> ("the issue body, because " <> why, Nothing)
+    sectionUrl proposal = proposalUrl proposal (proposalSection proposal)
 
 -- | The check that says no list of criteria could be read.
 unverifiedSpec :: Check
