@@ -583,6 +583,18 @@ spec = do
       proposing openProposal `shouldSatisfy` (not . T.isInfixOf "so they apply here")
       proposing openProposal `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:\n\n- D9"
 
+    it "says that no criterion is judged and why when none could be read, with each note ended as a sentence, and no such thing beside criteria" $ do
+      let noted criteria =
+            specification
+              { specCriteria = criteria
+              , specNotJudged = []
+              , specNotes = ["The proposal's section for Milestone 1 has no list or table of criteria.", "proposals/acme.md was renamed to proposals/acme-sdk.md, so the text at its new path is read"]
+              }
+          commentOn spec' = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = spec'}}} (rechecked [])
+      commentOn (noted [])
+        `shouldSatisfy` T.isInfixOf "### Criteria\n\nNo criterion is judged. The proposal's section for Milestone 1 has no list or table of criteria. proposals/acme.md was renamed to proposals/acme-sdk.md, so the text at its new path is read.\n\n### Findings"
+      commentOn (noted [criterion "A1" "The tool runs;"]) `shouldSatisfy` T.isInfixOf "### Criteria\n\n- `"
+
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
 

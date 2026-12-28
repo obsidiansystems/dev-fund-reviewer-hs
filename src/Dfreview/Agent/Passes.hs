@@ -85,13 +85,17 @@ assessmentPass root name caps transcript tools first = do
       , passTranscript = Just transcript
       }
 
--- | The first pass: every item a verdict or heads-up.
-investigatePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (PassResult AgentState)
-investigatePass root model budget caps transcript state = do
-  pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst (agentFacts state))
-  runPass model budget pass state
+-- | The first pass: every item a verdict or heads-up; 'Nothing' when there
+-- is no item to judge.
+investigatePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (Maybe (PassResult AgentState))
+investigatePass root model budget caps transcript state
+  | null (criteriaOf state) = pure Nothing
+  | otherwise = do
+      pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst (agentFacts state))
+      Just <$> runPass model budget pass state
 
--- | The pass that reads the runs; 'Nothing' when no run was asked for and none has a record.
+-- | The pass that reads the runs; 'Nothing' when no run was asked for and
+-- none has a record, or there is no item to judge.
 runsPass
   :: Root
   -> Model
@@ -148,13 +152,13 @@ sourceOf spec = case specSource spec of
 
 -- | The runs pass's message: what ran, what has no log, what was asked
 -- for and came back with no record, and the verdicts as they stand.
--- 'Nothing' when no run was asked for and none has a record. Every review
--- has code checks, the delivery check at least, so they alone are no sign
--- that anything ran; a run asked for with no record still needs the pass,
--- which can say that the run is not available.
+-- 'Nothing' when no run was asked for and none has a record, or there is no
+-- item to judge. Every review has code checks, the delivery check at least,
+-- so they alone are no sign that anything ran; a run asked for with no
+-- record still needs the pass, which can say that the run is not available.
 runsFirst :: [QueuedRun] -> AgentState -> Maybe Text
 runsFirst queued state
-  | null queued && null runs = Nothing
+  | null (criteriaOf state) || (null queued && null runs) = Nothing
   | otherwise = Just (T.unlines rows)
   where
     rows =

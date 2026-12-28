@@ -124,6 +124,8 @@ data Spec = Spec
   , specOrganization :: Maybe Text
   -- ^ The organization the proposal names, as written.
   , specNotes :: [Text]
+  -- ^ Where the criteria were read, or why none could be, and what was left
+  -- out of them: one sentence each, with or without its full stop.
   }
   deriving stock (Eq, Show, Generic)
 

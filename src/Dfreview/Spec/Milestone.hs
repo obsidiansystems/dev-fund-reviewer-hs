@@ -247,7 +247,7 @@ milestoneReading page layout found
           <> name
           <> " ("
           <> linesText [(sectionStart section, sectionEnd section)]
-          <> ") has no list or table of criteria, so no criterion of this milestone is judged, the proposal's criteria for every milestone included."
+          <> ") has no list or table of criteria. Criteria that the proposal sets for every milestone are then not judged either."
 
 criteriaAt :: [Draft] -> Text
 criteriaAt ds = "at " <> linesText (ranges (kept Nothing ds))

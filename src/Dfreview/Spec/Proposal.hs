@@ -151,7 +151,7 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
         Right (c : _) -> readHere here (commitRefSha c) notes hops
         Right [] -> case cutoff of
           Nothing -> readHere here "HEAD" notes hops
-          Just _ -> pure (Nothing, notes <> ["no commit of " <> here <> " is at or before the cutoff"])
+          Just _ -> pure (Nothing, notes <> ["No commit of " <> here <> " is at or before the cutoff"])
 
     readHere here ref notes hops = do
       answer <- ghRaw gh fundRepository ref (T.unpack here)
@@ -207,7 +207,7 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
           Right txt ->
             pure
               ( Just (txt, sha, path)
-              , notes <> ["the file is not on the default branch, so the merge commit is read"]
+              , notes <> ["The file is not on the default branch, so the merge commit is read"]
               )
           Left GhNotFound -> pure (Nothing, notes)
           Left err -> failRead path err

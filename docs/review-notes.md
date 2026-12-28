@@ -92,7 +92,7 @@ Before the rewrite, 160 of the 515 recorded cases differed. Adding rules one at 
 - **`Spec.Page.classify`** decides what each line is. A line is a list item, a heading, a rule or a table row only where `cmark-gfm` says so.
 - **`Spec.Find`** ties an issue to a section by number and title. When two headings have the same milestone number, the first is now taken, unless the issue's title says which one is meant. Before, neither was taken. This follows the prototype.
 - **`Spec.Scope`** decides from a criterion's wording for whom it is set. It holds most of the patterns, and it is the part that the planned model call would replace.
-- **A criterion longer than 8,000 characters leaves its milestone with no criteria**, and a note says so (`Spec.Draft.maxCriterion`). The reasoning: judging the first 8,000 characters of a promise could pass the milestone on part of what was promised.
+- **A criterion longer than 8,000 characters leaves its milestone with no criteria**, and the comment says so (`Spec.Draft.maxCriterion`). The reasoning: judging the first 8,000 characters of a promise could pass the milestone on part of what was promised.
 - **An issue body is read whole.** The first reader read only the body's section for the issue's milestone.
 - **The dependency gate now reads more of the proposal** (`Gates.Facts.sectionTextOf`, `Proposal.proposalParts`). The milestone's text is its section together with the lines of the proposal-wide acceptance section that it is judged by. So a pull request that is named only in such a line now counts as a dependency.
 
