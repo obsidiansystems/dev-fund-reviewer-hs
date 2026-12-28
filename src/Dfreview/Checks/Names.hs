@@ -20,7 +20,7 @@ import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTes
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, tableRowLines, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
-import Dfreview.Text (firstWithin, linesOf, plural, sentenceList)
+import Dfreview.Text (firstWithin, isFence, joinedLines, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceRead)
@@ -45,12 +45,7 @@ settingNames text = projectNames (nubOrd (assignedNames text <> filter accepted 
 assignedNames :: Text -> [Text]
 assignedNames text = nubOrd (filter accepted (assignments lines' <> tableNames lines'))
   where
-    lines' = foldr glue [] (linesOf text)
-    -- a line that ends in a backslash goes on with the next, as in a shell,
-    -- unless the next one opens or closes a code block
-    glue line (next : rest)
-      | Just start <- T.stripSuffix "\\" line, not (isFence next) = start <> " " <> next : rest
-    glue line rest = line : rest
+    lines' = map T.unwords (joinedLines text)
 
 -- | Names in @export NAME=@ and @NAME=value@ lines, and in an @export@ of
 -- names without values: everywhere in a code block, and in code spans
@@ -64,11 +59,6 @@ assignments = snd . foldl' step (False, [])
       | otherwise = (inFence, names <> concatMap namesIn (spans line))
     namesIn piece = [name | (name : _) <- allCaptures assignmentRe piece] <> [name | (exported : _) <- allCaptures exportRe piece, name <- T.words exported]
     spans line = concat (allCaptures spanRe line)
-
-isFence :: Text -> Bool
-isFence line =
-  let trimmed = T.stripStart line
-   in "```" `T.isPrefixOf` trimmed || "~~~" `T.isPrefixOf` trimmed
 
 assignmentRe :: Regex
 assignmentRe = regex "(?:^|[\\s;(])(?:export\\s+|set\\s+|\\$env:)?([A-Z][A-Z0-9_]*[A-Z0-9])="

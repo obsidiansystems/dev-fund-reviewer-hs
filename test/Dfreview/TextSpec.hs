@@ -1,15 +1,26 @@
--- | "Dfreview.Text": how a list counts the names it leaves out, and the one
--- line a failure is shown by.
+-- | "Dfreview.Text": which lines a shell reads as one, how a list counts the
+-- names it leaves out, and the one line a failure is shown by.
 module Dfreview.TextSpec (spec) where
 
 import Control.Exception (toException)
 import Control.Monad (forM_)
-import Dfreview.Text (failureLine, more, upTo)
+import Dfreview.Text (failureLine, isFence, joinedLines, more, upTo)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
 spec :: Spec
 spec = do
+  describe "joinedLines" $ do
+    it "puts a line that ends in a backslash with the next, two or more together, and leaves any other alone" $
+      joinedLines "a \\\nb\n\nc \\\r\nd \\\ne" `shouldBe` [["a ", "b"], [""], ["c ", "d ", "e"]]
+
+    it "joins no line to a fence of a code block, and the last line of a text to nothing" $
+      joinedLines "a \\\n```\nb \\" `shouldBe` [["a \\"], ["```"], ["b \\"]]
+
+  describe "isFence" $
+    it "knows a line that starts with three backquotes or tildes, also after blanks, and no other" $
+      map isFence ["```bash", "  ~~~", "`dpm build`", "see ```"] `shouldBe` [True, True, False, False]
+
   describe "more" $
     it "counts the names that a list leaves out after its first two, and adds nothing when it leaves none out" $
       map (upTo 2 more) [["a", "b", "c", "d"], ["a", "b"]] `shouldBe` ["a, b and 2 more", "a and b"]

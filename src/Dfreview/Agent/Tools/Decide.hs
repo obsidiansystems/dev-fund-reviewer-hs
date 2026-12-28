@@ -35,9 +35,10 @@ import Dfreview.Evidence.Artifacts (judgeDrop, judgeMapping)
 import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Decide (Ask (..))
 import Dfreview.Markdown (visible, withoutEndMarks)
+import Dfreview.Sandbox.Project (holds)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
-import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Text (joinedLines, sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
 import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
@@ -46,6 +47,7 @@ import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Claims.Common (lineLimit, shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import System.FilePath (normalise)
 
 -- The claim ----------------------------------------------------------
 
@@ -174,9 +176,11 @@ stepText state repo = \case
 -- run without arguments is the toolchain's own command and follows none.
 -- Any other cites, as its step, one line of a file of the run's
 -- repository, of a delivery comment or of the proposal, numbered as a
--- claim on that line is. One of its template's 'toolWords' and each
--- argument must be a word of that line. The text given is that file,
--- comment or proposal, as 'stepText' reads it.
+-- claim on that line is, and read with the lines that a backslash joins to
+-- it. One of its template's 'toolWords' and each argument must be a word of
+-- that line; the folder of a Daml package may also be named by a path in
+-- it. The text given is that file, comment or proposal, as 'stepText' reads
+-- it.
 citedStep :: QueuedRun -> Maybe ClaimInput -> Maybe Text -> Either Text (Maybe ClaimInput)
 citedStep run step text
   | null args = Right Nothing
@@ -185,15 +189,22 @@ citedStep run step text
         Just (from, to) | from == to -> Right from
         _ -> Left citeOne
       whole <- maybe (Left "the step cites a text this review has not read") Right text
-      line <- maybe (Left (noLine number)) Right (lineRange number number whole)
+      line <- maybe (Left (noLine number)) Right (lookup number (numbered whole))
       let held = wordsOf line
-          missing = [T.intercalate " or " names | names <- needed, all (`notElem` held) names]
+          missing = [what | (what, named) <- needed, not (any named held)]
       unless (null missing) $ Left (notHeld missing)
       Right step
   where
     args = queuedArgs run
-    -- what the line must hold: a name of the template's tool, if it has one, and each argument
-    needed = filter (not . null) (toolWords (queuedTemplate run) : map pure args)
+    tools = toolWords (queuedTemplate run)
+    -- each line by its number, with the lines that a backslash joins to it
+    numbered = zip [1 ..] . concatMap (\parts -> T.unwords parts <$ parts) . joinedLines
+    -- what a word of the line must name: the template's tool, if it has a name, and each argument
+    needed = [(T.intercalate " or " tools, (`elem` tools)) | not (null tools)] <> [(arg, names arg) | arg <- args]
+    -- a path in the folder of a Daml package, such as that of its archive, names the folder
+    names arg word = word == arg || (isDaml && holds (path arg) (path word))
+    isDaml = "dpm" `elem` tools
+    path = normalise . T.unpack
     rangeOf = \case
       TextAtRef repo _ from to | sameRepo repo (queuedRepo run) -> Just (from, to)
       ReportText _ from to -> Just (from, to)

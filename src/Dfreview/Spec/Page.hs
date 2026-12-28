@@ -28,6 +28,7 @@ import Data.Text qualified as T
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Dfreview.Markdown qualified as Md
+import Dfreview.Text (isFence)
 
 -- | A text and the blocks of it.
 data Page = Page
@@ -70,11 +71,10 @@ pageOf text =
       Set.fromList
         [ n
         | (from, to) <- Md.outlineCodeBlocks blocks
-        , opensFence (fromMaybe "" (shown V.!? (from - 1)))
+        , isFence (fromMaybe "" (shown V.!? (from - 1)))
         , n <- [from .. to]
         ]
     mask index line = if Set.member (index + 1) fenced then "" else line
-    opensFence line = any (`T.isPrefixOf` T.stripStart line) ["```", "~~~"]
 
 -- | A line by its number, counted from 1. It is empty when the page has
 -- no such line.
