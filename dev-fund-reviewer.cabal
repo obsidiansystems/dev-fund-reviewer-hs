@@ -189,6 +189,7 @@ library
     Dfreview.Marks.Issue
     Dfreview.MonthlyTotals
     Dfreview.Page
+    Dfreview.Page.Pull
     Dfreview.People
     Dfreview.People.Lists
     Dfreview.People.Org
@@ -432,6 +433,7 @@ test-suite spec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
     Dfreview.MonthlyTotalsSpec
+    Dfreview.Page.PullSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
     Dfreview.Post.EscapeSpec

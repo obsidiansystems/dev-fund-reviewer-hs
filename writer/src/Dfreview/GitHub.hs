@@ -490,6 +490,8 @@ data Pull = Pull
   , pullHeadSha :: Text
   , pullBaseRef :: Text
   , pullUrl :: Text
+  , pullChangedFiles :: Int
+  -- ^ How many files it changes; 0 in an answer that does not say.
   }
   deriving stock (Eq, Show)
 
@@ -509,6 +511,7 @@ instance FromJSON Pull where
     headSha <- o .: "head" >>= (.: "sha")
     baseRef <- o .: "base" >>= (.: "ref")
     url <- o .: "html_url"
+    changedFiles <- o .:? "changed_files" .!= 0
     pure
       Pull
         { pullNumber = number
@@ -528,6 +531,7 @@ instance FromJSON Pull where
         , pullHeadSha = headSha
         , pullBaseRef = baseRef
         , pullUrl = url
+        , pullChangedFiles = changedFiles
         }
 
 -- | An issue of a repository (@owner/name@) by its number.
