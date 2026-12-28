@@ -11,7 +11,7 @@ The same reasoning recurs, so it is stated once here:
 - **The model is not trusted, so its inputs need less defence.** Every fact behind a verdict is a location that code opens, and the verify job opens it again. A feature whose purpose is to stop the model being misled about a fact guards something a second mechanism already guards.
 - **A person reads every report and decides.** P: "The bot cannot vote, approve or pay." The bot's errors cost a reviewer's time, not a wrong payment.
 - **The grantee is not anonymous.** A team that plants a trick in a public delivery report leaves the evidence in the issue's edit history, in front of the committee that pays it.
-- **Code that nobody can review is itself a risk.** The Security SIG must review the workflow. Thirty thousand lines can be read; ninety thousand cannot, and a defence nobody has read is not known to work.
+- **Code that nobody can review is itself a risk.** The Security SIG must review the workflow. Ninety thousand lines cannot be read, and a defence nobody has read is not known to work.
 
 ## 1. The hand-written Markdown parser, HTML tokenizer and Unicode tables
 
