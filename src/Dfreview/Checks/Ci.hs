@@ -1,7 +1,7 @@
 -- | MS-CI: the project's own CI at each delivered commit, read from GitHub's
--- check runs. A run that failed fails the check; a commit whose runs all
--- passed passes. It is the project's CI, not an independent run, and the
--- wording says so.
+-- check runs. A run that failed fails the check; a commit whose runs were
+-- all read and all passed passes. It is the project's CI, not an
+-- independent run, and the wording says so.
 module Dfreview.Checks.Ci
   ( CheckRun (..)
   , CheckRuns (..)
@@ -10,14 +10,14 @@ module Dfreview.Checks.Ci
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), failedDetail)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (describeError, ghGet)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (firstWithin, mentioned, more, plural, upTo)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 
@@ -36,16 +36,19 @@ instance FromJSON CheckRun where
     conclusion <- object .:? "conclusion"
     pure (CheckRun{ciRunName = name, ciRunConclusion = conclusion})
 
--- | The check runs GitHub lists for a commit, at most 100.
+-- | The check runs GitHub lists for a commit, at most 100, and how many
+-- there are in all.
 data CheckRuns = CheckRuns
   { ciRuns :: [CheckRun]
   -- ^ The runs in the first page of GitHub's answer.
+  , ciTotal :: Int
+  -- ^ How many runs the commit has, those past the first page too.
   }
   deriving stock (Eq, Show)
 
 instance FromJSON CheckRuns where
   parseJSON = withObject "check runs" $ \object ->
-    CheckRuns <$> object .: "check_runs"
+    CheckRuns <$> object .: "check_runs" <*> object .: "total_count"
 
 -- | The check of each delivered commit's own CI.
 ciChecks :: CheckInput -> IO [Check]
@@ -66,9 +69,15 @@ oneTarget input target = do
 -- | What the check runs at a delivered commit say about the project's CI.
 -- Only a run that succeeded is read as passing; a failed, cancelled or timed
 -- out run is a finding, and a commit with no completed run is unverified.
+-- So is a commit with more runs than GitHub's answer holds, when none in
+-- the answer failed: a run that was not read could have failed. The
+-- sentence says how many were not read. It counts checks by name, one as not
+-- passing when any of its runs did not pass, since a nightly job has a run
+-- for each night, and names those that did not fail too, as many as the
+-- comment has room for ('failedDetail').
 decideCi :: Rules -> Target -> CheckRuns -> Check
 decideCi rules target runs =
-  (check rules "MS-CI" status subject detail)
+  (check rules "MS-CI" status subject (detail <> "."))
     { checkUrl = Just ("https://github.com/" <> repo <> "/commit/" <> sha)
     }
   where
@@ -76,48 +85,90 @@ decideCi rules target runs =
     sha = targetSha target
     short = T.take 12 sha
     subject = repo <> " CI at " <> short
+    projectCi = "project's own CI at " <> short
     completed = mapMaybe withConclusion (ciRuns runs)
-    failures = [(ciRunName run, conclusion) | (run, conclusion) <- completed, conclusion `notElem` allowed]
+    checks = checksOf completed
+    completedChecks = plural (length checks) "completed check"
+    failures = filter ((`notElem` allowed) . snd) completed
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
+    unread = ciTotal runs - length (ciRuns runs)
     status
       | not (null failures) = Fail
-      | null successes = Unverified
+      | null successes || unread > 0 = Unverified
       | otherwise = Pass
     detail
       | not (null failures) =
-          "The project's own CI at "
-            <> short
-            <> " has "
-            <> plural (length failures) "check run"
-            <> " not passing: "
-            <> sentenceList (take 4 [name <> " (" <> conclusion <> ")" | (name, conclusion) <- nub failures])
-            <> "."
+          firstWithin
+            (failedDetail target - 1)
+            [ notPassing <> ". These did not fail: " <> upTo n more (map runText others)
+            | not (null others)
+            , n <- othersNamed
+            ]
+            notPassing
+      | ciTotal runs == 0 = "GitHub lists no check run at " <> short
       | null completed =
-          "the project's own CI at " <> short <> " has no completed check run."
+          "the " <> projectCi <> " has no completed check run" <> notRead
       | null successes =
-          "The project's own CI at "
-            <> short
-            <> " has no check run that passed: "
-            <> described completed
-            <> "."
-      | otherwise =
-          "the project's own CI at "
-            <> short
-            <> " has "
-            <> plural (length completed) "completed check run"
+          "The "
+            <> projectCi
+            <> " has no check run that passed"
+            <> notRead
             <> ": "
-            <> described completed
-            <> "."
+            <> described checks
+      | otherwise =
+          "the "
+            <> projectCi
+            <> " has "
+            <> completedChecks
+            <> notRead
+            <> ": "
+            <> described checks
+    failedNames = upTo 4 more (map runText failedChecks)
+    failedChecks = checksOf failures
+    others = filter ((`notElem` map nameOf failedChecks) . nameOf) checks
+    nameOf = ciRunName . fst
+    -- the words on the checks that failed, without the full stop that ends them
+    notPassing =
+      "The "
+        <> projectCi
+        <> " has "
+        <> T.pack (show (length failedChecks))
+        <> " of "
+        <> completedChecks
+        <> " not passing"
+        <> notRead
+        <> ": "
+        <> failedNames
+    notRead
+      | unread > 0 = " (" <> plural unread "more run" <> " not read)"
+      | otherwise = ""
+
+-- | How many of the checks that did not fail the line on a failed one may
+-- name, the most first.
+othersNamed :: [Int]
+othersNamed = [8, 7 .. 1]
 
 withConclusion :: CheckRun -> Maybe (CheckRun, Text)
 withConclusion run = case ciRunConclusion run of
   Just conclusion -> Just (run, conclusion)
   Nothing -> Nothing
 
+-- | These checks as one sentence names them: the first eight, and how many
+-- more.
 described :: [(CheckRun, Text)] -> Text
-described completed =
-  sentenceList (take 8 [ciRunName run <> " (" <> conclusion <> ")" | (run, conclusion) <- completed])
+described = mentioned . map runText
+
+-- | A check as a sentence names it, as @build (failure)@.
+runText :: (CheckRun, Text) -> Text
+runText (run, conclusion) = ciRunName run <> " (" <> conclusion <> ")"
+
+-- | The checks these runs are of, each once: the first run of each name, with
+-- every way the runs of that name ended.
+checksOf :: [(CheckRun, Text)] -> [(CheckRun, Text)]
+checksOf runs = [(run, waysOf (ciRunName run)) | run <- nubOrdOn ciRunName (map fst runs)]
+  where
+    waysOf name = T.intercalate ", " (nubOrd [conclusion | (run, conclusion) <- runs, ciRunName run == name])
 
 unreadCi :: Rules -> Target -> Text -> Check
 unreadCi rules target why =

@@ -2,10 +2,11 @@
 module Dfreview.Types.Verdict
   ( Verdict (..)
   , verdictLabel
+  , notRefuted
+  , notReached
   , Refutation (..)
   , ItemVerdict (..)
   , Assessment (..)
-  , verdictCounts
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -35,6 +36,14 @@ verdictLabel = \case
   NotMet -> "Not met"
   CannotVerify -> "Can't verify"
   HeadsUp -> "Heads-up"
+
+-- | The name of the not-refuted reason: a verdict the refute pass did not check.
+notRefuted :: Text
+notRefuted = "The second pass did not check the first verdict."
+
+-- | The name of the not-reached reason: a criterion no pass gave a verdict.
+notReached :: Text
+notReached = "The review did not reach this criterion."
 
 -- | What the second pass, which tries to disprove each verdict, did with it.
 data Refutation
@@ -70,7 +79,8 @@ instance FromJSON ItemVerdict where parseJSON = genericParseJSON (recordOptions 
 data Assessment = Assessment
   { assessmentVerdicts :: [ItemVerdict]
   , assessmentClaims :: [VerifiedClaim]
-  -- ^ Every claim a verdict cites.
+  -- ^ Every claim a verdict cites and, in @verdicts.json@, those that show
+  -- why the evidence check dropped an ask.
   , assessmentModel :: Text
   , assessmentStopped :: Maybe Text
   -- ^ Why the passes ended early, if they did: a cost, time or turn limit.
@@ -79,9 +89,3 @@ data Assessment = Assessment
 
 instance ToJSON Assessment where toJSON = genericToJSON (recordOptions "assessment")
 instance FromJSON Assessment where parseJSON = genericParseJSON (recordOptions "assessment")
-
--- | How many criteria got each verdict. The report shows these counts and
--- no overall label.
-verdictCounts :: [ItemVerdict] -> [(Verdict, Int)]
-verdictCounts verdicts =
-  [(v, length (filter ((== v) . verdictVerdict) verdicts)) | v <- [minBound .. maxBound]]

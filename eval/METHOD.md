@@ -30,7 +30,9 @@ On 2026-10-28 the pool contained 15 accepted issues (208, 209, 210, 243, 245, 24
 
 ## 2. The exclusion ledger
 
-An issue goes on the ledger as soon as anyone on either team runs the bot on it or reads the review comments under its delivery report. This includes every issue cited in the knowledge pack or the evidence checklist, and every milestone of the two teams' own grants.
+An issue goes on the ledger as soon as anyone on either team runs the bot on it or reads the review comments under its delivery report. This includes every issue cited in the knowledge pack or the evidence checklist, and every milestone of the two teams' own grants. Reading the comments only to set a label in `eval/labels.json` (section 3) does not count, if the reader writes nothing outside `eval/`.
+
+One exception is proposed and not decided yet: what a team member reads or comments on as a voting member of the committee does not go on the ledger, if that member writes nothing that goes into the bot and sets no label before the freeze (section 4). Without this exception issue 250, the only eligible sent-back one, is out.
 
 The ledger only grows. An issue stays excluded even if the text that cited it is later removed, because what was learned from it remains in the bot.
 
@@ -39,6 +41,8 @@ Two issues for the same milestone are called *twins*. Excluding one issue also k
 ## 3. Strata and sizes
 
 The pool is divided into two strata: accepted milestones and sent-back milestones. Only labels with high confidence are used.
+
+A milestone was *sent back* when, between its delivery comment and its acceptance, a reviewer asked for a fix because something was missing, not met or could not be checked, or held the vote or the issue or voted against the milestone for a reason that lies in the delivery, and the team then changed something or the milestone was never accepted. A reviewer is Foundation staff, a voting member of the committee or their alternate, the champion, or someone who reviews for Digital Asset or the Security SIG. Every other accepted milestone is *accepted*. A label has high confidence when the case is clear: a sent-back milestone was accepted only after the fix or never, and an accepted one was taken as it stood, with no criterion waived and nothing put off.
 
 Twenty milestones are held out. The draw takes every eligible sent-back issue, up to ten, and fills the remainder with accepted issues.
 
@@ -51,9 +55,9 @@ With the pool as it stood on 2026-10-28 (one sent-back issue and 15 accepted), t
 
 ## 4. The seed
 
-The draw is determined by a seed that nobody can know or influence before the grant is approved. The seed comes from the public randomness beacon drand (the `quicknet` chain).
+The draw is determined by a seed that nobody can know or influence before the frame and the ledger are fixed for it. The seed comes from the public randomness beacon drand (the `quicknet` chain).
 
-Let `M` be the time at which the proposal's pull request was merged. The round used is the first `quicknet` round at or after `M` plus 24 hours:
+The *freeze* is the pull request that adds the milestones closed since 2026-10-28 to the frame, with their labels, and brings the ledger up to date. Only the first freeze counts, and the draw is made from the frame and the ledger as its merge leaves them. Let `M` be the time of that merge. The round used is the first `quicknet` round at or after `M` plus 24 hours:
 
 ```
 R = ceil((t - 1692803367) / 3) + 1      where t = M + 24 hours, in Unix seconds
@@ -80,16 +84,16 @@ A held-out milestone is reviewed with this command:
 dfreview review <issue> --dry-run --mode measure --as-of <cutoff>
 ```
 
-The cutoff is the time of the issue's first delivery comment. The bot sees the issue's title and body and the comments posted up to the cutoff. It reads the proposal as it was at the cutoff, and it reads the delivered commit. It does not see later comments. The gates are not run, because they read the issue's current state. A measurement run posts nothing. The scorer refuses a run whose cutoff is not the one its step 1 sheet was made at or, where `eval/labels.json` records it, the time of the first delivery comment.
+The cutoff is the time of the issue's first delivery comment. The bot sees the issue's title and body and the comments posted up to the cutoff. It reads the proposal as it was at the cutoff, and it reads the delivered commit. It does not see later comments. Package versions and GitHub releases published after the cutoff are left out, but not a later tag, since GitHub's list of tags gives no time. An issue or a pull request that the report cites and that was closed after the cutoff counts as open. The gates are not run, because they read the issue's current state. A measurement run posts nothing. The scorer refuses a run whose cutoff is not the one its step 1 sheet was made at or, where `eval/labels.json` records it, the time of the first delivery comment.
 
 **Limitations:**
 
-- If a comment was posted before the cutoff and edited after it, the bot reads the edited text. The run records how many comments this affects.
+- If a comment was posted before the cutoff and edited after it, the bot reads its last revision by the cutoff and holds it to that revision's time. A comment whose revision cannot be read is left out, and the run records how many comments this affects.
 - Pages that the report links to, other than the issue itself, are read as they are on the day of the run.
 
 ## 7. Grading and scoring
 
-A grader from outside both teams grades each run in two steps.
+A grader from outside both teams grades each run in two steps. `eval/GRADER.md` gives the grader the commands in the order they are run.
 
 **Step 1 (blind).** The grader receives a sheet that lists the criteria as the bot read them, the links in the delivery report, and the address and time of each delivery comment. The sheet contains none of the bot's checks, verdicts or notes. For each criterion, the grader records their own verdict, whether the criterion could have been checked at all, and whether it needs a quality judgement. For a sent-back milestone, the grader also records the problems that the reviewers raised.
 
@@ -101,7 +105,7 @@ The bot agrees with the grader on a criterion when:
 
 - the criterion needs a quality judgement and the bot gave a heads-up; or
 - the criterion could not have been checked and the bot said "Can't verify"; or
-- in any other case, the bot gave the same verdict as the grader.
+- the criterion needs no quality judgement and the bot gave the same "Met", "Partly met" or "Not met" as the grader.
 
 A criterion for which the bot gave no verdict never counts as agreement.
 
@@ -133,6 +137,14 @@ For the grant's Milestone 1 measurement, each line of the bot's report is scored
 
 The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report with no lines does not pass. The summary gives the score for all lines, for verdict lines alone, and for evidence lines alone.
 
+### What the Milestone 1 measurement counts
+
+The measurement scores this grant's own delivery and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran (REQ-2 in `docs/requirements-m1.md`). Held-out milestones, their twins and the two teams' own milestones (the ledger's `team` and `teamAffiliated`) other than this grant's do not count. Twins count once, through one with LocalNet steps where there is one; the scorer knows an issue's milestone from `eval/labels.json`, or else from an entry of the ledger that names the issue.
+
+The grader, or someone outside both teams whom the grader names, starts each run in the Fund's repository, or on a machine of their own with the command of section 6 and `--actor` with their GitHub login (`eval/GRADER.md`, step 2). A run that names nobody, whose starter the Fund's lists make staff of either team, or whose start does not record whether staff started it, does not count, and the Milestone 1 totals leave it out.
+
+The one exception is this grant's own milestone, issue 1141 (Milestone 1): it is graded from the review the bot posted on its issue, whoever started that review. The ledger lists it under pull request 912 with 1142 and 1143, Milestones 2 and 3, and the scorer counts a scored run of any of the three as the own delivery.
+
 ## 8. The tolerance and the gate
 
 `config/limits.json` sets the tolerance. A change fails the gate if, compared with the baseline:
@@ -143,6 +155,8 @@ The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report 
 The gate refuses to compare a score that was computed on different milestones or with different weights than the baseline.
 
 A change needs a fresh score if it touches `prompts/`, `knowledge/`, `criteria/`, `src/Dfreview/Agent/`, or `config/` (other than `config/test-host.json`, `config/board.json` and `config/gates.yml`).
+
+While `eval/baseline.json` holds no score, the gate passes every change. The score of the first graded run is written there by hand, in a pull request of its own.
 
 ## 9. The guard
 

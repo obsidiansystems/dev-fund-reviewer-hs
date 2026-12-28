@@ -50,6 +50,8 @@ library
     Dfreview.Regex
     Dfreview.State
     Dfreview.Text
+    Dfreview.Trigger.Status
+    Dfreview.Trigger.Verify
     Dfreview.Types.People
     Dfreview.Types.Run
     Dfreview.Types.State

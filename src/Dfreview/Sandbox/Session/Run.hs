@@ -7,61 +7,78 @@ module Dfreview.Sandbox.Session.Run
   , tagOf
   , labelsOf
   , oneRun
+  , phaseSeconds
   , notRun
+  , rerunOf
   ) where
 
 import Control.Exception (finally, onException)
-import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Data.Time (UTCTime)
+import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
-import Dfreview.Process (cmd, output)
+import Dfreview.Process (cmd)
+import Dfreview.Sandbox.Disk (removeFolder)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
-import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
+import Dfreview.Sandbox.Proxy (HostGroups)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts)
+import Dfreview.Sandbox.Session.Usage (diskUsed, limitReached, sliceCpu)
+import Dfreview.Steps (andThen, orWhy)
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
+import System.Directory (removePathForcibly)
 import System.FilePath ((</>))
-import System.Posix.Files (setFileMode)
 
 -- | What a session is given: its identity, its folder, its limits, the
 -- images it runs, and the hosts its proxy may reach.
 data SessionConfig = SessionConfig
   { sessionId :: Text
-  -- ^ A name for the session, made from the review it serves.
+  -- ^ A name for the session, made from the review it serves, or from the
+  -- time a person opened it.
   , sessionDir :: FilePath
   -- ^ The session's own folder, under the host's folder of sessions.
   , sessionLimits :: TestLimits
   , sessionDeadline :: UTCTime
+  -- ^ The review's deadline. The session ends before it
+  -- ('Dfreview.Sandbox.Session.sessionEnd').
   , sessionImages :: Images
   , sessionLogDir :: FilePath
-  -- ^ Where each run's log is kept: the @logs@ folder of the run folder,
-  -- where the jobs that read a log look for it.
+  -- ^ Where each run's log is kept. For a review it is the @logs@ folder of
+  -- the run folder, where the jobs that read a log look for it.
   , sessionHostGroups :: HostGroups
   , sessionRepository :: FilePath
   -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.
+  , sessionReruns :: Int
+  -- ^ How many runs of the delivery may run once more on LocalNet.
   }
   deriving stock (Eq, Show)
 
 -- | A session that is open: what every run of it needs to know.
 data Open = Open
   { openConfig :: SessionConfig
+  , openCommands :: Commands
   , openRuntime :: Text
   , openWork :: FilePath
   -- ^ The session's disk, where each run has a folder.
   , openNumber :: Int
   -- ^ Which of the session subnets this session got.
   , openProxyUrl :: Text
+  , openProxyLog :: FilePath
+  -- ^ The folder where the proxy writes its logs.
+  , openEnd :: UTCTime
+  -- ^ When the session ends ('Dfreview.Sandbox.Session.sessionEnd').
+  , openCpuBefore :: Maybe Integer
+  -- ^ What 'sliceCpu' gave once the session's proxy ran: the CPU time of
+  -- earlier sessions, which this one is not held to.
   }
 
 -- | The session's short name, which is part of every name it gives.
@@ -74,20 +91,25 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 
 -- | One run: its two phases in two containers, its result classified, and
 -- its log kept under the run's id with its digest. A run that the plan
--- skips is not started, and one whose container docker did not start is
--- not run. A run with no test command stops after phase 1. A run that
--- asked for a LocalNet runs its phase 2 on the LocalNet given, and any
--- other run with no network.
+-- skips is not started, and one whose container docker did not start, whose
+-- folder or log could not be written, or that the session's end or limits
+-- left no room for, is not run. A run with no test command stops after
+-- phase 1. A run that asked for a LocalNet runs its phase 2 on the LocalNet
+-- given, and any other run with no network.
+--
+-- All runs share the session's disk, so a run's folder is removed when the
+-- run ends, also when it throws. Nothing needs it later: the logs are in
+-- 'sessionLogDir', and a rerun has a folder of its own ('rerunOf').
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
-oneRun open localnet run = do
-  now <- getCurrentTime
-  case plannedSkip run of
-    Just why -> pure (notRun run why)
-    Nothing | now > sessionDeadline config -> pure (notRun run "time limit: the review's run window ended before the run could start")
-    Nothing -> do
+oneRun open localnet run
+  | Just why <- plannedSkip run = pure (notRun run why)
+  | otherwise = (`finally` removeFolder folder) $ do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
-      fetched <- onePhase open network run Fetch
+          reach = if T.null (networkTest network) then Offline else Localnet
+      fetched <-
+        orWhy "its folder could not be made" (createWritableFolder folder) `andThen` \() ->
+          onePhase open network run Fetch
       case fetched of
         Left why -> pure (notRun run why)
         Right fetch -> do
@@ -95,27 +117,39 @@ oneRun open localnet run = do
           case sequence tested of
             Left why -> pure (notRun run ("its dependencies were fetched, but " <> why))
             Right test -> do
-              let (status, detail) = classify fetch test
+              let (status, detail) = classify reach fetch test
                   name = plannedId run <> ".log"
+                  logPath = sessionLogDir config </> T.unpack name
                   bytes = combinedLog fetch test
                   final = fromMaybe fetch test
-              TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
-              pure
-                RunRecord
-                  { recordId = plannedId run
-                  , recordRepo = plannedRepo run
-                  , recordSha = plannedSha run
-                  , recordCommand = plannedCommand run
-                  , recordStatus = status
-                  , recordDetail = detail
-                  , recordExit = phaseExit final
-                  , recordTimedOut = phaseTimedOut final
-                  , recordNetwork = if T.null (networkTest network) then Offline else Localnet
-                  , recordTests = testCounts (phaseLog final)
-                  , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
-                  }
+              -- on a full disk of the host, the part that was written would leave the next run's log no space
+              written <-
+                orWhy "its commands ended, but its log could not be written" $
+                  TIO.writeFile logPath bytes `onException` removePathForcibly logPath
+              pure $ case written of
+                Left why -> notRun run why
+                Right () ->
+                  RunRecord
+                    { recordId = plannedId run
+                    , recordRepo = plannedRepo run
+                    , recordSha = plannedSha run
+                    , recordCommand = plannedCommand run
+                    , recordStatus = status
+                    , recordDetail = detail
+                    , recordExit = phaseExit final
+                    , recordTimedOut = phaseTimedOut final
+                    , recordNetwork = reach
+                    , recordTests = testCounts (phaseLog final)
+                    , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
+                    }
   where
     config = openConfig open
+    folder = folderOf open run
+
+-- | A run's folder on the session's disk, which its two containers mount at
+-- @\/w@.
+folderOf :: Open -> PlannedRun -> FilePath
+folderOf open run = openWork open </> T.unpack (plannedId run)
 
 -- | The networks one run gets: the session's for its fetch, and the
 -- LocalNet run network for its test when the run asked for a LocalNet.
@@ -131,15 +165,39 @@ networkPlanOf open localnet run =
   where
     used = if isNothing (plannedLocalnet run) then Nothing else localnet
 
--- | One phase of one run, in its own container, within the time limit of
--- a step. The container is removed afterwards whatever became of it, which
--- also ends one that outlived its time limit. 'Left' says why docker did
--- not start the container.
+-- | One phase of one run, in the time that 'phaseSeconds' gives it. 'Left'
+-- says why it did not start.
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
-onePhase open network run phase = do
+onePhase open network run phase =
+  phaseSeconds open phase `andThen` startPhase open network run phase
+
+-- | The seconds that a phase may take when it starts now: the time limit of
+-- a step, cut to the time the session has left. 'Left' says why it may not
+-- start: the session's time is over, or the session has reached a limit.
+phaseSeconds :: Open -> Phase -> IO (Either Text Int)
+phaseSeconds open phase = do
+  cpu <- sliceCpu (openCommands open)
+  downloaded <- downloadedBytes (openProxyLog open) (openEnd open)
+  let reached = limitReached limits ((-) <$> cpu <*> openCpuBefore open) downloaded
+  -- the clock is read last, since reading a long access log takes from the time left
+  inTime (openEnd open) (testMinutesPerStep limits * 60) (late <> beforeStart) $ \seconds ->
+    pure (maybe (Right seconds) (\limit -> Left (limit <> beforeStart)) reached)
+  where
+    limits = sessionLimits (openConfig open)
+    late = (if phase == Fetch then "time limit: " else "") <> windowEnded
+    beforeStart = case phase of
+      Fetch -> " before the run could start"
+      Test -> " before its command could run"
+
+-- | One phase of one run, in its own container, which is killed when it
+-- outlives a time limit in seconds ('runOrKill'). The container is removed
+-- afterwards whatever became of it. 'Left' says why docker did not start
+-- the container.
+startPhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> Int -> IO (Either Text PhaseOutcome)
+startPhase open network run phase seconds = do
   let config = openConfig open
-      limits = sessionLimits config
-      dir = openWork open </> T.unpack (plannedId run)
+      commands = openCommands open
+      dir = folderOf open run
       logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
       container =
         Container
@@ -157,44 +215,62 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
-      startTime = output (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
-      remove = runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
-  -- the container's unprivileged user must be able to write to the folder
-  createDirectoryIfMissing True dir
-  setFileMode dir 0o777
-  -- Runs go one at a time, so the lines the proxy logs during a fetch are
-  -- that fetch's own.
-  let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
-  before <- length <$> proxyLog
-  (code, timedOut) <-
-    runDockerCapped
-      (containerLogMiB (testContainer limits) * 1024 * 1024)
-      []
-      (containerArgs (testContainer limits) container)
-      (testMinutesPerStep limits * 60)
-      logFile
-      `onException` remove
-  -- asked before the container is removed, and only after an exit that can mean it never started
-  startedAt <- (if maybe False (`elem` startFailures) code then startTime else pure Nothing) `finally` remove
-  refused <- refusedHosts . drop before <$> proxyLog
-  logged <- readLog logFile
-  pure $ case notStarted code startedAt logged of
-    Just why -> Left why
-    Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
-
--- | A phase's log, read back from its file, which was cut at the
--- container's log limit while it was written. Bytes that are not UTF-8
--- become U+FFFD, since a cut or a binary can leave them. Empty when the
--- file is not there.
-readLog :: FilePath -> IO Text
-readLog path = do
-  present <- doesFileExist path
-  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""
+      state =
+        commandsOutput commands $
+          cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}} {{.State.OOMKilled}}", T.unpack (containerName container)]
+      remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
+  -- Runs go one at a time, so the lines the proxy logs during a phase are
+  -- that phase's own: those after what its access log held before.
+  before <- accessLogSize (openProxyLog open)
+  (`finally` remove) $ do
+    (code, timedOut) <- runOrKill commands (testContainer (sessionLimits config)) container seconds logFile
+    logged <- readLog logFile
+    -- asked before the container is removed, and not after a phase that ended
+    -- well or reached its time limit, where the answers are not used: whether
+    -- it started at all, whether a process of it was killed for its memory,
+    -- and how full the disk is. An exit of 0 alone rules out neither of the
+    -- last two: a Node project's tests run after its build, also after one
+    -- that was killed.
+    (inspected, used) <-
+      if timedOut || cleanExit code (failedBuild logged) (testCounts logged)
+        then pure (Nothing, Nothing)
+        else (,) <$> state <*> diskUsed commands dir
+    refused <- refusedHosts <$> accessLogLines (openProxyLog open) before
+    let (startedAt, oomKilled) = case T.words <$> inspected of
+          Just (started : rest) -> (Just started, rest == ["true"])
+          _ -> (Nothing, False)
+    pure $ case notStarted code startedAt logged of
+      Just why -> Left why
+      Nothing ->
+        Right
+          PhaseOutcome
+            { phaseExit = code
+            , phaseTimedOut = timedOut
+            , phaseOomKilled = oomKilled
+            , phaseDiskUsed = used
+            , phaseLog = logged
+            , phaseRefused = refused
+            }
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
 
--- | The record of a run that never started, with the reason and no log.
+-- | A run of the delivery once more, on the LocalNet the plan gave it, when
+-- its failed tests needed what a LocalNet can give, and what it is: a rerun
+-- of which run, and why. It is not started when the plan has no version for
+-- it, and its record says why.
+rerunOf :: PlannedRun -> RunRecord -> Maybe (PlannedRun, Text)
+rerunOf run record = do
+  planned <- plannedRerun run
+  need <- localnetNeedOf (recordDetail record)
+  let rerun = run{plannedId = plannedId run <> "-localnet", plannedRerun = Nothing}
+      again = case planned of
+        RerunOn version -> rerun{plannedLocalnet = Just version}
+        NoRerun why -> rerun{plannedSkip = Just why}
+  pure (again, "a rerun of " <> plannedId run <> ", whose tests needed " <> need)
+
+-- | The record of a run that never started, or whose log could not be
+-- written, with the reason and no log.
 notRun :: PlannedRun -> Text -> RunRecord
 notRun run why =
   RunRecord

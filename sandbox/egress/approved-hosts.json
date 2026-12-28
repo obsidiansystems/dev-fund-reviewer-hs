@@ -1,5 +1,5 @@
 {
-  "note": "Hosts the session proxy lets phase 1 reach on port 443, per ecosystem. A session gets the source group plus the groups of the ecosystems in its plan. Exact names only: a leading dot or an IP address is refused. Changes go through a pull request.",
+  "note": "Hosts the session proxy lets phase 1 reach on port 443, per ecosystem. A session gets the groups its runs need: the source group when a run clones a repository, and the group of each ecosystem in its plan. Exact names only: a leading dot or an IP address is refused. Changes go through a pull request.",
   "groups": {
     "source": {
       "why": "Cloning the delivered ref; GitHub archive and release downloads redirect to codeload and release-assets",

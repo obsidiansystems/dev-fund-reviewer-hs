@@ -3,13 +3,18 @@
 -- what was checked and what was not.
 module Dfreview.Types.Check
   ( Status (..)
+  , statusWords
   , Severity (..)
   , CheckCode (..)
   , TestCounts (..)
   , countedTests
+  , testWords
   , Check (..)
   , RuleId
   , findingId
+  , foldedDetail
+  , findingDetail
+  , reportNames
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -19,13 +24,22 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Json (enumOptions, recordOptions, sha1Hex)
 import GHC.Generics (Generic)
 
--- | 'Unverified' means the check could not be completed. It is never a
--- finding against the delivery.
+-- | 'Unverified' means the check neither passed nor failed: it could not be
+-- completed, or it leaves what it found to a person. It is never a finding
+-- against the delivery.
 data Status = Pass | Fail | Unverified
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON Status where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Status where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | How a run or a check ended, in the comment's words. A run's line and
+-- the summary of a claim on a run or a check all use these words.
+statusWords :: Status -> Text
+statusWords = \case
+  Pass -> "passed"
+  Fail -> "failed"
+  Unverified -> "could not be verified"
 
 data Severity = Blocker | Major | Minor | Info
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
@@ -33,8 +47,8 @@ data Severity = Blocker | Major | Minor | Info
 instance ToJSON Severity where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Severity where parseJSON = genericParseJSON (enumOptions "" '-')
 
--- | Why a check has its status, for code to read. Nothing parses
--- 'checkDetail'.
+-- | What code reads of a check beside its status, such as why it has that
+-- status. Nothing parses 'checkDetail'.
 data CheckCode
   = -- | The cited thing does not exist: a dead link, a missing file, version or tag.
     Absent
@@ -46,6 +60,14 @@ data CheckCode
     NotChecked
   | -- | The only time known for it is one the committer set.
     NoServerTime
+  | -- | The cited pull request was closed without being merged.
+    ClosedUnmerged
+  | -- | The cited pull request was merged only after the day of the report.
+    MergedAfterReport
+  | -- | The cited folder link leads to the repository itself: its ref takes the whole path.
+    WholeRepository
+  | -- | The delivered tests need a name that neither the README nor the report gives.
+    Undocumented
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CheckCode where toJSON = genericToJSON (enumOptions "" '-')
@@ -69,6 +91,25 @@ instance FromJSON TestCounts where parseJSON = genericParseJSON (recordOptions "
 countedTests :: TestCounts -> Int
 countedTests counts = testsPassed counts - testsPrintedSkip counts
 
+-- | What a test runner counted, in the comment's words: each count that is
+-- not zero. Tests that only printed that they skipped their work passed
+-- too; they come last, on top of those counted as passed. A run's line, the
+-- summary of its @RUN_RESULT@ claim and the messages to the model use these
+-- words.
+testWords :: TestCounts -> Text
+testWords tests
+  | null parts = "no tests"
+  | otherwise = T.intercalate ", " parts
+  where
+    parts = counted <> [printed | testsPrintedSkip tests > 0]
+    counted =
+      [ T.pack (show n) <> " " <> word
+      | (n, word) <- [(countedTests tests, "passed"), (testsFailed tests, "failed"), (testsSkipped tests, "skipped")]
+      , n > 0
+      ]
+    printed = (if null counted then shown <> " passed" else "and " <> shown <> " more passed") <> " but only printed that they skipped their work"
+    shown = T.pack (show (testsPrintedSkip tests))
+
 -- | The id of a rule in @criteria/dev-fund.json@, such as @MS-FILES@.
 type RuleId = Text
 
@@ -86,10 +127,13 @@ data Check = Check
   -- ^ The line of the delivery report the check is about.
   , checkCode :: Maybe CheckCode
   , checkAtGuess :: Bool
-  -- ^ The check ran at a commit the bot took as delivered because the
-  -- report names none. A failure there says nothing sure of the delivery.
+  -- ^ The check ran at a commit the bot took as delivered because no
+  -- version the report names fixes the code. A failure there says nothing
+  -- sure of the delivery.
   , checkTests :: Maybe TestCounts
   -- ^ For MS-RUN: what the test runner counted.
+  , checkPackage :: Maybe Text
+  -- ^ For MS-VERSION: the package whose version was looked up.
   }
   deriving stock (Eq, Show, Generic)
 
@@ -103,3 +147,18 @@ findingId :: Check -> Text
 findingId c =
   T.take 6 . sha1Hex . TE.encodeUtf8 $
     T.intercalate "|" [checkRule c, checkSubject c, maybe "" (T.pack . show) (checkLine c)]
+
+-- | The most characters of a check's detail that a fold of the posted
+-- comment shows: it cuts a longer detail there.
+foldedDetail :: Int
+foldedDetail = 400
+
+-- | The most characters of a check's detail that a finding's line of the
+-- posted comment shows: it cuts a longer detail there.
+findingDetail :: Int
+findingDetail = 900
+
+-- | A sentence of a check's detail that says what the delivery report
+-- names, given the words after its start.
+reportNames :: Text -> Text
+reportNames rest = "The delivery report names " <> rest

@@ -6,14 +6,15 @@ module Dfreview.Agent.StateSpec (spec) where
 import Control.Monad (void)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.State
 import Dfreview.Config (ThirdParties (..))
-import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as MS
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..), Verdict (..))
-import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Sources (Facts (..))
 import Test.Hspec
 
 spec :: Spec
@@ -22,6 +23,12 @@ spec = do
     it "replaces an earlier mapping for the same item" $
       let state = setEvidence "D1" (mapping "D1" MapEvidence) (emptyState'{agentMappings = [mapping "D1" MapNone]})
        in map mappingItem (agentMappings state) `shouldBe` ["D1"]
+
+  describe "dropAsk" $
+    it "replaces an earlier drop of the same item and keeps the others" $
+      let dropping item cited = DroppedAsk{droppedItem = item, droppedClaims = [cited]}
+          state = dropAsk (dropping "EC-06" "bbb222") emptyState'{agentDropped = [dropping "EC-06" "aaa111", dropping "EC-12" "aaa111"]}
+       in agentDropped state `shouldBe` [dropping "EC-06" "bbb222", dropping "EC-12" "aaa111"]
 
   describe "setVerdict and reviseVerdict" $ do
     it "records a verdict by item" $
@@ -45,31 +52,18 @@ spec = do
       nextRunId [runOf "a1"] `shouldBe` "a2"
 
     it "appends the run to the queue" $
-      map queuedId (agentQueued (queueRun (runOf "a1") emptyState')) `shouldBe` ["a1"]
+      map queuedId (agentQueued (queueRun (runOf "a1") Nothing emptyState')) `shouldBe` ["a1"]
 
 emptyState' :: AgentState
 emptyState' = emptyState noSources noFacts True
 
-noSources :: Sources
-noSources =
-  Sources
-    { sourceFiles = const Nothing
-    , sourceFile = \_ _ -> pure Nothing
-    , sourceSearch = \_ _ -> pure []
-    , sourcePage = \_ -> pure (Left "not read")
-    , sourceVersions = \_ _ -> pure (Right [])
-    , sourceReleases = \_ -> pure (Right [])
-    , sourceScan = \_ -> pure (Left "not read")
-    , sourceLog = \_ -> pure Nothing
-    }
-
 noFacts :: Facts
 noFacts =
   Facts
-    { factsContext = Context issue emptySpec [] [] []
+    { factsContext = Context issue emptySpec [] [] [] []
     , factsChecks = []
     , factsRuns = []
-    , factsThirdParties = ThirdParties [] []
+    , factsThirdParties = ThirdParties [] [] []
     }
 
 issue :: IssueRef

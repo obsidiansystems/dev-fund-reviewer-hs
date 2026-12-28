@@ -12,6 +12,7 @@
 module Dfreview.Spec.Scope
   ( Scope (..)
   , scopeIn
+  , milestonesIn
   ) where
 
 import Data.Containers.ListUtils (nubOrdOn)
@@ -48,6 +49,11 @@ scopeIn plan text
     everyMilestone (at, whole, _) =
       not (matches (regexI "\\Aall\\b") whole)
         || not (matches doneBefore (T.take (min 40 at) (T.drop (max 0 (at - 40)) text)))
+
+-- | The milestones a text names, as its scope or in passing. "Milestone 2
+-- or 3" names both.
+milestonesIn :: Plan -> Text -> [Text]
+milestonesIn plan = concatMap mentionNumbers . mentionsIn plan . T.replace " or " " and "
 
 -- | A place where a text names milestones.
 data Mention = Mention

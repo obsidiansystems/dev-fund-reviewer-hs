@@ -1,5 +1,5 @@
 {
-  "comment": "Model prices in US dollars per million tokens. Each entry names its source and the day it was read. Re-check every price at filing against the provider's pricing page (https://platform.claude.com/docs/en/about-claude/pricing.md). cacheWrite is the 5-minute rate: the bot writes only 5-minute cache entries (src/agent/loop.ts). A model without an entry is never called.",
+  "comment": "Model prices in US dollars per million tokens. Each entry names its source and the day it was read. Re-check every price at filing against the provider's pricing page (https://platform.claude.com/docs/en/about-claude/pricing.md). cacheWrite is the 5-minute rate: the bot writes only 5-minute cache entries (src/Dfreview/Agent/Wire.hs). A model without an entry is never called.",
   "currency": "USD",
   "unit": "per million tokens",
   "models": {
@@ -8,8 +8,8 @@
       "cacheWrite": 5,
       "cacheRead": 0.2,
       "output": 20,
-      "source": "the provider's documentation, read 2026-10-28: the models overview (Claude Opus 5.5: $4 input, $20 output, $0.20 cache read per million tokens) and prompt caching (a 5-minute cache write costs 1.25 times the input price)",
-      "readOn": "2026-10-28",
+      "source": "the provider's pricing page, read 2026-12-25 (Claude Opus 5.5 in dollars per million tokens: base input 4, 5-minute cache write 5, cache hit 0.20, output 20)",
+      "readOn": "2026-12-25",
       "check": "re-check at filing"
     }
   }

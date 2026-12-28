@@ -8,15 +8,15 @@ module Dfreview.Gates.Deps.Types
   ( DepsSettings (..)
   , DepsFacts (..)
   , PriorRef (..)
+  , Prior (..)
   , OpenPull (..)
-  , PriorIssue (..)
   , Blocker (..)
   , LinkedPr (..)
   , CheckOutcome (..)
   ) where
 
 import Data.Text (Text)
-import Dfreview.GitHub (Issue (..))
+import Dfreview.GitHub (Issue (..), PullState (..))
 import Dfreview.Regex (Regex)
 import Dfreview.Types.Gate (GateLink (..), Level (..))
 import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment (..))
@@ -43,10 +43,10 @@ data DepsFacts = DepsFacts
   { depsFactIssue :: Issue
   , depsFactProposal :: Maybe Proposal
   , depsFactOpenPulls :: Either Text [OpenPull]
-  , depsFactPriors :: [Either Text (PriorRef, [PriorIssue])]
+  , depsFactPriors :: [Prior]
   , depsFactBlockers :: Either Text [Blocker]
-  , depsFactLinked :: [(Text, Either Text [LinkedPr])]
-  -- ^ Every link found, with GitHub's answer for it, if any.
+  , depsFactLinked :: [LinkedPr]
+  -- ^ Every linked PR found, with GitHub's answer for it, if any.
   , depsFactCriteria :: [Criterion]
   , depsFactReports :: [ReportComment]
   }
@@ -65,21 +65,23 @@ data PriorRef = PriorRef
   }
   deriving (Eq, Show)
 
+-- | A prior milestone, with the issues found for it or why the bot could not
+-- look them up.
+data Prior = Prior
+  { priorRef :: PriorRef
+  , priorIssues :: Either Text [Issue]
+  }
+  deriving (Eq, Show)
+
 -- | An open PR of the Fund repository, with the paths it changes.
 data OpenPull = OpenPull
   { openPullNumber :: Int
   , openPullTitle :: Text
   , openPullUrl :: Text
   , openPullFiles :: [Text]
-  }
-  deriving (Eq, Show)
-
--- | The issue of a prior milestone, as GitHub answered it.
-data PriorIssue = PriorIssue
-  { priorIssueNum :: Int
-  , priorIssueUrl :: Text
-  , priorIssueState :: Text
-  , priorIssueLabels :: [Text]
+  , openPullAllRead :: Bool
+  -- ^ Whether these are the paths of all files it changes, with the old path
+  -- of a renamed one.
   }
   deriving (Eq, Show)
 
@@ -93,16 +95,17 @@ data Blocker = Blocker
   }
   deriving (Eq, Show)
 
--- | A PR that the milestone or the report links, as GitHub answered it.
+-- | A PR that the milestone or the report links, with what the lines that link
+-- it say of it and what GitHub answered.
 data LinkedPr = LinkedPr
   { linkedPrRepo :: Text
   , linkedPrNumber :: Int
   , linkedPrUrl :: Text
-  , linkedPrState :: Text
-  , linkedPrMerged :: Maybe Bool
-  -- ^ 'Nothing' when the PR could not be read.
-  , linkedPrInCriteria :: Bool
-  , linkedPrOnCriterionLine :: Bool
+  , linkedPrState :: Maybe PullState
+  -- ^ 'Nothing' when the PR was not read.
+  , linkedPrCalledClosed :: Bool
+  -- ^ Whether it was found only on lines of the report, and each says that it
+  -- was closed or not merged.
   }
   deriving (Eq, Show)
 

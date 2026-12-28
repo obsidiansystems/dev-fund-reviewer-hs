@@ -10,22 +10,32 @@ module Dfreview.Types.Milestone
     -- * The delivery
   , ReportComment (..)
   , reportTime
+  , reportAuthors
   , Target (..)
+  , NamedCommit (..)
 
     -- * The issue
   , IssueState (..)
   , IssueRef (..)
+  , OtherComment (..)
 
     -- * Everything the code checks read
   , Context (..)
   , contextReportTime
+  , contextRepos
+  , commentWithId
+  , commentName
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find, findIndex)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
+import Dfreview.Text (day)
 import GHC.Generics (Generic)
 
 data CriterionKind = Deliverable | Acceptance
@@ -40,6 +50,10 @@ data Criterion = Criterion
   { criterionId :: Text
   , criterionKind :: CriterionKind
   , criterionText :: Text
+  , criterionRaw :: Maybe Text
+  -- ^ Its Markdown as written, where code keeps its backticks. For a
+  -- sentence cut from prose or a table's cell, the same as
+  -- 'criterionText'. 'Nothing' in a run folder that an older build wrote.
   , criterionLine :: Int
   -- ^ Its first line in the document it was read from.
   }
@@ -67,11 +81,20 @@ data Proposal = Proposal
   -- milestone: its entries in the proposal-wide acceptance section, the
   -- criteria there that name it, and at the last milestone those of the
   -- whole grant.
+  , proposalOutside :: Maybe Text
+  -- ^ What it says of this milestone in paragraphs outside its lists. They
+  -- gave no criterion, so the comment shows them as not judged.
+  , proposalGrant :: [Text]
+  -- ^ The ids of the criteria that it sets for the whole grant, when this
+  -- is its last milestone, which is judged by them.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Proposal where toJSON = genericToJSON (recordOptions "proposal")
-instance FromJSON Proposal where parseJSON = genericParseJSON (recordOptions "proposal")
+
+-- | A proposal written by an older build has no @grant@; it reads as one
+-- with none.
+instance FromJSON Proposal where parseJSON = genericParseJSON (recordOptions "proposal") . emptyWhenMissing "grant"
 
 -- | Where the criteria were read from.
 data SpecSource
@@ -91,14 +114,15 @@ data Spec = Spec
   , specCriteria :: [Criterion]
   , specNotJudged :: [Text]
   -- ^ Criteria of the proposal that are set for another milestone or for
-  -- the whole grant, and so get no verdict here.
+  -- the whole grant, and so get no verdict here. Each has its paragraphs
+  -- and the items nested under it on lines of their own.
   , specProposal :: Maybe Proposal
   , specChampionLines :: [Text]
   -- ^ Every value the proposal states for its Champion field and its
   -- co-champion fields, as written, each kept apart: a champion is found in
   -- one statement, and two statements joined name nobody.
   , specOrganization :: Maybe Text
-  -- ^ The value of the proposal's Organization field, as written.
+  -- ^ The organization the proposal names, as written.
   , specNotes :: [Text]
   }
   deriving stock (Eq, Show, Generic)
@@ -124,6 +148,11 @@ instance FromJSON ReportComment where parseJSON = genericParseJSON (recordOption
 reportTime :: ReportComment -> UTCTime
 reportTime c = fromMaybe (reportCreatedAt c) (reportEditedAt c)
 
+-- | The accounts that wrote these comments, each once, in the order of
+-- their first ones.
+reportAuthors :: [ReportComment] -> [Text]
+reportAuthors = nubOrd . map reportAuthor
+
 -- | A delivered repository at the commit the review takes as delivered.
 data Target = Target
   { targetRepo :: Text
@@ -132,16 +161,34 @@ data Target = Target
   , targetHow :: Text
   -- ^ How the commit was chosen, in words: @"tag v1.2.0 named in the report"@.
   , targetGuessed :: Bool
-  -- ^ The report names no version, so this is the branch head at the report.
+  -- ^ No version the report names fixes the code, so this is the head of
+  -- the default branch at the report, or the last commit dated before it.
   , targetBeforeReport :: Bool
-  -- ^ A time the team cannot set (a push, a check suite, a merge) shows the
-  -- commit was there when the report was posted. Without it, nothing at
-  -- this commit carries a Met.
+  -- ^ The commit's full hash in the report, or a time the team cannot set (a
+  -- push, a check suite, a merge), shows the commit was there by the report's
+  -- last change. Without either, nothing at this commit carries a Met.
+  , targetAlsoNamed :: [NamedCommit]
+  -- ^ The commits of the other versions the report names for the repository,
+  -- and none when no version it names fixes the code.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Target where toJSON = genericToJSON (recordOptions "target")
-instance FromJSON Target where parseJSON = genericParseJSON (recordOptions "target")
+
+-- | A target written by an older build has no @alsoNamed@; it reads as one
+-- with none.
+instance FromJSON Target where parseJSON = genericParseJSON (recordOptions "target") . emptyWhenMissing "alsoNamed"
+
+-- | A commit that a report names.
+data NamedCommit = NamedCommit
+  { namedSha :: Text
+  , namedHow :: Text
+  -- ^ The report's words for it: @"release v1.2.0"@.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON NamedCommit where toJSON = genericToJSON (recordOptions "named")
+instance FromJSON NamedCommit where parseJSON = genericParseJSON (recordOptions "named")
 
 data IssueState = Open | Closed
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
@@ -161,6 +208,17 @@ data IssueRef = IssueRef
 instance ToJSON IssueRef where toJSON = genericToJSON (recordOptions "issueRef")
 instance FromJSON IssueRef where parseJSON = genericParseJSON (recordOptions "issueRef")
 
+-- | A comment another account posted on the issue: who posted it, and
+-- where. Its text is not kept.
+data OtherComment = OtherComment
+  { otherAuthor :: Text
+  , otherUrl :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON OtherComment where toJSON = genericToJSON (recordOptions "other")
+instance FromJSON OtherComment where parseJSON = genericParseJSON (recordOptions "other")
+
 -- | What the checks job read. The model passes and the verify job work from
 -- this record, so every job judges the same inputs.
 data Context = Context
@@ -170,12 +228,19 @@ data Context = Context
   -- ^ The delivery report: one comment or several by the same author, oldest first.
   , contextLater :: [ReportComment]
   -- ^ The grantee's comments after the report.
+  , contextOthers :: [OtherComment]
+  -- ^ The comments posted on the issue before the report by accounts other
+  -- than a bot, a grantee, the champion or a listed reviewer, where an
+  -- adopter may have confirmed.
   , contextTargets :: [Target]
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Context where toJSON = genericToJSON (recordOptions "context")
-instance FromJSON Context where parseJSON = genericParseJSON (recordOptions "context")
+
+-- | A context written by an older build, which the eval may read from a
+-- past run folder, has no @others@; it reads as one with none.
+instance FromJSON Context where parseJSON = genericParseJSON (recordOptions "context") . emptyWhenMissing "others"
 
 -- | When the report was posted or last edited: the time delivered work is
 -- held to. 'Nothing' when there is no report.
@@ -183,3 +248,23 @@ contextReportTime :: Context -> Maybe UTCTime
 contextReportTime ctx = case contextDelivery ctx of
   [] -> Nothing
   comments -> Just (maximum (map reportTime comments))
+
+-- | The delivered repositories, each as @owner/name@.
+contextRepos :: Context -> [Text]
+contextRepos = map targetRepo . contextTargets
+
+-- | The comment of the delivery report, or of the grantee's after it, that
+-- has this id.
+commentWithId :: Context -> Int -> Maybe ReportComment
+commentWithId ctx ident = find ((== ident) . reportId) (contextDelivery ctx <> contextLater ctx)
+
+-- | What the review calls a comment of the grantee: the delivery report,
+-- its place when the report is several comments, or its day when it came
+-- after the report.
+commentName :: Context -> ReportComment -> Text
+commentName ctx comment = case findIndex ((== reportId comment) . reportId) delivery of
+  Nothing -> "the grantee's later comment of " <> day (reportCreatedAt comment)
+  Just 0 | length delivery == 1 -> "the delivery report"
+  Just before -> "delivery comment " <> T.pack (show (before + 1))
+  where
+    delivery = contextDelivery ctx

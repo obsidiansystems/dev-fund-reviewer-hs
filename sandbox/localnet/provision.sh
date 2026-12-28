@@ -6,8 +6,8 @@
 #
 # The tokens come in the environment (LN_JWT_ADMIN, LN_JWT_APP_PROVIDER, LN_JWT_APP_USER, LN_JWT_SV,
 # LN_JWT_ALICE, LN_JWT_BOB, LN_JWT_CAROL): HS256 tokens signed with LocalNet's public secret
-# "unsafe", so they protect nothing. DARs in /dfr/dars, if any, are uploaded to the app-provider
-# participant.
+# "unsafe", so they protect nothing. No DAR is uploaded: a run has the admin token, with which the
+# project's own test or script uploads the DARs it needs (sandbox/README.md).
 #
 # Output, one fact per line, which the runner parses:
 #   step <name> <seconds> s at <time>        a step and how long it took
@@ -15,7 +15,6 @@
 #   party <name> <id>                        dso, app_provider, app_user, sv, alice, bob, carol
 #   synchronizer <id>                        the synchronizer the app-provider party is on
 #   balance <name> <amount>                  Canton Coin after the taps
-#   dar <file> <sha256> uploaded
 #   done <seconds> s
 set -euo pipefail
 
@@ -99,15 +98,4 @@ c -X POST -H "Authorization: Bearer $LN_JWT_ADMIN" -H "$J" http://canton:3975/v2
   rights: [{kind: {CanActAs: {value: {party: $p}}}}, {kind: {CanReadAs: {value: {party: $p}}}}]}')" >/dev/null || fail "the user carol"
 echo "party carol $carol"
 step party-and-user
-
-# 6. DARs the steps need, uploaded to the app-provider participant.
-if [ -d /dfr/dars ]; then
-  for d in /dfr/dars/*.dar; do
-    [ -e "$d" ] || continue
-    c -X POST -H "Authorization: Bearer $LN_JWT_ADMIN" -H 'Content-Type: application/octet-stream' \
-      --data-binary @"$d" http://canton:3975/v2/packages >/dev/null || fail "the upload of ${d##*/}"
-    echo "dar ${d##*/} $(sha256sum "$d" | cut -d' ' -f1) uploaded"
-  done
-  step dars
-fi
 awk -v a="$T0" -v b="$EPOCHREALTIME" 'BEGIN { printf "done %.2f s\n", b - a }'

@@ -7,63 +7,92 @@
 module Dfreview.Gates.Deps.Find
   ( findPriorRefs
   , findLinkedPrs
+  , sectionRead
   ) where
 
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (maybeToList)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Gates.Deps.Types (DepsSettings (..), PriorRef (..))
-import Dfreview.Regex (matches, namedCaptures)
+import Dfreview.Checks.Links (closedWords)
+import Dfreview.Gates.Deps.Types (DepsSettings (..), LinkedPr (..), PriorRef (..))
+import Dfreview.GitHub (Issue (..))
+import Dfreview.Regex (allNamedCaptures, matches)
+import Dfreview.Spec.Reference (compareNumbers, numKey)
+import Dfreview.Spec.Title (milestoneNumbers)
+import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
 
 -- | Every prior milestone the given texts name, deduplicated in order of
 -- appearance, skipping lines about payment. Each text comes with its
--- source, @proposal@ or @issue@.
-findPriorRefs :: DepsSettings -> [(Text, Text)] -> [PriorRef]
-findPriorRefs settings texts = go [] (concatMap fromText texts)
+-- source, @proposal@ or @issue@. Left out are the issue itself, its own
+-- milestones and later ones, which a text can name too.
+findPriorRefs :: DepsSettings -> Issue -> [(Text, Text)] -> [PriorRef]
+findPriorRefs settings issue texts = nubOrdOn priorKey (concatMap (filter isPrior . fromText) texts)
   where
+    isPrior ref = priorIssueNumber ref /= Just (issueNumber issue) && all beforeOwn (priorMilestone ref)
+    beforeOwn number = all ((== LT) . compareNumbers number) own
+    own = milestoneNumbers (issueTitle issue)
     fromText (source, text) =
       [ ref
-      | (_, line) <- zip [1 :: Int ..] (T.lines text)
+      | line <- T.lines text
       , not (matches (depsIgnoreLine settings) line)
       , pattern <- depsPriorPatterns settings
-      , caps <- maybeToList (namedCaptures pattern line)
+      , caps <- allNamedCaptures pattern line
       , Just ref <- [refOf source line caps]
       ]
     refOf source line caps
-      | Just issueNumber <- readNumber =<< Map.lookup "issue" caps =
-          Just (refOfKey source line ("#" <> T.pack (show issueNumber)) (Just issueNumber) Nothing)
-      | Just milestone <- Map.lookup "num" caps =
+      | Just number <- readNumber =<< Map.lookup "issue" caps =
+          Just (refOfKey source line ("#" <> T.pack (show number)) (Just number) Nothing)
+      | Just milestone <- numKey <$> Map.lookup "num" caps =
           Just (refOfKey source line ("Milestone " <> milestone) Nothing (Just milestone))
       | otherwise = Nothing
-    refOfKey source line key issueNumber milestone =
+    refOfKey source line key number milestone =
       PriorRef
         { priorKey = key
         , priorQuote = T.strip line
         , priorSource = source
-        , priorIssueNumber = issueNumber
+        , priorIssueNumber = number
         , priorMilestone = milestone
         }
     readNumber text = case reads (T.unpack (T.filter isDigit' text)) of
       (n, "") : _ -> Just n
       _ -> Nothing
     isDigit' c = c >= '0' && c <= '9'
-    go _ [] = []
-    go seen (x : xs)
-      | any (\y -> priorKey y == priorKey x) seen = go seen xs
-      | otherwise = x : go (x : seen) xs
 
--- | Every PR address in the given texts, each with whether its own line is
--- a line about merging or upstream work. A text is one line per element.
-findLinkedPrs :: DepsSettings -> [Text] -> [(Text, Text, Int, Bool)]
-findLinkedPrs settings lines' = concatMap fromLine (zip lines' [1 :: Int ..])
+-- | The PRs that the milestone may depend on, not read yet: each PR address
+-- in a criterion or a line of the delivery report about merging, or in any of
+-- them when the milestone's section was not read. An address is given once,
+-- read without case. A line of the report calls a PR closed in the words that
+-- MS-EVIDENCE goes by, and a criterion never does, as it was written before the
+-- delivery.
+findLinkedPrs :: DepsSettings -> Maybe Proposal -> [Text] -> [ReportComment] -> [LinkedPr]
+findLinkedPrs settings proposal criteria reports =
+  -- False goes first, so one line that does not call the PR closed decides
+  nubOrdOn (T.toLower . linkedPrUrl) (sortOn linkedPrCalledClosed found)
   where
-    fromLine (line, _) =
-      [ (owner, repo, number, onCriterionLine)
-      | caps <- maybeToList (namedCaptures (depsPrLink settings) line)
+    found =
+      concatMap (fromLine False) criteria
+        <> concatMap (concatMap (fromLine True) . T.lines . reportBody) reports
+    fromLine inReport line =
+      [ LinkedPr
+          { linkedPrRepo = fullName
+          , linkedPrNumber = number
+          , linkedPrUrl = "https://github.com/" <> fullName <> "/pull/" <> T.pack (show number)
+          , linkedPrState = Nothing
+          , linkedPrCalledClosed = inReport && matches closedWords line
+          }
+      | not (sectionRead proposal) || matches (depsCriterionLine settings) line
+      , caps <- allNamedCaptures (depsPrLink settings) line
       , Just owner <- [Map.lookup "owner" caps]
       , Just repo <- [Map.lookup "repo" caps]
+      , let fullName = owner <> "/" <> repo
       , Just numberText <- [Map.lookup "n" caps]
       , (number, _) : _ <- [reads (T.unpack numberText) :: [(Int, String)]]
-      , let onCriterionLine = matches (depsCriterionLine settings) line
       ]
+
+-- | Whether the milestone's section of the proposal was read. Without it the
+-- bot cannot tell which linked PRs the milestone needs, so each one counts.
+sectionRead :: Maybe Proposal -> Bool
+sectionRead = isJust . (proposalSection =<<)

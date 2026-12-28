@@ -5,29 +5,18 @@ module Dfreview.Checks.Hidden (hiddenFindings, hiddenChecks) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Config.Rules (Rules, check)
+import Dfreview.Checks.Input (CheckInput (..), lineFinding)
+import Dfreview.Config.Rules (Rules)
 import Dfreview.Markdown (Hidden (..), hidden, ownText)
 import Dfreview.Text (cut)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Check (Check)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | One failing check for each piece of text the reader does not see.
 hiddenFindings :: Rules -> [Hidden] -> [Check]
 hiddenFindings rules = map one
   where
-    one finding =
-      let line = hiddenLine finding
-          what = describe (hiddenWhat finding)
-       in ( check
-              rules
-              "REF-HIDDEN"
-              Fail
-              ("Line " <> T.pack (show line) <> " of the delivery report")
-              ("Line " <> T.pack (show line) <> " of the delivery report holds " <> what <> ".")
-          )
-            { checkLine = Just line
-            }
+    one finding = lineFinding rules "REF-HIDDEN" (hiddenLine finding) (" holds " <> describe (hiddenWhat finding) <> ".")
 
 -- | What was found, as a description of the construct: one line, never the
 -- words it hides.

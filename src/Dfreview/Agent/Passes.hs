@@ -6,20 +6,25 @@
 -- the claims a verdict cites.
 module Dfreview.Agent.Passes
   ( investigatePass
+  , investigateFirst
   , runsPass
   , runsFirst
   , refutePass
+  , refuteFirst
+  , sourceOf
   , investigateTools
   , runsTools
   , finishAssessment
   , notRefuted
   , notReached
   , recordLine
+  , runRows
   ) where
 
+import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
@@ -28,32 +33,30 @@ import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Common (dataBlock)
-import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader, readingOrigin)
+import Dfreview.Agent.Tools.Decide (finishClaimsTool, finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
-import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
+import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, criteriaOf, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Json (enumWord)
+import Dfreview.Sandbox.Templates (templateCommand)
+import Dfreview.Text (cut, sentenceList)
+import Dfreview.Types.Check (Check (..), findingId)
+import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
-import Dfreview.Types.Sandbox (QueuedRun, RunRecord (..), networkWords)
-import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords, runText)
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
+import Dfreview.Verify.Claims.Common (hasLog)
 import Dfreview.Verify.Sources (Facts (..))
-
--- | The name of the not-refuted reason: a verdict the refute pass did not check.
-notRefuted :: Text
-notRefuted = "The second pass did not check this verdict."
-
--- | The name of the not-reached reason: a criterion no pass gave a verdict.
-notReached :: Text
-notReached = "The review did not reach this criterion."
 
 -- | The tools of the first pass: the reads, the claims, request_run, set_verdict and finish.
 investigateTools :: [Tool AgentState]
-investigateTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool False, finishTool]
+investigateTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool False, finishClaimsTool]
 
--- | The tools of the runs pass: the same, but set_verdict sets again only what a run changes.
+-- | The tools of the runs pass: the same, but set_verdict sets again only
+-- what a run changes, and finish ends the pass at once.
 runsTools :: [Tool AgentState]
 runsTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool True, finishTool]
 
@@ -77,6 +80,7 @@ assessmentPass root name caps transcript tools first = do
       , passCaps = caps
       , passFinished = agentFinished
       , passReopen = \state -> state{agentFinished = False}
+      , passAtLimit = \state -> state{agentFinishEnds = True}
       , passLimitNote = "Tool call limit reached. Set the remaining verdicts from what you have, then call finish."
       , passTranscript = Just transcript
       }
@@ -94,25 +98,32 @@ runsPass
   -> Budget
   -> PassCaps
   -> FilePath
-  -> [Check]
   -> [QueuedRun]
-  -> [RunRecord]
   -> AgentState
   -> IO (Maybe (PassResult AgentState))
-runsPass root model budget caps transcript checks queued runs state =
-  case runsFirst (agentFacts state) checks queued runs (agentVerdicts state) of
+runsPass root model budget caps transcript queued state =
+  case runsFirst queued state of
     Nothing -> pure Nothing
     Just first -> do
       pass <- assessmentPass root "runs" caps transcript runsTools first
       Just <$> runPass model budget pass state
 
 -- | The pass that tries to break each verdict; 'Nothing' when none stand.
-refutePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (Maybe (PassResult AgentState))
-refutePass root model budget caps transcript state
+refutePass
+  :: Root
+  -> Model
+  -> Budget
+  -> PassCaps
+  -> FilePath
+  -> [QueuedRun]
+  -> AgentState
+  -> IO (Maybe (PassResult AgentState))
+refutePass root model budget caps transcript queued state
   | Map.null (agentVerdicts state) = pure Nothing
   | otherwise = do
-      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst (agentFacts state) (agentClaims state) (agentVerdicts state))
-      Just <$> runPass model budget pass state
+      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst queued state)
+      -- this pass sets no verdict of its own: it confirms or revises the ones it tried to break
+      Just <$> runPass model budget pass{passLimitNote = "Tool call limit reached. Confirm or revise the verdicts you tried to break, then call finish."} state
 
 -- The first messages -------------------------------------------------
 
@@ -120,7 +131,7 @@ refutePass root model budget caps transcript state
 investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
 investigateFirst facts =
   T.unlines
-    [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    [ issueHeader issue
     , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
     , "The criteria come from " <> sourceOf (contextSpec context) <> "."
     , "Start with read_milestone and get_code_checks."
@@ -130,50 +141,51 @@ investigateFirst facts =
     issue = contextIssue context
     items = specCriteria (contextSpec context)
 
+-- | Where the criteria come from, as a pass's first message names it.
 sourceOf :: Spec -> Text
 sourceOf spec = case specSource spec of
   FromProposal -> "the approved proposal"
   FromIssue why -> "the issue body, because " <> why
 
--- | The runs pass's message: what ran, and the verdicts as they stand.
+-- | The runs pass's message: what ran, what has no log, what was asked
+-- for and came back with no record, and the verdicts as they stand.
 -- 'Nothing' when no run was asked for and none has a record. Every review
 -- has code checks, the delivery check at least, so they alone are no sign
 -- that anything ran; a run asked for with no record still needs the pass,
 -- which can say that the run is not available.
-runsFirst
-  :: Dfreview.Verify.Sources.Facts
-  -> [Check]
-  -> [QueuedRun]
-  -> [RunRecord]
-  -> Map Text ItemVerdict
-  -> Maybe Text
-runsFirst _ _ [] [] _ = Nothing
-runsFirst facts checks _ runs standing =
-  Just . T.unlines $
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
-      , "The test environment has run this review's builds and tests."
-      ]
-        <> ["The code checks' runs (get_code_checks; cite them as CODE_CHECK):"]
-        <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
-           | check <- checks
-           ]
-        <> ["The runs you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):"]
-        <> ["  " <> recordLine run | run <- runs]
-        <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
-        <> ["  " <> standingLine v | v <- Map.elems standing]
-    )
+runsFirst :: [QueuedRun] -> AgentState -> Maybe Text
+runsFirst queued state
+  | null queued && null runs = Nothing
+  | otherwise = Just (T.unlines rows)
   where
-    context = factsContext facts
-    issue = contextIssue context
+    rows =
+      [issueHeader issue]
+        <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
+        <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
+        <> [block checksOrigin (T.intercalate "\n" (map checkRow (factsChecks facts)))]
+        <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (runRows queued started)
+        <> section ("The runs that did not start or left no log" <> noResult) (map recordLine unstarted)
+        <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
+        <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
+        <> verdictLines state
+    facts = agentFacts state
+    issue = contextIssue (factsContext facts)
+    runs = factsRuns facts
+    (started, unstarted) = partition hasLog runs
+    unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
+    checkRow check = findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
+    -- how the heading of runs with nothing to cite ends
+    noResult = ", so with no result (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
 
-statusWord :: Status -> Text
-statusWord = \case
-  Dfreview.Types.Check.Pass -> "pass"
-  Dfreview.Types.Check.Fail -> "fail"
-  Dfreview.Types.Check.Unverified -> "unverified"
+-- | A heading with its rows indented under it, or nothing when there are no rows.
+section :: Text -> [Text] -> [Text]
+section _ [] = []
+section heading rows = heading : map ("  " <>) rows
 
--- | One run as the runs pass's message lists it: how it ended, or why it
--- never started.
+-- | One run as the runs pass's message lists it: how it ended ('runText'),
+-- or why it has no result. A run that did not pass says why, as the test
+-- host judged it: a build before the tests can fail a run whose own command
+-- exited 0.
 recordLine :: RunRecord -> Text
 recordLine run =
   recordId run
@@ -183,46 +195,65 @@ recordLine run =
     <> recordRepo run
     <> ended
   where
+    why = recordDetail run
     ended = case recordLog run of
       -- the host's own words, which can quote names the team chose
-      Nothing -> ", not run: " <> dataBlock "test-host" (fromMaybe (recordDetail run) (T.stripPrefix "not run: " (recordDetail run)))
-      Just _ ->
-        ", exit "
-          <> maybe "unknown" (T.pack . show) (recordExit run)
-          <> (if recordTimedOut run then ", timed out" else "")
-          <> ", "
-          <> networkWords (recordNetwork run)
+      Nothing -> ", not run: " <> block "test-host" (fromMaybe why (T.stripPrefix "not run: " why))
+      Just _ -> ", " <> runText run <> ", " <> networkWords (recordNetwork run) <> judged
+    judged = case recordStatus run of
+      Check.Pass -> ""
+      status -> ", " <> enumWord status <> ": " <> block "test-host" why
 
-standingLine :: ItemVerdict -> Text
-standingLine verdict =
-  verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
+-- | The lines of these runs, each as 'recordLine' gives it. Under a run on
+-- LocalNet that started stand the variables that the first pass asked to set
+-- for it, since a test that skips its work can name one of them as missing.
+runRows :: [QueuedRun] -> [RunRecord] -> [Text]
+runRows queued = concatMap rows
+  where
+    rows run = recordLine run : ["  it was given " <> sentenceList given | hasLog run, let given = variablesOf run, not (null given)]
+    variablesOf run = [name <> " from " <> source | asked <- queued, queuedId asked == recordId run, (name, source) <- queuedEnv asked]
 
--- | The refute pass's message: each verdict with its claims.
-refuteFirst
-  :: Dfreview.Verify.Sources.Facts
-  -> Map Text VerifiedClaim
-  -> Map Text ItemVerdict
-  -> Text
-refuteFirst facts claims verdicts =
+-- | A run the earlier pass asked for: its id, its command, or why its
+-- template refuses its arguments, and the repository.
+queuedLine :: QueuedRun -> Text
+queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTemplate run) (queuedArgs run)) <> " on " <> queuedRepo run
+
+-- | The refute pass's message: the runs, each as the runs pass's message
+-- lists it, and the verdicts as they stand.
+refuteFirst :: [QueuedRun] -> AgentState -> Text
+refuteFirst queued state =
   T.unlines
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
-      , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
-      ]
-        <> [verdictLine claims v | v <- Map.elems verdicts]
+    ( [issueHeader (contextIssue (factsContext facts))]
+        <> section "The runs, this review's own and the ones the first pass asked for (read_run_log):" (runRows queued (factsRuns facts))
+        <> ["The verdicts to check, with the claims they cite. Try to break each one. Call confirm_verdict when it stands and revise_verdict when it does not. Then call finish."]
+        <> verdictLines state
     )
   where
-    issue = contextIssue (factsContext facts)
+    facts = agentFacts state
 
-verdictLine :: Map Text VerifiedClaim -> ItemVerdict -> Text
-verdictLine claims verdict =
-  T.unlines
-    [ verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
-    , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
-    ]
+-- | The verdicts as the first messages of the runs pass and the refute pass
+-- show them, in the order of the milestone's items. Each is given as the
+-- model writes it in set_verdict and revise_verdict, with its reason, and
+-- under it what a heads-up looked at, the item's own words and its claims.
+verdictLines :: AgentState -> [Text]
+verdictLines state =
+  concat [shown item verdict | item <- criteriaOf state, Just verdict <- [Map.lookup (criterionId item) (agentVerdicts state)]]
   where
-    claimLine ident = case Map.lookup ident claims of
-      Nothing -> ident
-      Just claim -> ident <> " (" <> claimType (claimInput claim) <> ")"
+    shown item verdict =
+      section
+        (verdictItem verdict <> ": " <> enumWord (verdictVerdict verdict) <> " — " <> verdictReason verdict)
+        ( ["checked: " <> checked | Just checked <- [verdictChecked verdict]]
+            <> ["the item's own words: " <> block "team" (criterionText item)]
+            <> map claimLine (mapMaybe (`Map.lookup` agentClaims state) (verdictClaims verdict))
+        )
+
+-- | A claim as a verdict's lines list it: its id, its type, its standing,
+-- and in a data block its summary and the start of its quote.
+claimLine :: VerifiedClaim -> Text
+claimLine claim =
+  claimId claim <> " (" <> claimType (claimInput claim) <> ", " <> enumWord (claimStanding claim) <> "): " <> block readingOrigin reading
+  where
+    reading = claimSummary claim <> maybe "" ((":\n" <>) . cut 300) (claimQuote claim)
 
 -- The pure end of the passes ----------------------------------------
 

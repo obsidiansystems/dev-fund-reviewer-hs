@@ -5,6 +5,7 @@ module Dfreview.Host.Run
   ( planFolder
   , writePlan
   , runPlan
+  , keepLogs
   ) where
 
 import Control.Monad (forM_)
@@ -21,6 +22,7 @@ import Dfreview.Artifact qualified as Artifact
 import Dfreview.Host.Config (HostConfig (..))
 import Dfreview.Host.Plan (ArtifactText (..), PlanBody (..), parseBody)
 import Dfreview.Host.Queue (PlanRecord (..))
+import Dfreview.Host.Queue.Store (orSay, say)
 import Dfreview.Job.Env (newEnv)
 import Dfreview.Job.Sandbox (sandboxJob)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..), Signed (..))
@@ -75,7 +77,8 @@ digestsOf body =
     ]
 
 -- | Copy the files the signed result names from the session's log folder
--- to the plan's @logs@, where the log route reads them.
+-- to the plan's @logs@, where the log route reads them. One that cannot be
+-- copied is left out, since the signed result stands without it.
 keepLogs :: FilePath -> Signed -> IO ()
 keepLogs folder signed =
   case eitherDecodeStrict' (TE.encodeUtf8 (signedPayload signed)) of
@@ -88,10 +91,11 @@ keepLogs folder signed =
               , folder </> "run" </> "logs" </> name
               ]
             target = folder </> "logs" </> name
+            what = "the log " <> logName logFile <> " could not be kept"
         source <- firstExisting sources
         case source of
-          Nothing -> pure ()
-          Just path -> do
+          Nothing -> say (what <> ": it is not in the session's log folder")
+          Just path -> orSay what $ do
             createDirectoryIfMissing True (folder </> "logs")
             copyFile path target
 

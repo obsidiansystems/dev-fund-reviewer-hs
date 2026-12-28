@@ -1,18 +1,23 @@
 -- | Builds and tests of the delivered code in the test environment.
 --
 -- The review's jobs on GitHub never send the test host a shell command.
--- They send /what/ to run: the delivered commits, and the runs the model
--- asked for as a template with arguments. The host plans the commands
--- itself, with the code at the commit the Fund pins.
+-- They send /what/ to run: the delivered commits, the package versions the
+-- delivery report claims, and the runs the model asked for as a template
+-- with arguments. The host plans the commands itself, with the code at the
+-- commit the Fund pins.
 module Dfreview.Types.Sandbox
   ( Network (..)
   , networkWords
   , RunTemplate (..)
   , QueuedRun (..)
   , queuedIdOf
+  , ownIdOf
+  , subjectOf
   , Plan (..)
   , PlannedRun (..)
+  , Rerun (..)
   , RunRecord (..)
+  , runText
   , LogFile (..)
   , SandboxResult (..)
   , Signature (..)
@@ -22,10 +27,12 @@ module Dfreview.Types.Sandbox
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
-import Dfreview.Json (enumOptions, recordOptions)
-import Dfreview.Types.Check (Status, TestCounts)
-import Dfreview.Types.Milestone (Target)
+import Dfreview.Json (enumOptions, recordOptions, sha1Hex)
+import Dfreview.Types.Check (Status, TestCounts, testWords)
+import Dfreview.Types.Claim (PackageVersion)
+import Dfreview.Types.Milestone (Target (..))
 import GHC.Generics (Generic)
 
 -- | What the build-and-test phase of a run could reach. The fetch phase
@@ -89,6 +96,16 @@ instance FromJSON QueuedRun where parseJSON = genericParseJSON (recordOptions "q
 queuedIdOf :: Int -> Text
 queuedIdOf n = T.pack ("a" <> show n)
 
+-- | The id of a run that the review makes by itself: the kind of its
+-- subject and the start of the subject's digest, such as @repo-1a2b3c4d@.
+ownIdOf :: Text -> Text -> Text
+ownIdOf kind subject = kind <> "-" <> T.take 8 (sha1Hex (TE.encodeUtf8 subject))
+
+-- | What a run of a delivered repository names as its subject: the
+-- repository at its commit, @owner\/name at sha@.
+subjectOf :: Target -> Text
+subjectOf target = targetRepo target <> " at " <> targetSha target
+
 -- | What a review asks the test host to run. The host's result names the
 -- plan by its digest, so a result made for another review, or another
 -- attempt of this one, is not taken for this one.
@@ -99,12 +116,27 @@ data Plan = Plan
   , planDeadline :: UTCTime
   -- ^ No step starts after it.
   , planTargets :: [Target]
+  , planPackages :: [PackageVersion]
+  -- ^ The package versions the delivery report claims, as MS-VERSION
+  -- reads them.
   , planQueued :: [QueuedRun]
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Plan where toJSON = genericToJSON (recordOptions "plan")
 instance FromJSON Plan where parseJSON = genericParseJSON (recordOptions "plan")
+
+-- | Whether a run of the delivery runs once more on LocalNet, when its
+-- failed tests needed what one can give.
+data Rerun
+  = -- | It does, on a LocalNet of this Splice version.
+    RerunOn Text
+  | -- | It does not, for this reason.
+    NoRerun Text
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Rerun
+instance FromJSON Rerun
 
 -- | One run as the host planned it: two shell commands for two containers.
 data PlannedRun = PlannedRun
@@ -114,14 +146,16 @@ data PlannedRun = PlannedRun
   , plannedCommand :: Text
   -- ^ The project's own command, as the comment shows it: @cargo test@.
   , plannedFetch :: Text
-  -- ^ Phase 1, through the proxy: clone at the commit and download
-  -- dependencies without running their scripts.
+  -- ^ Phase 1, through the proxy: clone at the commit, or make an empty
+  -- project, and download dependencies without running their scripts.
   , plannedTest :: Text
   -- ^ Phase 2, with no route out: build and test.
   , plannedSources :: [Text]
   -- ^ The groups of approved hosts phase 1 may reach: @npm@, @rust@.
   , plannedLocalnet :: Maybe Text
   -- ^ The Splice version of the LocalNet that phase 2 runs on, if any.
+  , plannedRerun :: Maybe Rerun
+  -- ^ Only a run that the review makes by itself has one.
   , plannedSkip :: Maybe Text
   -- ^ Why the run is not started at all, if it is not: for example a
   -- project that needs a toolchain the test environment does not have.
@@ -147,12 +181,33 @@ data RunRecord = RunRecord
   , recordNetwork :: Network
   , recordTests :: Maybe TestCounts
   , recordLog :: Maybe LogFile
-  -- ^ 'Nothing' for a run that never started.
+  -- ^ 'Nothing' for a run that never started, or whose log could not be
+  -- written.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON RunRecord where toJSON = genericToJSON (recordOptions "record")
 instance FromJSON RunRecord where parseJSON = genericParseJSON (recordOptions "record")
+
+-- | How a run ended, in the comment's words: its exit, whether its time
+-- limit ended it, and its test counts, or that a test command that reported
+-- no error printed none. A run's line, the summary of its @RUN_RESULT@ claim
+-- and the messages to the model use these words.
+runText :: RunRecord -> Text
+runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
+  where
+    end = case recordExit record of
+      Just n -> "exit " <> T.pack (show n)
+      Nothing -> "no exit code"
+    counts = case recordTests record of
+      Just tests -> ", " <> testWords tests
+      Nothing
+        | recordExit record == Just 0, testCommand -> ", no test was counted"
+        | otherwise -> ""
+    -- the exit is that of the last command, where a script or a target stands
+    -- in quotes, as in @npm run 'test:e2e'@ or sbt's @'core/test'@
+    testCommand = any isTest (T.split (`elem` (" ':/" :: String)) (snd (T.breakOnEnd "&& " (recordCommand record))))
+    isTest word = word == "test" || word == "pytest"
 
 -- | A log the host kept, by name, with the digest it signed.
 data LogFile = LogFile

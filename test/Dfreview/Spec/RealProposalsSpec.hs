@@ -1,5 +1,6 @@
 -- | The criteria of milestones, compared with expected readings that are
--- kept as fixtures.
+-- kept as fixtures. The fields of a proposal's header are read from the
+-- same texts.
 --
 -- Each named file of @test\/fixtures\/proposals\/@ holds a proposal with
 -- the criteria expected of each of its milestones, or an issue body with
@@ -22,9 +23,11 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Markdown (plain)
 import Dfreview.Spec.Find (findSection)
 import Dfreview.Spec.Milestone (Reading (..), bodyReading, milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
+import Dfreview.Spec.Proposal.File (championLines, organizationLine)
 import Dfreview.Spec.Sections (layoutOf)
 import Dfreview.Spec.Title (milestoneOf)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
@@ -177,6 +180,10 @@ caseFiles = ["cases-proposals", "cases-bodies"]
 fixturePath :: String -> FilePath
 fixturePath name = "test/fixtures/proposals/" <> name <> ".json"
 
+-- | The text of a fixture of one proposal.
+proposalOf :: String -> IO Text
+proposalOf name = either fail (pure . fixtureText) =<< eitherDecodeFileStrict' (fixturePath name)
+
 spec :: Spec
 spec = do
   listed <- runIO (eitherDecodeFileStrict' (fixturePath "differences"))
@@ -196,6 +203,14 @@ spec = do
         Right fixtures -> forM_ (fixtures :: [Fixture]) $ \fixture -> do
           let name = fromMaybe "unnamed" (fixtureName fixture)
           describe (T.unpack name) (fixtureSpec known name fixture)
+  describe "the header of real proposals" $ do
+    it "reads the champion from its own line alone where ten labels share one paragraph" $ do
+      text <- proposalOf "dev-fund-reviewer"
+      [champion] <- pure [plain line | Just line <- map (T.stripPrefix "**Champion:** ") (T.lines text)]
+      championLines text `shouldBe` [champion]
+    it "reads the organization in a table row Org and on its own line of a paragraph" $ do
+      organizations <- mapM (fmap organizationLine . proposalOf) ["nodejumper-rust-sdk", "unlockit-concordia", "x402-protocol-integration", "bitsafe-decentralization-manager", "dev-fund-reviewer"]
+      organizations `shouldBe` map Just ["NODEJUMPER", "Unlockit", "FTP", "BitSafe", "Obsidian Systems and FTP"]
 
 -- | One example for each milestone of a proposal, or one for an issue body.
 fixtureSpec :: Map Text Text -> Text -> Fixture -> Spec

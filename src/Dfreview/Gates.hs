@@ -17,19 +17,22 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (UTCTime)
-import Dfreview.Config (Root, rootFile)
-import Dfreview.Gates.Champion (ChampionFacts (..), championGate, gather)
+import Dfreview.Board (BoardRead)
+import Dfreview.Board.GitHub (readForGates)
+import Dfreview.Config (Root, loadBoardConfig, rootFile)
+import Dfreview.Gates.Champion (ChampionFacts (..), championGate, commentSigns)
 import Dfreview.Gates.Config (GateEntry (..), GateList (..), knownGateIds, knownGateTitle, parseGateList)
 import Dfreview.Gates.Deps (depsGate)
 import Dfreview.Gates.Deps.Find (findLinkedPrs, findPriorRefs)
 import Dfreview.Gates.Deps.Settings (compileDepsSettings)
-import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings, LinkedPr (..), PriorIssue (..), PriorRef (..))
-import Dfreview.Gates.Facts (readBlockers, readIssueFor, readLinkedPr, readOpenPulls, sectionTextOf)
+import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings (..), PriorRef)
+import Dfreview.Gates.Facts (readBlockers, readLinkedPrs, readOpenPulls, readPriors, readProposalLabels, sectionTextOf)
 import Dfreview.Gates.Vote (voteGate)
 import Dfreview.Gates.Vote.Types (VoteFacts (..))
-import Dfreview.GitHub (Comment, GitHub, Issue (..), Pull (..), getPull)
+import Dfreview.GitHub (Comment, GitHub, Issue (..))
+import Dfreview.Text (failureLine)
 import Dfreview.Types.Gate (GateResult (..), unknownGate)
-import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment (..), Spec (..), reportTime)
+import Dfreview.Types.Milestone (Criterion (..), ReportComment, Spec (..), reportTime)
 import Dfreview.Types.People (People)
 import System.Directory (doesFileExist)
 
@@ -37,6 +40,9 @@ data GateEnv = GateEnv
   { gateRoot :: Root
   , gateGitHub :: GitHub
   , gateIssue :: Issue
+  , gateBoard :: Maybe BoardRead
+  -- ^ The board as an earlier job read it. The gates read it themselves
+  -- when no job did.
   , gateComments :: [Comment]
   , gateSpec :: Spec
   , gateDelivery :: [ReportComment]
@@ -70,7 +76,7 @@ readGateList root = do
     else do
       outcome <- try (TIO.readFile path)
       pure $ case outcome of
-        Left (err :: SomeException) -> Left (T.pack (takeWhile (/= '\n') (show err)))
+        Left (err :: SomeException) -> Left (failureLine err)
         Right text -> parseGateList text
 
 -- | Each entry with whether its id was already seen earlier in the list.
@@ -98,7 +104,7 @@ runEntry env (entry, repeated)
       outcome <- try (runGate env entry)
       pure $ case outcome of
         Left (err :: SomeException) ->
-          unknownGate ident title (T.pack (takeWhile (/= '\n') (show err)) <> ".")
+          unknownGate ident title (failureLine err <> ".")
         Right result -> result
   where
     ident = gateEntryId entry
@@ -117,30 +123,31 @@ runGate env entry = case gateEntryId entry of
 
 -- | The champion gate's facts: the board, the comments, the report.
 championFacts :: GateEnv -> IO ChampionFacts
-championFacts env =
-  gather
-    (gateGitHub env)
-    (gateRoot env)
-    (gateIssue env)
-    (gateComments env)
-    (gateDelivery env)
-    (gateChampions env)
-    (Just (gateGrantees env))
+championFacts env = do
+  board <- maybe readNow pure (gateBoard env)
+  pure
+    ChampionFacts
+      { champChampions = gateChampions env
+      , champBoard = board
+      , champLatestReport = latestReport (gateDelivery env)
+      , champComments = commentSigns (gateComments env)
+      , champGrantees = Just (gateGrantees env)
+      }
+  where
+    readNow = do
+      config <- loadBoardConfig (gateRoot env)
+      readForGates (gateGitHub env) config (issueNumber (gateIssue env))
 
 -- | The vote gate's facts: the issue's labels and comments, and the
 -- proposal PR's labels.
 voteFactsOf :: GateEnv -> IO VoteFacts
 voteFactsOf env = do
-  pr <- case specProposal (gateSpec env) of
-    Nothing -> pure Nothing
-    Just proposal -> do
-      answer <- getPull (gateGitHub env) fundRepoName (proposalPr proposal)
-      pure (either (const Nothing) Just answer)
+  proposalLabels <- readProposalLabels (gateGitHub env) (gateIssue env) (specProposal (gateSpec env))
   pure
     VoteFacts
       { voteFactsLabels = issueLabels (gateIssue env)
       , voteFactsComments = Just (gateComments env)
-      , voteFactsProposalPr = (\p -> (pullUrl p, pullLabels p)) <$> pr
+      , voteFactsProposalLabels = proposalLabels
       , voteFactsLatestReport = latestReport (gateDelivery env)
       }
 
@@ -164,17 +171,19 @@ depsFactsOf env = do
     Just settings -> do
       openPulls <- readOpenPulls (gateGitHub env)
       blockers <- readBlockers (gateGitHub env) (issueNumber (gateIssue env))
-      priors <- mapM (priorRead env) (priorRefsOf env settings)
-      linked <- mapM (linkedRead env) (linkedLinksOf env settings)
+      priors <- readPriors (gateGitHub env) (gateIssue env) (priorRefsOf env settings)
+      let spec = gateSpec env
+          found = findLinkedPrs settings (specProposal spec) (map criterionText (specCriteria spec)) (gateDelivery env)
+      linked <- readLinkedPrs (gateGitHub env) (depsMaxPrLinks settings) found
       pure
         DepsFacts
           { depsFactIssue = gateIssue env
-          , depsFactProposal = specProposal (gateSpec env)
+          , depsFactProposal = specProposal spec
           , depsFactOpenPulls = openPulls
           , depsFactPriors = priors
           , depsFactBlockers = blockers
           , depsFactLinked = linked
-          , depsFactCriteria = specCriteria (gateSpec env)
+          , depsFactCriteria = specCriteria spec
           , depsFactReports = gateDelivery env
           }
 
@@ -192,9 +201,6 @@ compiledDeps env = do
 
 -- Small helpers over the environment ------------------------------------
 
-fundRepoName :: Text
-fundRepoName = "canton-foundation/canton-dev-fund"
-
 latestReport :: [ReportComment] -> Maybe UTCTime
 latestReport [] = Nothing
 latestReport reports = Just (maximum (map reportTime reports))
@@ -202,7 +208,7 @@ latestReport reports = Just (maximum (map reportTime reports))
 -- | The prior milestones the proposal's section and the issue body name.
 priorRefsOf :: GateEnv -> DepsSettings -> [PriorRef]
 priorRefsOf env settings =
-  findPriorRefs settings (texts ++ [issueText])
+  findPriorRefs settings (gateIssue env) (texts ++ [issueText])
   where
     sectionTexts =
       [ text
@@ -211,42 +217,3 @@ priorRefsOf env settings =
       ]
     texts = map ("proposal",) sectionTexts
     issueText = ("issue", issueBody (gateIssue env))
-
--- | One prior milestone reference, with the issue GitHub names for it.
-priorRead :: GateEnv -> PriorRef -> IO (Either Text (PriorRef, [PriorIssue]))
-priorRead env ref = case priorIssueNumber ref of
-  Just number -> do
-    answer <- readIssueFor (gateGitHub env) number
-    pure (fmap (\issue -> (ref, [toPriorIssue issue])) answer)
-  Nothing -> pure (Right (ref, []))
-
--- | The issue of a prior milestone, as the check reads it.
-toPriorIssue :: Issue -> PriorIssue
-toPriorIssue issue =
-  PriorIssue
-    { priorIssueNum = issueNumber issue
-    , priorIssueUrl = issueUrl issue
-    , priorIssueState = if issueOpen issue then "open" else "closed"
-    , priorIssueLabels = issueLabels issue
-    }
-
--- | The PR addresses in the milestone's criteria and delivery report.
-linkedLinksOf :: GateEnv -> DepsSettings -> [(Text, Text, Int, Bool)]
-linkedLinksOf env settings = findLinkedPrs settings lines'
-  where
-    lines' =
-      map criterionText (specCriteria (gateSpec env))
-        ++ concatMap (T.lines . reportBody) (gateDelivery env)
-
--- | One linked PR address, with GitHub's answer for it.
-linkedRead :: GateEnv -> (Text, Text, Int, Bool) -> IO (Text, Either Text [LinkedPr])
-linkedRead env (owner, repo, number, onCriterionLine) = do
-  answer <- readLinkedPr (gateGitHub env) owner repo number
-  let placed = case answer of
-        Left why -> Left why
-        Right pr ->
-          Right [pr{linkedPrInCriteria = onCriterionLine, linkedPrOnCriterionLine = onCriterionLine}]
-  pure
-    ( owner <> "/" <> repo <> "#" <> T.pack (show number)
-    , placed
-    )

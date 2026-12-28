@@ -22,7 +22,9 @@ module Dfreview.Sandbox.Localnet.Attach
   ( AttachConfig (..)
   , Attached (..)
   , attachLocalnet
+  , runServices
   , runHosts
+  , loopbackNames
   , connectArgs
   , helperArgs
   , probeProblem
@@ -32,18 +34,17 @@ module Dfreview.Sandbox.Localnet.Attach
 
 import Control.Exception (finally)
 import Control.Monad (forM_)
-import Data.ByteString qualified as BS
 import Data.Char (isDigit)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Dfreview.Process (cmd, output)
-import Dfreview.Sandbox.Docker (InternalNetwork (..), containerRemoveArgs, runDocker)
+import Data.Time (UTCTime)
+import Dfreview.Process (cmd)
+import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, inTime, readLog, runDocker, windowEnded)
 import Dfreview.Sandbox.Localnet.Provision (Provisioned, localnetEnv, parseProvision, provisionEnv)
-import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
-import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist)
+import Dfreview.Sandbox.Names (Labels, labelArgs, projectFilter, sliceName)
+import Dfreview.Steps (andThen, orWhy)
+import System.Directory (copyFile, createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
 
@@ -92,9 +93,13 @@ runHosts subnet = do
   pure
     ( [("canton", base <> ".11"), ("splice", base <> ".12"), ("nginx", base <> ".13")]
         <> [ (name <> ".localhost", "127.0.0.1")
-           | name <- ["wallet", "scan", "sv", "ans", "json-ledger-api", "grpc-ledger-api", "canton"]
+           | name <- loopbackNames
            ]
     )
+
+-- | The names of 'runHosts' on loopback, each without its @.localhost@.
+loopbackNames :: [Text]
+loopbackNames = ["wallet", "scan", "sv", "ans", "json-ledger-api", "grpc-ledger-api", "canton"]
 
 -- | The services that join the run network.
 runServices :: [Text]
@@ -172,19 +177,21 @@ localnetPrelude = "sh /dfr/localnet/forwarders.sh && set -a && . /dfr/localnet/l
 
 -- | Put the three services on the run network, check the network from
 -- inside, create the test parties, and write what a run reads. 'Left'
--- says why no run may use this LocalNet.
-attachLocalnet :: AttachConfig -> IO (Either Text Attached)
-attachLocalnet config = case runHosts (internalSubnet network) of
+-- says why no run may use this LocalNet. Joining the run network, the
+-- probe and provisioning wait no longer than the session's end, and none of
+-- them starts after it.
+attachLocalnet :: Commands -> UTCTime -> AttachConfig -> IO (Either Text Attached)
+attachLocalnet commands end config = case runHosts (internalSubnet network) of
   Nothing -> pure (Left "the run network's subnet is not one the session numbers")
   Just hosts ->
     internalProblem [attachProject config, internalName network] `andThen` \() ->
       connectServices hosts `andThen` \() ->
-        postgresAddress `andThen` \postgres -> do
-          prepareScripts
-          runProbe hosts postgres `andThen` \() ->
-            runProvision hosts `andThen` \provisioned -> do
-              writeRunDir provisioned
-              pure (Right Attached{attachedNetwork = internalName network, attachedHosts = hosts, attachedDir = runDir config})
+        postgresAddress `andThen` \postgres ->
+          orWhy "the scripts that check it could not be copied" prepareScripts `andThen` \() ->
+            runProbe hosts postgres `andThen` \() ->
+              runProvision hosts `andThen` \provisioned ->
+                orWhy "the files that a run on it reads could not be written" (writeRunDir provisioned) `andThen` \() ->
+                  pure (Right Attached{attachedNetwork = internalName network, attachedHosts = hosts, attachedDir = runDir config})
   where
     network = attachRunNetwork config
 
@@ -192,24 +199,15 @@ attachLocalnet config = case runHosts (internalSubnet network) of
     -- are read back: both networks must have no route out and give the
     -- host no address on their bridge.
     internalProblem names = do
-      answers <- mapM (\name -> (,) name <$> output (cmd "docker" ["network", "inspect", "-f", inspectFormat, T.unpack name])) names
+      answers <- mapM (\name -> (,) name <$> commandsOutput commands (cmd "docker" ["network", "inspect", "-f", inspectFormat, T.unpack name])) names
       pure $ case [name | (name, answer) <- answers, answer /= Just "true true"] of
         [] -> Right ()
         name : _ -> Left ("the network " <> name <> " is not internal with no host address on its bridge")
     inspectFormat = "{{.Internal}} {{index .Options \"com.docker.network.bridge.inhibit_ipv4\"}}"
 
     containerOf service =
-      output
-        ( cmd
-            "docker"
-            [ "ps"
-            , "-q"
-            , "--filter"
-            , "label=com.docker.compose.project=" <> T.unpack (attachProject config)
-            , "--filter"
-            , "label=com.docker.compose.service=" <> T.unpack service
-            ]
-        )
+      commandsOutput commands . cmd "docker" $
+        ["ps", "-q"] <> projectFilter (attachProject config) <> ["--filter", "label=com.docker.compose.service=" <> T.unpack service]
 
     connectServices hosts = go runServices
       where
@@ -217,8 +215,8 @@ attachLocalnet config = case runHosts (internalSubnet network) of
         go (service : rest) = do
           found <- containerOf service
           case (found, lookup service hosts) of
-            (Just container, Just address) | singleId container -> do
-              (code, _) <- runDocker (connectArgs (internalName network) address container) 60 "/dev/null"
+            (Just container, Just address) | singleId container -> inTime end 60 late $ \seconds -> do
+              (code, _) <- runDocker commands (connectArgs (internalName network) address container) seconds "/dev/null"
               if code == Just 0 then go rest else pure (Left (service <> " could not join the run network"))
             _ -> pure (Left ("LocalNet has no " <> service <> " container"))
 
@@ -229,7 +227,7 @@ attachLocalnet config = case runHosts (internalSubnet network) of
       case found of
         Just container | singleId container -> do
           let format = "{{(index .NetworkSettings.Networks \"" <> T.unpack (attachProject config) <> "\").IPAddress}}"
-          address <- output (cmd "docker" ["inspect", "-f", format, T.unpack container])
+          address <- commandsOutput commands (cmd "docker" ["inspect", "-f", format, T.unpack container])
           pure $ case address of
             Just found' | ipv4 found' -> Right found'
             _ -> Left "the address of LocalNet's Postgres could not be read"
@@ -242,31 +240,37 @@ attachLocalnet config = case runHosts (internalSubnet network) of
         setFileMode (binDir config </> script) 0o755
       setFileMode (binDir config) 0o755
 
+    -- The probe checks that the host cannot be reached at its own address,
+    -- so that address must be known too.
     runProbe hosts postgres = do
-      route <- output (cmd "ip" ["-4", "route", "get", "1.1.1.1"])
-      let gateway = maybe "-" (<> ".1") (T.stripSuffix ".0/24" (internalSubnet network))
-          hostAddress = fromMaybe "-" (route >>= routeSource)
-      (code, out) <- helper hosts "probe" ["/dfr/bin/probe.sh", postgres, gateway, hostAddress] 120
-      pure (maybe (Right ()) Left (probeProblem code out))
+      route <- commandsOutput commands (cmd "ip" ["-4", "route", "get", "1.1.1.1"])
+      -- a /24, since runHosts takes no other
+      let gateway = T.replace ".0/24" ".1" (internalSubnet network)
+      case route >>= routeSource of
+        Nothing -> pure (Left "the host's own address could not be read")
+        Just hostAddress ->
+          helper hosts "probe" ["/dfr/bin/probe.sh", postgres, gateway, hostAddress] 120 `andThen` \(code, out) ->
+            pure (maybe (Right ()) Left (probeProblem code out))
 
-    runProvision hosts = do
-      (code, out) <- helper hosts "provision" ["/dfr/bin/provision.sh"] 360
-      pure $ case parseProvision out of
-        Left why -> Left why
-        Right provisioned
-          | code == Just 0 -> Right provisioned
-          | otherwise -> Left "provisioning did not end cleanly"
+    runProvision hosts =
+      helper hosts "provision" ["/dfr/bin/provision.sh"] 360 `andThen` \(code, out) ->
+        pure $ case parseProvision out of
+          Left why -> Left why
+          Right provisioned
+            | code == Just 0 -> Right provisioned
+            | otherwise -> Left "provisioning did not end cleanly"
 
     -- One helper container: its output is kept as a log of the session,
     -- and the container is removed whatever became of it.
-    helper hosts role command seconds = do
+    helper hosts role command limit = inTime end limit late $ \seconds -> do
       let logFile = attachLogDir config </> ("localnet-" <> T.unpack role <> ".log")
       (code, _) <-
-        runDocker (helperArgs config hosts role command) seconds logFile
-          `finally` runDocker (containerRemoveArgs (helperName config role)) 60 "/dev/null"
-      present <- doesFileExist logFile
-      out <- if present then TE.decodeUtf8Lenient <$> BS.readFile logFile else pure ""
-      pure (code, out)
+        runDocker commands (helperArgs config hosts role command) seconds logFile
+          `finally` runDocker commands (containerRemoveArgs (helperName config role)) 60 "/dev/null"
+      out <- readLog logFile
+      pure (Right (code, out))
+
+    late = windowEnded <> " before it was ready"
 
     writeRunDir :: Provisioned -> IO ()
     writeRunDir provisioned = do
@@ -281,9 +285,3 @@ attachLocalnet config = case runHosts (internalSubnet network) of
 -- container matched.
 singleId :: Text -> Bool
 singleId found = not (T.null found) && length (T.words found) == 1
-
--- | Go on with the next step when this one worked.
-andThen :: IO (Either Text a) -> (a -> IO (Either Text b)) -> IO (Either Text b)
-andThen step next = step >>= either (pure . Left) next
-
-infixr 1 `andThen`

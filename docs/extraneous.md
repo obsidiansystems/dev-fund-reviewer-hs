@@ -2,7 +2,7 @@
 
 `docs/comparison.md` marks some features of FTP's prototype as extraneous: the approved proposal does not ask for them, and they do not protect the review enough to justify their cost. This page argues each case. `docs/parity-plan.md` covers everything else the Haskell bot lacks.
 
-Each entry says what the feature did, what it cost, why the bot does not need it, what covers the risk it guarded against, and what evidence would change the judgement. Three entries are marked **arguable** (the gates-only refresh in entry 3, entry 7 and entry 16): the case for dropping them is weaker, and they should be the first to revisit.
+Each entry says what the feature did, what it cost, why the bot does not need it, what covers the risk it guarded against, and what evidence would change the judgement. Two entries are marked **arguable** (the gates-only refresh in entry 3, and entry 7): the case for dropping them is weaker, and they should be the first to revisit. Entry 16 was the third, and its cheap form is back.
 
 Quotes marked P are from the approved proposal. Line counts are of the prototype's source, without tests.
 
@@ -24,21 +24,21 @@ The same reasoning recurs, so it is stated once here:
 
 - **What it did:** `held.ts` (1,525), `page.ts` (825), `pages.ts`, the page recorder and watcher (485) and an emoji table. For every text the model reads, the bot fetched GitHub's HTML of it, aligned its own reading word by word with the page, and removed words the page does not show.
 - **Why extraneous:** this was a check of the hand-written parser against the real renderer. With GitHub's own parser there is nothing left to check against. It also cost a rendering request per text and depended on the exact HTML GitHub emits, which changes without notice: the recorder and watcher existed to detect that.
-- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments, unused link definitions, invisible characters. Text reaches the model with those removed.
+- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments and the invisible characters it names. Markdown reaches the model without its HTML comments, and every text without its invisible characters.
 - **What would change this:** the same evidence as entry 1.
 
 ## 3. Deferred runs, gates-only refreshes and merging cancelled runs
 
 - **What they did:** a run over the prototype's global daily cap was stored in the bot's state and started by the next daily pass. When a gate's inputs changed but the report had not, the daily pass re-ran only the gates and rewrote that part of the comment. When a newer event cancelled a queued run, the newer run took over the older one's starters and trigger. About 500 lines across `trigger.ts`, `route.ts` and `start.ts`, plus state fields.
-- **Why extraneous:** P: "A daily pass catches any report the bot missed and skips unchanged ones." The proposal's rule is simple: a changed report is reviewed, an unchanged one is skipped. A deferred run is unnecessary because the daily pass already finds a report that has no review. Merging cancelled runs only affects which names the report credits for starting it. These three features are also why the prototype states its trigger rules three times.
-- **What covers the risk:** a refused run gets a status line that says why. A listed reviewer can rerun at any time with the label or `/verify`, without limit.
+- **Why extraneous:** P: "A daily pass catches any report the bot missed and skips unchanged ones." The proposal's rule is simple: a changed report is reviewed, an unchanged one is skipped. A deferred run is unnecessary because the daily pass already finds a report that has no review. Merging cancelled runs mostly affects which names the report credits for starting it. One part is back, since without it a request was lost. When a newer run cancels one that waited for a listed reviewer's `/verify`, its start does what that `/verify` asks (`Job.Start`). It reads the `/verify` from the issue's comments, so the state has no field for it. These three features are also why the prototype states its trigger rules three times.
+- **What covers the risk:** a refused run gets a status line that says why. A listed reviewer can rerun at any time with the label or `/verify`, within the bot's limit on the reviews of a day.
 - **Arguable: the gates-only refresh.** Without it, the gate lines of a posted review go stale: if the champion endorses a day after the review, the comment still says the gate is not passed until someone reruns. If reviewers find that misleading in practice, the cheap fix is to have the daily pass rerun the whole review when the gate hash changes, not to bring back a second kind of run.
 
 ## 4. Grantees by commit authorship
 
 - **What it did:** a report author who was not otherwise known as a grantee was accepted if they had committed to a repository the merged proposal links (`grantees.ts`, about 200 lines with contributor paging).
 - **Why extraneous:** it is a guess about identity made from data the team controls. Commit author fields are free text, and a linked repository may have many outside contributors. The proposal names three sources of authority: the grantee, listed reviewers, and lists in the Fund's repository.
-- **What covers the risk:** the proposal PR's author and commit authors, `grantees.yml`, and `/verify @login` by a listed reviewer. A report from an unknown account gets a status line telling the team what to do.
+- **What covers the risk:** the proposal PR's author and commit authors, `grantees.yml`, and `/verify @login` by a listed reviewer or the milestone's champion. A report from an unknown account gets a status line telling the team what to do while the grantee set has no report on the issue and the bot comment shows no review running and has room for the line.
 - **What would change this:** many first reports arriving from accounts that are none of these, so that reviewers spend real time linking them. Question 13 asks the committee.
 
 ## 5. MS-DEADLINE, REF-QUOTE, RULES-STALE, the coverage report and the local Markdown report
@@ -68,20 +68,20 @@ The same reasoning recurs, so it is stated once here:
 - **What they did:** `verify/wording.ts` (1,176 lines) checked each sentence the bot writes: a table of look-alike Unicode characters, grammar to tell "works" the verb from "works" the noun, dash rules and guards against slow regular expressions. `verify/absence.ts` (949 lines) proved a name absent from code using per-language comment lexers, down to JavaScript regex literals.
 - **Why extraneous:** the rule is P: "The report never recommends approval." The threat is that hidden text makes the model write a recommendation that slips past a word list by using look-alike letters. That requires the model to follow an injected instruction and to encode its output, in a sentence of at most 200 characters, shown beside its sources, to a reviewer who knows the bot does not decide. FTP's triage rates the file as 25% essential and calls the rest "adversarial paranoia".
 - **What covers the risk:** a list of banned words and phrases, a ban on links and mentions, and escaping of everything posted. C6 of the parity plan adds Unicode NFKC folding, which covers most look-alikes in a few lines.
-- **For the absence search:** a name that appears only in a comment is still reported as present, with its line. The reviewer sees where. Lexing eleven languages to say "absent" more often adds little.
+- **For the absence search:** a name that appears only in a comment a reader sees is still reported as present, with its line. The reviewer sees where. Lexing eleven languages to say "absent" more often adds little.
 - **What would change this:** a posted report in which a banned word got through.
 
 ## 9. Per-language comment masking, Git LFS and `export-ignore` in the README-settings check
 
 - **What it did:** most of `milestone/names.ts` (3,751 lines): masking comments and strings in a dozen languages (Ruby and PHP here-documents, Groovy slashy strings, Nix strings, `#if 0`), 2,000 lines of readers of how each ecosystem reads a setting, and reconciliation of the downloaded archive with `.gitattributes`, LFS pointers and `export-ignore`.
-- **Why extraneous:** P asks for one check, "whether the README's settings match the code". A whole-word search for each documented name in source files answers it. Masking comments changes the answer only when a setting is named in a comment and nowhere else, and LFS matters only when source code is stored in LFS. FTP's triage rates the file as 15% essential.
+- **Why extraneous:** P asks for one check, "whether the README's settings match the code". A whole-word search for each documented name in source files answers it, except in a file that reads the name only with a prefix, as `CANTON_TEST_CLIENT_ID` for `CLIENT_ID`, and writes it short in a message; such a file is passed over. Masking comments changes the answer only when a setting is named in a comment and nowhere else, and LFS matters only when source code is stored in LFS. FTP's triage rates the file as 15% essential.
 - **What covers the risk:** the check reports where it found each name, so a reviewer can see a hit in a comment.
 - **What would change this:** Phase E of the parity plan compares this check's results on real deliveries. A pattern of wrong results there justifies a narrow fix for that language.
 
 ## 10. The test host rebuilding and comparing every command
 
 - **What it did:** the jobs on GitHub sent the host a plan containing shell commands. The host planned the same runs again from the same inputs and ran a step only if its own command was identical (`host/rebuild.ts`, 293 lines, plus the plan's command fields).
-- **Why extraneous:** it defended against a design choice. In the Haskell bot the plan carries no commands: only delivered commits and runs named by template and arguments. The host builds every command itself, so there is nothing to compare, and the property holds by construction: "the test host is never sent a command".
+- **Why extraneous:** it defended against a design choice. In the Haskell bot the plan carries no commands: only delivered commits, claimed package versions and runs named by template and arguments. The host builds every command itself, so there is nothing to compare, and the property holds by construction: "the test host is never sent a command".
 - **What would change this:** nothing; this is strictly simpler and at least as strong.
 
 ## 11. The refused-variable table, the hand-built certificate and the YAML-subset checker
@@ -112,15 +112,15 @@ The same reasoning recurs, so it is stated once here:
 
 The prototype has 222,000 lines of tests, 2.4 times its source. Most of them pin the features above: exact wording of notes, the parser against recorded pages, each refusal string. They do not transfer, because the code they pin is gone. The Haskell tests (8,200 lines) cover pure functions whose behaviour a caller would notice.
 
-That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
+That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: more parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
 
-## 16. The cited line of a requested run — arguable
+## 16. The cited line of a requested run — back in its cheap form
 
 - **What it did:** every run the model asked for named a file and a line of the delivered repository, and each argument of the run had to appear on that line: the flags of `cargo run`, the make target, the script's path and its arguments. The test host built the command again from that line (about 500 lines of `agent/runs.ts`, and most of `host/rebuild.ts`).
 - **Why it was dropped:** it guarded two things. The first was the command line, which here is a fixed template whose arguments code checks, so no line is needed to make it safe. The second was that the bot runs what the team says to run, not what the model picks. A run the model picks cannot hurt the delivery's verdicts easily: a run that exits with an error is reported as "could not be verified", never as a finding against the delivery, unless its own tests fail or its code does not compile (`Sandbox.Output.classify`). A run that passes without counted tests is supporting evidence only.
 - **What covers the risk:** a script must be a file of the repository at the delivered commit, a make target must have a rule in the root Makefile, and the review's comment shows each command that ran.
-- **Why this is arguable:** the proposal says the bot "follows the team's build, test and demo steps". Without a cited line, nothing in code ties a requested run to a step the team described; only the tool's description asks the model to do so. A model that runs a script the team never mentioned, whose tests fail, produces a real but unasked-for finding.
-- **What would bring it back, cheaply:** one pure check in `request_run` that each argument appears as a word on a line the model cites, with the citation kept in the run's record. It does not need the host to rebuild anything.
+- **Why it is back:** the proposal says the bot "follows the team's build, test and demo steps". Without a cited line, only the tool's description asked the model to do so, and a run of a script the team never mentioned could give a real but unasked-for finding when its tests failed.
+- **What is back:** one pure check in `request_run` (`Agent.Tools.Decide.citedStep`). A run with arguments cites one line of a file of its repository, of the delivery report, of a later comment of the team's or of the proposal, numbered as a claim on it is, and each argument must be a word of that line as a reader sees it, as must a name of its tool, for a shell script its path. A run without arguments is the toolchain's own command and cites none. The citation is kept in `investigate.json` by the run's id, and the run's line in the comment names it. The plan is unchanged, and the host rebuilds nothing.
 
 ## Summary
 
@@ -128,7 +128,7 @@ That is not an argument that the Haskell bot is tested enough; it is not. The mi
 |---|---|---|
 | Markdown parser, HTML tokenizer, tables | 8,000 | Extraneous: use GitHub's parser |
 | Holding texts to GitHub's page | 2,900 | Extraneous: checked the hand-written parser |
-| Deferred runs, cancelled-run merging | 400 | Extraneous |
+| Deferred runs, cancelled-run merging | 400 | Extraneous, but for a listed reviewer's waiting `/verify` |
 | Gates-only refresh | 150 | Arguable: gate lines can go stale |
 | Grantees by commit authorship | 200 | Extraneous: `/verify @login` |
 | MS-DEADLINE, REF-QUOTE, RULES-STALE, coverage, local report | 1,500 | Extraneous |
@@ -141,4 +141,4 @@ That is not an argument that the Haskell bot is tested enough; it is not. The mi
 | Byte accounting of logs | 700 | Extraneous; T14 remains open in both |
 | Guard file-name folding and Git plumbing | 1,200 | Extraneous |
 | Pre-flight, schemas, `check-step`, HTTP cache | 2,300 | Extraneous |
-| The cited line of a requested run | 800 | Arguable: nothing ties a run to a described step |
+| The cited line of a requested run | 800 | Back in its cheap form: each argument a word of a cited line |

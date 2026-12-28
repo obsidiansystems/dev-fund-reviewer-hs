@@ -1,26 +1,33 @@
 -- | The status line of the bot's comment: who started the run, how it came,
--- when, and where the run is.
+-- when, and where the run is, or that a delivery report's author is not
+-- linked to the grant.
 --
--- The writer posts the line the start prepares; nothing else writes it.
+-- The writer posts the line the start prepares, and the line for a report
+-- by an account not linked to the grant; nothing else writes it.
 module Dfreview.Trigger.Status
   ( statusLine
+  , unlinkedLine
+  , reviewerOrChampion
+  , whoCanVerify
   , statusLineOf
+  , reviewRunning
   , withStatusLine
   , withStatusAndState
   ) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.State (withState)
-import Dfreview.Text (minute)
-import Dfreview.Types.Run (Mode (..), RunInfo (..), triggerWords)
+import Dfreview.Text (code, minute)
+import Dfreview.Types.Run (Mode (..), RunInfo (..), runLink, triggerWords)
 import Dfreview.Types.State (BotState)
 
 -- | The status line a run writes into the bot comment, the line after the
 -- state line: who started it, how it came, when, and where the run is.
-statusLine :: RunInfo -> Maybe Text -> Text
-statusLine run url =
+statusLine :: RunInfo -> Text
+statusLine run =
   "**Status:** "
     <> what
     <> " started "
@@ -37,18 +44,44 @@ statusLine run url =
     who = case runStarter run of
       Nothing -> "by the " <> triggerWords (runTrigger run)
       Just login -> "by `" <> login <> "` (" <> triggerWords (runTrigger run) <> ")"
-    place
-      | runLocal run = "run " <> runNamedNoLink <> ", a local run outside GitHub Actions"
-      | Just url' <- url = "run [" <> runNamedNoLink <> "](" <> url' <> ")"
-      | otherwise = "run " <> runNamedNoLink
-    runNamedNoLink = T.pack (show (runId run))
+    place = fromMaybe ("run " <> T.pack (show (runId run)) <> ", a local run outside GitHub Actions") (runLink run)
 
--- | The status line the bot comment shows while a review runs, or empty
--- when the body has none where one stands.
+-- | The status line for a delivery report by an account not linked to the
+-- grant, with who can link it when a @/verify@ that names the account
+-- would. The login and the command are code, so that nobody is tagged.
+unlinkedLine :: Text -> Maybe Text -> Text
+unlinkedLine login linker = T.unwords (found : advice)
+  where
+    found = "A delivery report by " <> code login <> " was found. This account is not linked to the grant."
+    advice =
+      [ "A " <> who <> " can link it and start the review with " <> code ("/verify @" <> login) <> "."
+      | Just who <- [linker]
+      ]
+
+-- | Who besides the grantee can use @/verify@, without the article, in a
+-- text that does not go by the milestone's champions: a refusal, or the
+-- status line that the writer posts.
+reviewerOrChampion :: Text
+reviewerOrChampion = "listed reviewer or the milestone's champion"
+
+-- | The same on a milestone with these champions. With none known it names
+-- a listed reviewer alone, as the bot starts nothing for an account that it
+-- does not know as the champion.
+whoCanVerify :: [Text] -> Text
+whoCanVerify champions = if null champions then "listed reviewer" else reviewerOrChampion
+
+-- | The status line the bot comment shows, or empty when the body has none
+-- where one stands.
 statusLineOf :: Text -> Text
 statusLineOf body = case drop 2 (T.lines body) of
   (line : _) | statusPrefix `T.isPrefixOf` line -> T.drop (T.length statusPrefix) line
   _ -> ""
+
+-- | Whether the bot comment shows a review that is running: its status
+-- line is the one 'statusLine' writes for a review, which stands until the
+-- run posts its review or says that it could not finish.
+reviewRunning :: Text -> Bool
+reviewRunning body = "Review started " `T.isPrefixOf` statusLineOf body
 
 statusPrefix :: Text
 statusPrefix = "**Status:** "

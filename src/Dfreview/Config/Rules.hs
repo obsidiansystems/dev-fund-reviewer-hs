@@ -60,4 +60,5 @@ check rules rule status subject detail =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }

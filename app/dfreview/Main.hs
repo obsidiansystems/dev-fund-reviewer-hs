@@ -12,7 +12,8 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, getCurrentTime)
+import Data.Time (UTCTime, defaultTimeLocale, getCurrentTime, parseTimeM)
+import Data.Time.Calendar.Month (Month)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Dfreview.Artifact (Digests, Name)
@@ -36,6 +37,7 @@ import Dfreview.Job.Verify (verifyJob)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Marks (KindStats (..), MarkSummary (..))
 import Dfreview.Marks.Issue (MarkEntry (..), describeMark, heldOutRefusal, marksOfComments)
+import Dfreview.MonthlyTotals (costLines, readManifests)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
 import Dfreview.Types.Findings (Findings)
 import Dfreview.Types.People (FundLists (..))
@@ -72,6 +74,7 @@ commands =
     , job "manifest" "Write the record of the run from whatever it left" (onFolder manifestJob <$> jobFolder)
     , job "review" "Run a whole review on this machine and write nothing to GitHub" (review <$> optional runFolder <*> testEnvironment <*> startOptions <* dryRun)
     , job "marks" "Count the /wrong marks on the report of an issue, and list them" (marks <$> issueArgument <*> jsonLines)
+    , job "costs" "Add up the reviews, builds and model spend of each month from run manifests, beside the monthly limits" (costs <$> manifestsFolder <*> optional monthOption)
     , job "check-findings" "Check a review step's findings file: print its first fault, or nothing" (checkFindings <$> strArgument (metavar "FILE" <> help "The file a review step wrote"))
     , job "eval" "The held-out eval: pool, draw, guard, sheets, score, gate" evalCommand
     ]
@@ -169,6 +172,13 @@ marks issue asJsonLines = do
         <> T.pack (show (statsPosted stats))
         <> " lines marked wrong"
 
+-- | Print what the runs of each month, or of the one asked for, add up to.
+costs :: FilePath -> Maybe Month -> IO ()
+costs dir month = do
+  limits <- loadLimits =<< findRoot
+  manifests <- readManifests dir
+  mapM_ TIO.putStrLn (costLines (limitsMonth limits) month manifests)
+
 -- | Print the first fault of a review step's findings file, with where it
 -- is, and fail; print nothing when the file has the form of
 -- @dfreview.findings/1@.
@@ -212,6 +222,12 @@ jsonLines = switch (long "jsonl" <> help "Print one JSON line per mark that name
 
 issueArgument :: Parser Int
 issueArgument = argument auto (metavar "ISSUE" <> help "The number of the milestone issue")
+
+manifestsFolder :: Parser FilePath
+manifestsFolder = strArgument (metavar "DIR" <> help "A folder with the manifest.json of each run, at any depth")
+
+monthOption :: Parser Month
+monthOption = option (maybeReader (parseTimeM False defaultTimeLocale "%Y-%m")) (long "month" <> metavar "YYYY-MM" <> help "Only this UTC month")
 
 startOptions :: Parser StartOptions
 startOptions =

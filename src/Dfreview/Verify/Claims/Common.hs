@@ -1,24 +1,32 @@
 -- | The small pieces every kind of claim shares: finding the delivered
--- commit a claim points into, the addresses a reader can open, reading a
--- range of lines, checking that a name occurs as a word, and keeping the
--- words the model chose for a source from telling the committee how to
--- decide.
+-- commit a claim points into, the addresses a reader can open, whose word a
+-- cited page is, reading a range of lines, checking that a name occurs as a
+-- word, and keeping the words the model chose for a source from telling the
+-- committee how to decide.
 module Dfreview.Verify.Claims.Common
   ( verified
   , targetOf
   , blobUrl
   , treeUrl
+  , lineLimit
   , lineSlice
+  , linesWords
+  , linesAnchor
+  , quotedLines
   , quoteText
   , oneLine
+  , pageTrust
   , standingAt
-  , runStarted
+  , hasLog
   , buildCommand
   , wholeWordHits
   , quoteSpan
   , jsonPointer
   , scalarText
   , normalizePath
+  , ownPath
+  , treePath
+  , shownSource
   , chosenWords
   ) where
 
@@ -27,18 +35,21 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isAlphaNum, isSpace)
 import Data.List (find)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Markdown (renderedPath, shownChars, shownFile)
+import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
-import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust, VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
+import Dfreview.Types.Milestone (Context (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
-import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Trust (fileRef, holdsRef, trustOfUrl)
 import Dfreview.Verify.Wording (checkPhrase)
 import Dfreview.Workspace (Hit (..))
+import System.FilePath (splitDirectories, (</>))
 import Text.Read (readMaybe)
 
 -- | A claim code has read and confirmed.
@@ -58,7 +69,8 @@ verified input trust standing summary quote sources =
 targetOf :: Facts -> Text -> Maybe Target
 targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (contextTargets (factsContext facts))
 
--- | GitHub's page of a file at a commit, with a line range when one is cited.
+-- | GitHub's page of a file at a commit, with a line range when one is
+-- cited. GitHub shows the lines of a file it renders only in its plain view.
 blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
 blobUrl repo sha path range =
   "https://github.com/"
@@ -67,8 +79,9 @@ blobUrl repo sha path range =
     <> sha
     <> "/"
     <> encoded
-    <> maybe "" (\(from, to) -> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
+    <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
+    plainView = if renderedPath path then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
 
@@ -76,12 +89,26 @@ blobUrl repo sha path range =
 treeUrl :: Text -> Text -> Text
 treeUrl repo sha = "https://github.com/" <> repo <> "/tree/" <> sha
 
+-- | The lines a claim cites, in words.
+linesWords :: Int -> Int -> Text
+linesWords from to
+  | from == to = "line " <> T.pack (show from)
+  | otherwise = "lines " <> T.pack (show from) <> " to " <> T.pack (show to)
+
+-- | The lines a claim cites, as GitHub writes them in an address: @L3-L5@.
+linesAnchor :: Int -> Int -> Text
+linesAnchor from to = "L" <> T.pack (show from) <> "-L" <> T.pack (show to)
+
+-- | The most lines one claim may cite.
+lineLimit :: Int
+lineLimit = 60
+
 -- | Lines @from@ to @to@ of a text, refusing a range that is not there or
--- is longer than 60 lines.
+-- is longer than 'lineLimit'.
 lineSlice :: Int -> Int -> Text -> Either Text Text
 lineSlice from to text
   | from < 1 || to < from = Left ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " are not a range that starts at 1")
-  | to - from + 1 > 60 = Left "a claim reads at most 60 lines: cite a shorter range"
+  | to - from + 1 > lineLimit = Left ("a claim reads at most " <> T.pack (show lineLimit) <> " lines: cite a shorter range")
   | otherwise = case lineRange from to text of
       Just sliced -> Right sliced
       Nothing -> Left ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " are not in that text")
@@ -93,24 +120,47 @@ quoteText text
   | T.null (T.strip text) = Nothing
   | otherwise = Just (T.take 1500 text)
 
+-- | The words and the quote of a claim on lines @from@ to @to@ of a text,
+-- which has the name a reader knows it by. A range is refused as
+-- 'lineSlice' refuses it.
+quotedLines :: Int -> Int -> Text -> Text -> Either Text (Text, Maybe Text)
+quotedLines from to name text = do
+  sliced <- lineSlice from to text
+  pure (linesWords from to <> " of " <> name, quoteText sliced)
+
 -- | One line, with runs of white space made single spaces.
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
 
--- | A fact at a delivered commit is observed only when a time the team
--- cannot set shows the commit was there when the report was posted.
+-- | Whose word a cited page is, by the address cited and the one that
+-- answered after redirects. It is 'Independent' only when both are a known
+-- third party's: a redirect can lead such an address to a page the team
+-- writes. A known third party's file is its word only at a ref that GitHub
+-- shows its repository holds; at any other, or when GitHub could not be
+-- asked, it is just a page.
+pageTrust :: Sources -> Facts -> Text -> Text -> IO Trust
+pageTrust sources facts cited answered = case (trustOf cited, trustOf answered) of
+  (Independent, Independent) -> do
+    held <- maybe (pure True) (holdsRef sources) (fileRef answered)
+    pure (if held then Independent else Web)
+  (Independent, trust) -> pure trust
+  (trust, _) -> pure trust
+  where
+    trustOf = trustOfUrl (factsThirdParties facts) (contextRepos (factsContext facts))
+
+-- | A fact at a delivered commit is observed only when more than the
+-- commit's own date shows that it was there by the report's last change.
 standingAt :: Target -> Standing
 standingAt target = if targetBeforeReport target then Observed else Stated
 
--- | Whether a run started: the host keeps a log for every run it started.
-runStarted :: RunRecord -> Bool
-runStarted record = case recordLog record of
-  Just _ -> True
-  Nothing -> False
+-- | Whether a run started and its log was kept. The record of any other run
+-- has no log, and no result to cite.
+hasLog :: RunRecord -> Bool
+hasLog = isJust . recordLog
 
 -- | Whether a command is one whose exit 0 alone shows that the code builds.
 buildCommand :: Text -> Bool
-buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm run 'build'", "corepack pnpm run 'build'", "dpm build"]
+buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "dpm build"] || plain `elem` nodeBuilds
   where
     afterExport = case T.stripPrefix "export " command of
       Just rest -> case T.breakOn " && " rest of
@@ -121,6 +171,12 @@ buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm
       (before, rest)
         | not (T.null rest), "cd '" `T.isPrefixOf` before -> T.drop 4 rest
         | otherwise -> afterExport
+
+-- | A Node project's build as a run's record shows it, from the
+-- repository's own run or as a script that the model asked for. It is the
+-- whole command: tests that run after the build have an exit of their own.
+nodeBuilds :: [Text]
+nodeBuilds = [manager <> " run " <> script | manager <- ["npm", "corepack pnpm", "corepack yarn"], script <- ["build", "'build'"]]
 
 -- | The hits that hold the name as a whole word: not joined to another
 -- letter, digit or underscore.
@@ -212,6 +268,33 @@ normalizePath given
     plain = T.unpack (T.dropWhileEnd (== '/') withoutDots)
     stripDots value = maybe value stripDots (T.stripPrefix "./" value)
 
+-- | The path of a file or folder in a tree of these files, for its path as
+-- a reader sees it, or 'Nothing' when nothing in the tree looks like it. A
+-- name can hold a character that shows nothing, such as the variation
+-- selector after an emoji, and the model reads it without ('shownChars'). A
+-- path that is in the tree comes before one that only looks like it.
+ownPath :: [FilePath] -> FilePath -> Maybe FilePath
+ownPath files path
+  | path `elem` paths = Just path
+  | otherwise = find ((== shown path) . shown) paths
+  where
+    -- each file, after the folders it lies in
+    paths = concatMap (scanl1 (</>) . splitDirectories) files
+    shown = shownChars . T.pack
+
+-- | 'ownPath' in a delivered repository, for reading a file. A path that
+-- nothing in the tree looks like stays as it is.
+treePath :: Sources -> Text -> FilePath -> FilePath
+treePath sources repo path = fromMaybe path ((`ownPath` path) =<< sourceFiles sources repo)
+
+-- | A file of a delivered repository as GitHub shows it ('shownFile'), or
+-- 'Nothing' when it cannot be read. It is looked for by the path that the
+-- model reads ('treePath').
+shownSource :: Sources -> Text -> FilePath -> IO (Maybe Text)
+shownSource sources repo path = fmap (shownFile (T.pack own)) <$> sourceFile sources repo own
+  where
+    own = treePath sources repo path
+
 -- | Whether words the model chose, such as what an absence names, may stand
 -- among a claim's sources, where the comment shows them. They are no
 -- sentence, so words with a blank are held only to the checks on deciding
@@ -219,5 +302,11 @@ normalizePath given
 -- between backquotes.
 chosenWords :: Text -> Either Text ()
 chosenWords text
-  | T.any isSpace text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
+  | matches blank text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
   | otherwise = Right ()
+
+-- | A blank as the patterns of those checks read one. A line separator, a
+-- paragraph separator and a next-line character are blanks to them, though
+-- not to 'isSpace'.
+blank :: Regex
+blank = regex "\\s"

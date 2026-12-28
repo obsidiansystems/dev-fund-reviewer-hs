@@ -18,7 +18,7 @@ This repository is a Haskell rewrite of FTP's TypeScript prototype. `docs/design
 
 ## Status
 
-This is a prototype. The code builds, the tests pass, and one review has been run from start to finish on a single machine with the model switched off. Nothing has been run in GitHub Actions, on the test host, or against the model's API.
+This is the bot for Milestone 1 of the grant. The code builds, the tests pass, and reviews have been run from start to finish on a single machine, with the model switched off and on. Both workflows have also run in a test repository, again with the model off and on. There the bot posted its comment, told the champion of a heads-up and set the Status on a test board. In other runs there a test host built and tested the delivered code. On Obsidian's test host the bot has built and tested projects in every language it supports, the code of one past milestone in a dry run with the model, and what a review in that test repository sent it (`sandbox/README.md`). Nothing has been run in the Fund's repository.
 
 ## Building
 
@@ -34,7 +34,7 @@ Alternatively, `nix build` builds all three programs and runs the tests. The pro
 |---|---|
 | `dfreview` | Runs every job of a review except the ones that write to GitHub. It can also run a whole review on one machine, and it contains the evaluation tools. It never holds a write credential. |
 | `dfreview-write` | The writer. This is the only program that runs with the GitHub App's token. It posts what the other jobs prepared, after checking it again. |
-| `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. The same program has the commands that set up, check and clean the host (`dfreview-host --help`). |
+| `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. The same program has the commands that set up, check and clean the host, and one that starts a LocalNet for a person to enter (`dfreview-host --help`). |
 
 ## Running a review on one machine
 
@@ -45,7 +45,7 @@ export DFREVIEW_AGENT=off      # or set ANTHROPIC_API_KEY instead, to run the mo
 cabal run dfreview -- review 554 --dry-run
 ```
 
-This runs every job on issue 554 of `canton-foundation/canton-dev-fund` and writes nothing to GitHub. The output goes to `out/review-554-<run id>/`, which contains one JSON file per job and `final.md`, the comment the bot would post.
+This runs every job on issue 554 of `canton-foundation/canton-dev-fund` and writes nothing to GitHub. The output goes to `out/review-554-<run id>/`, which contains one JSON file per job and `final.md`, the comment the bot would post. When that comment is cut to fit, the folder also contains `full.md`, the comment whole.
 
 Without a token, GitHub allows only 60 API requests per hour, and a single review uses all of them.
 
@@ -66,7 +66,7 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | `eval/` | The held-out evaluation: its method, the list of past milestones, the exclusion ledger and the baseline. |
 | `sandbox/` | The files the test host needs: systemd units, the egress proxy's configuration, the flake for the image that builds run in, and the pinned LocalNet versions. `sandbox/README.md` explains how a run is isolated and how to set up a host with `dfreview-host`. |
 | `fund/` | The files the Fund adds to its own repository: the two workflows, the GitHub App manifest, and drafts of the lists of people. |
-| `docs/` | `design.md`, `comparison.md`, `threat-model.md`, `deploy.md`, `calibration.md`, the Milestone 1 requirements and committee questions, and `review-notes.md` for a second reviewer. |
+| `docs/` | `design.md`, `comparison.md`, `threat-model.md`, `deploy.md`, `calibration.md`, `calibration-result.md`, the Milestone 1 requirements and committee questions, and `review-notes.md` for a second reviewer. |
 
 ## How a review is structured
 
@@ -76,13 +76,13 @@ A review is a sequence of jobs that share one folder, called the run folder. Eac
 |---|---|---|---|
 | route | `dfreview route` | Decides which reviews an event starts | No |
 | start | `dfreview start <issue> --dir D` | `start.json` | No |
-| | `dfreview-write start --dir D` | Posts a status line on GitHub | No |
+| | `dfreview-write start --dir D` | Posts a status line on GitHub, and writes `board.json` | No |
 | checks | `dfreview collect --dir D` | `checks.json` | No |
 | evidence | `dfreview evidence --dir D` | `evidence.json` | One pass |
 | investigate | `dfreview investigate --dir D` | `investigate.json`, `queued.json` | One pass |
 | sandbox | Runs on the test host | `sandbox.json` (signed) | No |
 | assess | `dfreview assess --dir D` | `assess.json` | Two passes |
-| verify | `dfreview verify --dir D` | `final.json`, `final.md`, `verdicts.json` | No |
+| verify | `dfreview verify --dir D` | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | No |
 | | `dfreview-write publish --dir D` | Posts the comment and sets the board Status on GitHub | No |
 | manifest | `dfreview manifest --dir D` | `manifest.json` | No |
 

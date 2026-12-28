@@ -4,15 +4,15 @@
 -- chain would hold after each command.
 module Dfreview.Host.Admin.EgressSpec (spec) where
 
-import Control.Exception (bracket)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
+import Dfreview.Environment (withVariables)
 import Dfreview.Host.Admin.Egress
 import Dfreview.Host.Admin.Iptables (egressRules, inputDropRule)
 import Dfreview.Sandbox.Names (defaultResolvers)
 import System.Directory (doesFileExist, getPermissions, setOwnerExecutable, setPermissions)
-import System.Environment (getEnv, setEnv)
+import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -82,10 +82,8 @@ withStandIns body =
   withSystemTempDirectory "dfreview-egress" $ \dir -> do
     install (dir </> "iptables") iptablesStandIn
     install (dir </> "docker") dockerStandIn
-    bracket (getEnv "PATH") (setEnv "PATH") $ \path -> do
-      setEnv "PATH" (dir <> ":" <> path)
-      setEnv "FAKE_STATE" dir
-      body dir
+    path <- getEnv "PATH"
+    withVariables [("PATH", dir <> ":" <> path), ("FAKE_STATE", dir)] (body dir)
   where
     install path text = do
       TIO.writeFile path text
@@ -93,7 +91,8 @@ withStandIns body =
       setPermissions path (setOwnerExecutable True permissions)
 
 -- | @iptables@ with the four operations the commands use. A chain is the
--- file of its name in @$FAKE_STATE@, one rule a line.
+-- file of its name in @$FAKE_STATE@, one rule a line. An inserted rule is
+-- kept as iptables prints it, with its address first.
 iptablesStandIn :: Text
 iptablesStandIn =
   T.unlines
@@ -110,7 +109,7 @@ iptablesStandIn =
     , "    done ;;"
     , "  -I)"
     , "    f=$FAKE_STATE/$1; pos=$2; shift 2; touch \"$f\""
-    , "    { head -n $((pos - 1)) \"$f\"; echo \"$*\"; tail -n +\"$pos\" \"$f\"; } > \"$f.new\" && mv \"$f.new\" \"$f\" ;;"
+    , "    { head -n $((pos - 1)) \"$f\"; echo \"$*\" | sed 's/^\\(.*\\) \\(-d [^ ]*\\)/\\2 \\1/'; tail -n +\"$pos\" \"$f\"; } > \"$f.new\" && mv \"$f.new\" \"$f\" ;;"
     , "  -D)"
     , "    f=$FAKE_STATE/$1; shift; touch \"$f\""
     , "    grep -qxF -- \"$*\" \"$f\" || exit 1"

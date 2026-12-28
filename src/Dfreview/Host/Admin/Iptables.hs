@@ -74,22 +74,26 @@ rulesInPlace wanted chain = take (length wanted) chain == wanted && filter match
 --    so a proxy cannot reach the host's network or other containers.
 -- 4. TCP to port 443 passes.
 -- 5. Everything else is dropped.
+--
+-- A rule with an address gives it before the bridge, as @iptables -S@
+-- prints the two, so that 'rulesInPlace' knows the rule again.
 egressRules :: [Text] -> [Rule]
 egressRules dns =
   concat
     [ [fromBridge ["-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "RETURN"]]
     , concat
-        [ [ fromBridge ["-d", resolver <> "/32", "-p", "udp", "-m", "udp", "--dport", "53", "-j", "RETURN"]
-          , fromBridge ["-d", resolver <> "/32", "-p", "tcp", "-m", "tcp", "--dport", "53", "-j", "RETURN"]
+        [ [ toAddress (resolver <> "/32") ["-p", "udp", "-m", "udp", "--dport", "53", "-j", "RETURN"]
+          , toAddress (resolver <> "/32") ["-p", "tcp", "-m", "tcp", "--dport", "53", "-j", "RETURN"]
           ]
         | resolver <- dns
         ]
-    , [fromBridge ["-d", range, "-j", "DROP"] | range <- privateRanges]
+    , [toAddress range ["-j", "DROP"] | range <- privateRanges]
     , [fromBridge ["-p", "tcp", "-m", "tcp", "--dport", "443", "-j", "RETURN"]]
     , [fromBridge ["-j", "DROP"]]
     ]
   where
     fromBridge rest = ["-i", egressBridge] <> rest
+    toAddress address rest = ["-d", address] <> fromBridge rest
 
 -- | Address ranges that are never a public package source.
 privateRanges :: [Text]

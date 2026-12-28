@@ -5,7 +5,7 @@ import Data.Text (Text)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.Config (commentMarker)
-import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusLine)
+import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLine, statusLineOf, unlinkedLine, whoCanVerify, withStatusLine)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Test.Hspec
 
@@ -21,6 +21,7 @@ run trigger starter =
     , runTrigger = trigger
     , runMode = Review
     , runStarter = starter
+    , runTeamStaff = Just False
     , runForce = False
     , runCharged = False
     , runCommentId = Nothing
@@ -31,20 +32,34 @@ spec :: Spec
 spec = do
   describe "statusLine" $ do
     it "names the starter, the trigger, the time and the run" $
-      statusLine (run ByCommand (Just "reviewer")) (Just "https://github.com/x/actions/runs/9")
-        `shouldBe` "**Status:** Review started by `reviewer` (`/verify`) at 2026-10-28 10:01 UTC, run [9](https://github.com/x/actions/runs/9)."
+      statusLine (run ByCommand (Just "reviewer"))
+        `shouldBe` "**Status:** Review started by `reviewer` (`/verify`) at 2026-10-28 10:01 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
-    it "names the daily pass by itself, and a local run without a link" $
-      statusLine (run ByDaily Nothing) Nothing
-        `shouldBe` "**Status:** Review started by the daily pass at 2026-10-28 10:01 UTC, run 9."
+    it "names the daily pass by itself" $
+      statusLine (run ByDaily Nothing)
+        `shouldBe` "**Status:** Review started by the daily pass at 2026-10-28 10:01 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
     it "names a measurement as a measurement" $
-      statusLine ((run ByManual (Just "other")){runMode = Measure}) Nothing
-        `shouldBe` "**Status:** Measurement run started by `other` (manual run) at 2026-10-28 10:01 UTC, run 9."
+      statusLine ((run ByManual (Just "other")){runMode = Measure})
+        `shouldBe` "**Status:** Measurement run started by `other` (manual run) at 2026-10-28 10:01 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
     it "names a local run as one outside GitHub Actions" $
-      statusLine ((run ByReport (Just "grantee")){runLocal = True}) Nothing
+      statusLine ((run ByReport (Just "grantee")){runLocal = True})
         `shouldBe` "**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9, a local run outside GitHub Actions."
+
+  describe "unlinkedLine" $ do
+    it "says that a report by the account was found and is not linked, and who can link it and how, with the login and the command in code" $
+      unlinkedLine "outsider" (Just "listed reviewer")
+        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @outsider`."
+
+    it "names no /verify when one would not link the account" $
+      unlinkedLine "outsider" Nothing
+        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant."
+
+  describe "whoCanVerify" $
+    it "names the milestone's champion beside a listed reviewer only when one is known" $ do
+      whoCanVerify ["champ-one"] `shouldBe` reviewerOrChampion
+      whoCanVerify [] `shouldBe` "listed reviewer"
 
   describe "withStatusLine" $ do
     it "sets the line after the marker and the state line, keeping the report" $
@@ -61,3 +76,8 @@ spec = do
 
     it "is empty when the body has no status line there" $
       statusLineOf "Report." `shouldBe` ""
+
+  describe "reviewRunning" $
+    it "sees the line a review's start writes, and not the line of a run that ended nor a review without one" $
+      map (reviewRunning . (commentMarker <>)) ["\nstate\n" <> statusLine (run ByDaily Nothing) <> "\nReport.", "\nstate\n**Status:** Run 9 could not finish.\nReport.", "\nstate\nReport."]
+        `shouldBe` [True, False, False]

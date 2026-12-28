@@ -31,7 +31,11 @@ maxArgs :: Int
 maxArgs = 12
 
 -- | The command line of a template with its arguments, or one sentence with
--- why the arguments are refused.
+-- why the arguments are refused. A script of @package.json@ runs as
+-- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and the root of a Daml
+-- project is built and tested as its own plan does. Their lines here are
+-- shown only for a run that the plan refuses or that came back with no
+-- record.
 templateCommand :: RunTemplate -> [Text] -> Either Text Text
 templateCommand template args
   | length args > maxArgs = Left ("the run takes at most " <> count <> " arguments")
@@ -79,7 +83,7 @@ templateCommand template args
     pytest = case args of
       [path] | argOk path -> Right ("python -m pytest -rs " <> shellQuote path <> " --verbosity=0")
       _ -> Left "give one test file or folder"
-    -- dpm: in the root, or in one package folder of a multi-package project.
+    -- dpm: in the root, or in the folder of one package.
     daml command = case args of
       [] -> Right command
       [folder] | argOk folder -> Right ("cd " <> shellQuote folder <> " && " <> command)
@@ -165,21 +169,26 @@ describeTemplates :: Text
 describeTemplates =
   T.intercalate
     "\n"
-    [ "node_script: `npm run <script>`, one script name of package.json."
+    [ "node_script: one script name of package.json, run by the project's own package manager after the project's build script, when it has one."
     , "cargo_test: `cargo test --offline <flags> -- --show-output`; flags: --workspace, --all-features, or --features, -p, --package, --test, --profile, -j with one value."
     , "cargo_build: `cargo build --offline <flags>`; the same flags."
     , "cargo_run: `cargo run --offline <flags>`, an example or a binary of the crate; flags: --all-features, --release, or --example, --bin, --features, -p, --package, --profile with one value."
     , "go_test: `go test -v <packages>`; packages are folders of the repository, or none for ./...."
     , "pytest: `python -m pytest -rs <path> --verbosity=0`; one test file or folder."
-    , "daml_test: `dpm build && dpm test`, in the root or in one package folder."
-    , "daml_build: `dpm build`, in the root or in one package folder."
+    , "daml_test: `dpm build && dpm test`, in one package folder, or in the root for all packages of the project."
+    , "daml_build: `dpm build`, in one package folder, or in the root for all packages of the project."
     , "maven_test: `mvn -B -ntp -o <goals>`; phases or goals of the build."
     , "gradle_test: `gradle --offline --no-daemon --console=plain <tasks>`; tasks of the build."
     , "sbt_task: `sbt -batch -no-colors <tasks>`; tasks such as test, run or core/test."
-    , "make_target: `make <target>`; one target that the Makefile in the repository's root defines."
-    , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments."
-    , "cargo_run, sbt_task, make_target and repo_script are for the build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
-    , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no network, or only the review's LocalNet."
-    , "localnet: true runs the command on a fresh Splice LocalNet with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
-    , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: " <> T.intercalate ", " localnetVariables <> "."
+    , "make_target: `make <target>`; one target that the Makefile in the repository's root defines, run after the build of a Node or a Daml project in the root."
+    , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments, run after the same build."
+    , "cargo_run, sbt_task, make_target and repo_script are for the other build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
+    , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no Docker, and no network or only the review's LocalNet."
+    , "step: for a run with arguments, the one line of the report, a later comment of the team's, the proposal or a file of the repository that tells a reader to run it, with a name of its tool, for a shell script its path, and each argument as words of that line: the JSON of a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim, with start_line and end_line the same. A run without arguments needs none."
+    , "localnet: true runs the command on a Splice LocalNet started for this review and shared by all its runs on LocalNet, with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
+    , "LocalNet has no identity provider, but LOCALNET_TOKEN_URL answers a request with client credentials with the token of its admin user. A run with that token shows how the code asks for one, not a login at a provider."
+    , "No DAR is uploaded to LocalNet: the project's own test or script must upload the DARs it needs, with LOCALNET_ADMIN_TOKEN."
+    , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: "
+        <> T.intercalate ", " localnetVariables
+        <> ". LOCALNET_SYNCHRONIZER_ID is the synchronizer's logical id (name::fingerprint), not the physical one that Canton's admin API wants: leave a variable for that one out."
     ]

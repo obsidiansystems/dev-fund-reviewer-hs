@@ -1,8 +1,9 @@
 -- | What the routing reads of a GitHub event payload, and the event it is.
 --
 -- Only the fields named here are read: the action, the sender, the issue's
--- number and body, the comment, the label's name, and the body an edit
--- replaced. Every other field of a payload is ignored.
+-- number, body and author and whether it is a pull request, the comment,
+-- the label's name, and the body an edit replaced. Every other field of a
+-- payload is ignored.
 module Dfreview.Trigger.Payload
   ( Payload
   , eventOf
@@ -17,7 +18,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (normalize)
 import Dfreview.Markdown (ownText)
-import Dfreview.Trigger.Event (Event (..), Sender (..))
+import Dfreview.Trigger.Event (Edit (..), Event (..), Sender (..))
 
 -- | What the routing reads of the payload: only the fields 'eventOf' uses.
 data Payload = Payload
@@ -81,10 +82,10 @@ eventOf name payload = case name of
     comment <- payloadComment payload
     n <- if onPullRequest issue then Nothing else number issue
     let user = payloadSender payload
-    (cid, body, _author) <- commentOf comment
+    (cid, body, author) <- commentOf comment
     case payloadAction payload of
       Just "created" -> Just (CommentCreated n cid body (fromUser user))
-      Just "edited" -> Just (CommentEdited n cid body (fromUser user) (bodyChanged payload body))
+      Just "edited" -> Just (CommentEdited n cid (editOf payload body author))
       _ -> Nothing
   "issues" -> do
     issue <- payloadIssue payload
@@ -95,14 +96,24 @@ eventOf name payload = case name of
         (body, _author) <- bodyOf issue
         pure (IssueOpened n body (fromUser user))
       Just "edited" -> do
-        (body, _author) <- bodyOf issue
-        pure (IssueEdited n body (fromUser user) (bodyChanged payload body))
+        (body, author) <- bodyOf issue
+        pure (IssueEdited n (editOf payload body author))
       Just "labeled" -> do
         label <- payloadLabel payload
         pure (IssueLabeled n (senderLogin (fromUser user)) label)
       _ -> Nothing
   "schedule" -> Just Daily
   _ -> Nothing
+
+-- | The edit a payload gives, from the text as it now is and who wrote it.
+editOf :: Payload -> Text -> Text -> Edit
+editOf payload body author =
+  Edit
+    { editBody = body
+    , editBy = fromUser (payloadSender payload)
+    , editAuthor = author
+    , editChanged = bodyChanged payload body
+    }
 
 -- | Whether an edit changed the text the review reads.
 bodyChanged :: Payload -> Text -> Bool

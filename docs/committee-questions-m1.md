@@ -4,9 +4,9 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Gates
 
-1. **Champion's endorsement.** No label or field records it. Default (`Gates.Champion.decide`, first rule that applies): the gate passes when the champion moved the item into an endorsed column (Ready for Vote or later), or when the champion commented after the latest delivery report. It flags an item that reached those columns through someone else's move, and an item with no sign of the champion. The result is unknown when no champion is known or there is no delivery report. A board move counts even if it came before the latest report, but a comment must come after it. Should a move made before the latest report count? If endorsement should be a label or a command instead, which one?
-2. **Unmerged dependencies.** Default (`config/gates.yml`, `Gates.Deps`): the gate flags an unmerged proposal PR; any open PR that changes the proposal's file; a prior milestone the criteria name that shows no sign of acceptance (an accepted label, or closed); an open GitHub "blocked by" link; and an unmerged PR that the criteria, or the report's lines about merging, depend on. The prototype flagged only open PRs that change this milestone's section; this version flags any open PR that changes the file. Anything to add or drop, and is the wider amendment rule acceptable?
-3. **Open vote.** Default (`Gates.Vote`): the gate reads the vote app's comments and labels. It flags a vote opened before the delivery report, an open label on the proposal PR, and labels that disagree with the vote app's comments. It changes nothing on the board. Should an open vote change anything else?
+1. **Champion's endorsement.** No label or field records it. Default (`Gates.Champion.decide`, first rule that applies): the gate passes when the champion moved the item into an endorsed column (Ready for Vote or later), or when the champion commented after the delivery report was posted or last edited, with more than a command such as `/verify`. It flags an item that reached those columns through someone else's move, and an item with no sign of the champion. The result is unknown when no champion is known or there is no delivery report. A board move counts even if it came before the report's last edit, but a comment must come after it. Should a move made before the report's last edit count? If endorsement should be a label or a command instead, which one?
+2. **Unmerged dependencies.** Default (`config/gates.yml`, `Gates.Deps`): the gate flags an unmerged proposal PR; any open PR that changes the proposal's file; a prior milestone the criteria name that shows no sign of acceptance (an accepted label, or closed); an open GitHub "blocked by" link; and an unmerged PR that the criteria, or the report's lines about merging, depend on, but for a closed one when only the report has such lines and each of them calls it closed. The prototype flagged only open PRs that change this milestone's section; this version flags any open PR that changes the file. Anything to add or drop, and is the wider amendment rule acceptable?
+3. **Open vote.** Default (`Gates.Vote`): the gate reads the vote app's comments and labels. It flags a vote opened before the delivery report was posted or last edited, an open label on the proposal PR, and labels that disagree with the vote app's comments. It changes nothing on the board. Should an open vote change anything else?
 
 ## Board
 
@@ -14,23 +14,23 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 5. **Human moves.** Default (`Board.decideStatus`): when a person moved the item after the bot's last write, the bot leaves it alone until the report changes again. If a person set Ready for evidence and the team then fixed the report, the bot may move the item to Ready for Milestone Review. Agreed?
 6. **Failed gates.** Default: a gate reports and never stops a review or holds the board. Should a failed gate hold the item at Ready for evidence instead?
 7. **Not met.** Default: a "Not met" verdict never changes the board. People decide. Agreed?
-8. **Items missing from the board.** Default: the bot says so and does not add them. Agreed?
+8. **Items missing from the board.** Default (`Write.Main.writeBoard`): the bot posts its review and does not add the item. The run then shows as failed in the Actions tab and says why. On the issue only the gate on the champion's endorsement says so, when it knows the champion and no comment of theirs lets it pass. Agreed?
 
 ## Evidence and stops
 
-9. **Stops.** Default (`criteria/evidence-checklist.json`, `Evidence.Decide`): the review stops, with a list of what is missing, only when a checklist item is missing whose `blocks` condition holds for this milestone. Examples: no delivered version; no evidence for an acceptance criterion; or a promised package version, deployed address, run on a node, audit report or adopter confirmation that is not there. A criterion that only says how the Fund decides needs no evidence, and an item asked only for criteria whose evidence went to the committee is Can't verify; neither stops the review. Every other gap is listed without stopping the review. Is that the right line?
+9. **Stops.** Default (`criteria/evidence-checklist.json`, `Evidence.Decide`): the review stops, with a list of what is missing, only when a checklist item is missing whose `blocks` condition holds for this milestone. Examples: no delivered version; no evidence for an acceptance criterion; or a promised package version, deployed address, run on a node, audit report or adopter confirmation that is not there. A criterion that only says how the Fund decides, or only asks for the deliverables that the milestone lists, needs no evidence of its own, and an item asked only for criteria whose evidence went to the committee is Can't verify; neither stops the review. Every other gap is listed without stopping the review. Is that the right line?
 10. **The evidence checklist.** It was built from reviewer comments on past milestones. Are there things you always ask for that it should include?
 
 ## People and tags
 
-11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Committee members who are not in a SIG are not on the list. Should they be added?
+11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Default (`fund/reviewers.example.yml`): the draft of that list also holds the committee's binding voters and alternates, in a SIG or not. Agreed, and is anyone missing?
 12. **Tagging list.** Default (`Post.Policy.chooseTags`): the bot tags the milestone's champion, plus people from `tagging.yml` for the criterion's area or topic, at most `max_tags` (three) in all, and only when a criterion needs their attention. Who should be on the list for each area?
-13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account with a report on the issue that a listed reviewer links with `/verify @login`. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the purpose of the run limit?
+13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account that a listed reviewer or the milestone's champion links with `/verify @login` and whose report on the issue the review would then read. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a listed reviewer or the milestone's champion links them. Is anyone else a grantee for the purpose of the run limit?
 
 ## Verdicts and the report
 
 14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, clarity of documentation, fitness for purpose) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
-15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and counts instead of an overall label. What do you read first? Is anything missing or too long?
+15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and a table on top with the criteria under each verdict instead of an overall label. What do you read first? Is anything missing or too long?
 
 ## Runs and limits
 
@@ -39,7 +39,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Measurement
 
-18. **Held-out eval.** After leaving out both teams' milestones and the ones the bot's notes use, very few closed milestones that were sent back remain. Default (`eval/METHOD.md`, `Eval.Draw`): hold out every eligible sent-back milestone, up to ten, and fill the twenty with accepted ones. Agreed?
+18. **Held-out eval.** After leaving out both teams' milestones and the ones the bot's notes use, very few closed milestones that were sent back remain. Default (`eval/METHOD.md`, `Eval.Draw`): hold out every eligible sent-back milestone, up to ten, and fill the twenty with accepted ones. Agreed? Of the milestones listed on 28 October 2026, one sent-back and 15 accepted ones are eligible, so twenty cannot be drawn yet, and until there is a draw no Milestone 1 measurement counts as enough (`Eval.Composition`). The sent-back one is eligible only under the exception that section 2 of `eval/METHOD.md` proposes, that what a team member reads as a voting member of the committee does not exclude a milestone. Is that exception agreed? Should the draw wait for more closed milestones, or hold out fewer?
 19. **Grader.** Who grades the Milestone 1 measurement? The grader records their own verdict on a blind sheet before seeing the bot's lines (`Eval.Sheet`, `Eval.Sheet.Reveal`).
 
 ## AI policy and installation
@@ -54,7 +54,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Monthly limits
 
-24. **Monthly limits.** The prototype's design proposed provisional monthly limits (35 runs, 420 builds and USD 525 of model spend) that would trigger a re-scope with the committee. This version tracks each review's spend (`Agent.Budget`) and each review's time, but keeps no monthly total. Should it, and should measurement runs and eval reruns count?
+24. **Monthly limits.** Default (`docs/design.md`, section 7): a month above 35 reviews, 420 builds or USD 525 of model spend triggers a re-scope with the committee. Are these numbers right? `dfreview costs` adds a month up from the manifests of its runs, with measurement runs on a line of their own, outside the totals. Should measurement runs and eval reruns count?
 
 ## Milestone issues opened by hand
 
@@ -67,3 +67,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Staff notes
 
 27. **Foundation staff without reviewers.yml.** The vote gate reads only the vote app's comments and labels. It does not read notes that Foundation staff post after a vote opens, such as a payment note. Should it, once `reviewers.yml` lists Foundation staff?
+
+## Reports that a reviewer posts
+
+28. **A report that a listed reviewer posts.** The proposal says that a review starts when the grantee or a listed reviewer posts or edits a delivery report. Default (`Trigger.Decision.reportChange`): a listed reviewer's edit of the grantee's report starts one. A report that a listed reviewer posts starts none and is not read as the delivery, since its words do not tell it from a reviewer's remark on the evidence with two links. A reviewer from the grantee's own organization, or one that `grantees.yml` lists for the grant, counts as a grantee, so their report is read. Is that enough? If not, which first line should mark a report that a reviewer posts for the grantee?

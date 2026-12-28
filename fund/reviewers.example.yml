@@ -7,7 +7,9 @@
 #
 # A listed reviewer may start or rerun a review on any milestone with /verify or
 # the start label. Those runs are not charged to the grantee's 3 runs a day, and
-# they go past a failed evidence check. Marks with /wrong by listed reviewers
+# they go past a failed evidence check. A listed reviewer's edit of the
+# grantee's delivery report starts a review too. That run is not charged either,
+# but it stops at a failed evidence check. Marks with /wrong by listed reviewers
 # count toward Milestone 3.
 #
 # Every entry below is a draft taken from public evidence on GitHub on

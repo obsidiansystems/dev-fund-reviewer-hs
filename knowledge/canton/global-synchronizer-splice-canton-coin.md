@@ -24,7 +24,7 @@ Checked 2026-10-16. Latest Splice release is 0.9.2, on Canton 3.6.2 [https://doc
 - **Names:** `<name>.unverified.cns`; "unverified" means no identity check. The DSO entry is `dso.cns` [https://docs.canton.network/overview/reference/canton-name-service].
 - **Contracts** (package `splice-amulet-name-service`): `AnsRules`, `AnsEntryContext`, `AnsEntry` (`expiresAt`); signed by DSO and owner.
 - **Fees:** paid in CC to the DSO and burned via `AnsEntryContext_CollectInitialEntryPayment` / `AnsEntryContext_CollectEntryRenewalPayment`.
-- **Lookups (public Scan; also scan-proxy):** `GET /v0/ans-entries/by-name/{name}`, `/by-party/{party}`, `?name_prefix=` [https://docs.canton.network/overview/reference/canton-name-service].
+- **Lookups (public Scan; also scan-proxy):** `GET /v0/ans-entries/by-name/{name}`, `/by-party/{party}` [https://docs.canton.network/overview/reference/canton-name-service].
 
 ## 8. Splice wallet
 
@@ -53,16 +53,16 @@ Checked 2026-10-16. Latest Splice release is 0.9.2, on Canton 3.6.2 [https://doc
 **Scan scope, privacy and access**
 
 - Scan reads as the DSO party: it sees CC transfers, CNS and governance; custom Daml transactions that never touch CC are excluded [https://docs.canton.network/sdks-tools/api-reference/splice-scan-api].
-- For private transactions `POST /v0/events` may return only the mediator verdict: `update_id`, `migration_id`, `domain_id`, `record_time`, `finalization_time`, `submitting_parties`, `submitting_participant_uid`, `verdict_result` (`VERDICT_RESULT_ACCEPTED` / `_REJECTED` / `_UNSPECIFIED`), `mediator_group`, `transaction_views{views[{view_id, informees, confirming_parties[{parties, threshold}], sub_views, view_hash}], root_views}`. Party IDs and the submitting node are public; payloads, templates and amounts are not. Verdicts pruned by the mediator before Scan ingested them are lost. No party filter: page by (`migration_id`, `record_time`), max 1000 [https://github.com/canton-network/splice/blob/main/apps/scan/src/main/openapi/scan.yaml] [https://docs.canton.network/sdks-tools/api-reference/splice-scan-bulk-data-api].
+- For private transactions `GET /v0/events/{update_id}` may return only the mediator verdict: `update_id`, `migration_id`, `domain_id`, `record_time`, `finalization_time`, `submitting_parties`, `submitting_participant_uid`, `verdict_result` (`VERDICT_RESULT_ACCEPTED` / `_REJECTED` / `_UNSPECIFIED`), `mediator_group`, `transaction_views{views[{view_id, informees, confirming_parties[{parties, threshold}], sub_views, view_hash}], root_views}`. Party IDs and the submitting node are public; payloads, templates and amounts are not. Verdicts pruned by the mediator before Scan ingested them are lost [https://github.com/canton-network/splice/blob/main/apps/scan/src/main/openapi/scan.yaml] [https://docs.canton.network/sdks-tools/api-reference/splice-scan-bulk-data-api].
 
 **Claims and checks**
 
 | Claim | Check |
 |---|---|
-| "Live on MainNet" | Using the MainNet synchronizer ID, `GET /v1/domains/{domain_id}/parties/{party_id}/participant-id` returns `participant_ids`. `/v0/events` shows accepted verdicts with the party in `submitting_parties` and `record_time` in the period. DevNet/TestNet IDs do not count. |
+| "Live on MainNet" | Using the MainNet synchronizer ID, `GET /v1/domains/{domain_id}/parties/{party_id}/participant-id` returns `participant_ids`. `/v0/events/{update_id}` shows an accepted verdict with the party in `submitting_parties` and `record_time` in the period. DevNet/TestNet IDs do not count. |
 | "CIP-56 compliant" | Ask which registry APIs are served and call them. Holdings are visible only to stakeholders: test with your own party by receiving a transfer and completing `TransferInstruction_Accept`. |
 | "CNS name" | `/v0/ans-entries/by-name/{name}`: `user` matches, `expires_at` in the future. |
 
 ## 12. Pitfalls
 
-- Record times can overlap across hard-migration `migration_id`s. Page Scan history by (`migration_id`, `record_time`) [https://docs.canton.network/sdks-tools/api-reference/splice-scan-bulk-data-api].
+- Record times can overlap across hard-migration `migration_id`s. Scan history is ordered by (`migration_id`, `record_time`) [https://docs.canton.network/sdks-tools/api-reference/splice-scan-bulk-data-api].

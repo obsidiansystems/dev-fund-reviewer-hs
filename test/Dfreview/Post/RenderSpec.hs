@@ -1,48 +1,63 @@
--- | What a reader of the posted comment sees: the criteria, the evidence
--- ask, the gates, the runs, the counts and the footer, with the text a
+-- | What a reader of the posted comment sees: the summary, the criteria,
+-- the evidence ask, the gates, the runs and the footer, with the text a
 -- submission or the model wrote shown safely.
-module Dfreview.Post.RenderSpec (spec) where
+module Dfreview.Post.RenderSpec (spec, checks, start, claim, deciding, unfinished) where
 
+import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Checks.Delivered (BranchHead (..), guessedTarget)
 import Dfreview.Config (disclaimer)
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..))
+import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Markdown (Link (..), links)
+import Dfreview.MonthlyTotalsSpec (costing)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
+import Dfreview.Post.Render.Checks (checkWords)
+import Dfreview.Post.Render.Evidence (droppedWords)
+import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
 import Dfreview.State (withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
-  , Spend
+  , InvestigateArtifact (..)
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
+  , UnreadRepo (..)
   , noSpend
   )
-import Dfreview.Types.Check (Status (..), TestCounts (..))
-import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
-import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
+import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , Proposal (..)
+  , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
+  , Target (..)
   )
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
+import Dfreview.Types.TestMilestone (openProposal)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 import Dfreview.Write.Check (checkComment)
@@ -53,7 +68,7 @@ at :: UTCTime
 at = UTCTime (fromGregorian 2026 1 1) 0
 
 criterion :: Text -> Text -> Criterion
-criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
+criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionRaw = Nothing, criterionLine = 1}
 
 issueRef :: IssueState -> IssueRef
 issueRef state = IssueRef{issueRefNumber = 12, issueRefTitle = "Milestone 1", issueRefUrl = "https://example.test/issues/12", issueRefState = state, issueRefBody = ""}
@@ -63,7 +78,7 @@ specification =
   Milestone.Spec
     { specSource = FromProposal
     , specMilestone = Just "1"
-    , specCriteria = [criterion "A1" "The tool runs.", criterion "A2" "Errors are explained."]
+    , specCriteria = [criterion "A1" "The tool runs;", criterion "A2" "Errors are explained."]
     , specNotJudged = ["D9"]
     , specProposal = Nothing
     , specChampionLines = []
@@ -83,6 +98,7 @@ start =
           , runTrigger = ByCommand
           , runMode = Review
           , runStarter = Just "alice"
+          , runTeamStaff = Just False
           , runForce = False
           , runCharged = True
           , runCommentId = Nothing
@@ -107,11 +123,13 @@ start =
 checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
-    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
+    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextOthers = [], contextTargets = []}
+    , checksUnlinked = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
     , checksNotes = []
+    , checksUnread = []
     , checksReportHash = "hash"
     , checksUnchanged = False
     }
@@ -136,6 +154,7 @@ evidence =
           , completenessChecklist = "1"
           }
     , evidenceMap = Nothing
+    , evidenceModel = Nothing
     , evidenceStop = True
     , evidenceAiSkipped = Nothing
     , evidenceSpend = memptySpend
@@ -171,7 +190,11 @@ assessment :: [ItemVerdict] -> Assessment
 assessment verdicts = Assessment{assessmentVerdicts = verdicts, assessmentClaims = [claim], assessmentModel = "test-model", assessmentStopped = Nothing}
 
 rechecked :: [ItemVerdict] -> Rechecked
-rechecked verdicts = Rechecked{recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId claim, claim)], recheckedDropped = []}
+rechecked = confirming [claim]
+
+-- | The outcome of a second read that confirmed these claims.
+confirming :: [VerifiedClaim] -> [ItemVerdict] -> Rechecked
+confirming claims verdicts = Rechecked{recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId c, c) | c <- claims], recheckedDropped = []}
 
 runRecord :: RunRecord
 runRecord =
@@ -192,6 +215,18 @@ runRecord =
 result :: SandboxResult
 result = SandboxResult{resultPlanSha256 = "plan", resultIssue = 12, resultRun = 3, resultRuns = [runRecord], resultNotes = []}
 
+-- | The first pass's artifact, with the line of the team's that run a1 follows.
+investigated :: ClaimInput -> InvestigateArtifact
+investigated step =
+  InvestigateArtifact
+    { investigateVerdicts = []
+    , investigateClaims = []
+    , investigateQueued = []
+    , investigateSteps = Map.fromList [("a1", step)]
+    , investigateAiSkipped = Nothing
+    , investigateSpend = memptySpend
+    }
+
 review :: IssueState -> [ItemVerdict] -> ReviewData
 review state verdicts =
   ReviewData
@@ -202,26 +237,73 @@ review state verdicts =
     , reviewAssess = Just (AssessArtifact{assessAssessment = Just (assessment verdicts), assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = memptySpend})
     , reviewResult = Just result
     , reviewSandboxNote = Nothing
+    , reviewLogs = []
     , reviewBoard = Just EvidenceIncomplete
     , reviewDailyRuns = 3
     }
+
+-- | The whole comment of a review, its marker and state line above the body.
+wholeComment :: ReviewData -> Rechecked -> Text
+wholeComment reviewed confirmed = withState (emptyState 12) (renderComment reviewed confirmed)
 
 -- | The whole comment of a review whose one verdict cites a claim the
 -- second read confirmed at an address, and the addresses the posting
 -- policy allows it to link.
 citing :: Text -> (Text, Set Text)
-citing address = (withState (emptyState 12) (renderComment (review Open verdicts) confirmed), allowedLinks (review Open verdicts) confirmed)
+citing address = (wholeComment reviewed confirmed, allowedLinks reviewed confirmed)
   where
     source = claim{claimSources = [address]}
     verdicts = [verdict "A1" Met "The SDK is published."]
-    confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId source, source)]}
+    -- no runs, since the comment would link their logs too
+    reviewed = (review Open verdicts){reviewResult = Nothing}
+    confirmed = confirming [source] verdicts
 
 -- | The comment of a review whose evidence check decided these items and
--- criteria.
+-- criteria, with no evidence map.
 withEvidence :: [CheckedItem] -> [CriterionEvidence] -> Text
-withEvidence items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
-  where
-    decided = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+withEvidence = withMap Nothing
+
+-- | The comment of a review whose evidence check made this evidence map and
+-- decided these items and criteria.
+withMap :: Maybe EvidenceMap -> [CheckedItem] -> [CriterionEvidence] -> Text
+withMap made items criteria = renderComment (review Open []){reviewEvidence = Just (deciding made items criteria)} (rechecked [])
+
+-- | An evidence check that made this evidence map and decided these items
+-- and criteria.
+deciding :: Maybe EvidenceMap -> [CheckedItem] -> [CriterionEvidence] -> EvidenceArtifact
+deciding made items criteria = evidence{evidenceMap = made, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+
+-- | An evidence map that did not finish.
+unfinished :: EvidenceMap
+unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = [], evidenceMapDropped = []}
+
+-- | A criterion whose evidence no evidence map decided.
+undecided :: Text -> CriterionEvidence
+undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Nothing}
+
+-- | A delivery report of the grantee with this text.
+report :: Text -> ReportComment
+report said =
+  ReportComment
+    { reportId = 5
+    , reportAuthor = "grantee-one"
+    , reportCreatedAt = at
+    , reportEditedAt = Nothing
+    , reportUrl = "https://example.test/issues/12#issuecomment-5"
+    , reportBody = said
+    }
+
+-- | A delivered repository at a commit that the report names.
+target :: Target
+target = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
+
+-- | The comment of a review whose one run this is.
+withRun :: RunRecord -> Text
+withRun run = renderComment (review Open []){reviewResult = Just result{resultRuns = [run]}} (rechecked [])
+
+-- | A comment just too long to post whole.
+longComment :: Text
+longComment = T.replicate maxChars "x"
 
 spec :: H.Spec
 spec = do
@@ -229,20 +311,103 @@ spec = do
     let verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" HeadsUp "The parser reports errors."]
         body = renderComment (review Open verdicts) (rechecked verdicts)
         -- the comment of a review whose one run the host did not start, for the reason given
-        notRunBody why run = renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [run{recordStatus = Unverified, recordDetail = "not run: " <> why, recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}]}} (rechecked verdicts)
+        notRunBody why run = withRun run{recordStatus = Unverified, recordDetail = "not run: " <> why, recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}
+        noReport = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessNoReport = True}}
+        -- the comment of a review that read these reports, took these repositories as delivered and made these checks
+        delivering reports targets found =
+          renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = reports, contextTargets = targets}, checksChecks = found}} (rechecked verdicts)
+        -- the comment of a review whose criteria were read from this proposal
+        proposing proposal =
+          renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = specification{specProposal = Just proposal}}}} (rechecked verdicts)
+        -- a review that read no report, when these accounts outside the grant posted one, and its whole comment
+        unreadReview accounts = (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport}
+        unread accounts = wholeComment (unreadReview accounts) (rechecked verdicts)
 
     it "writes a criterion line with its id, verdict and sources" $ do
       body `shouldSatisfy` T.isInfixOf "**A1**"
       body `shouldSatisfy` T.isInfixOf "**Met**"
       body `shouldSatisfy` T.isInfixOf "README says it runs"
 
+    it "writes no sources after a verdict that cites none" $ do
+      let bare = (verdict "A1" CannotVerify "The review did not reach this criterion."){verdictClaims = []}
+      renderComment (review Open [bare]) (rechecked [bare]) `shouldSatisfy` T.isInfixOf "**Can't verify**. The review did not reach this criterion.\n"
+
+    it "says of a criterion with no verdict only that" $
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "** The tool runs: **No verdict**.\n"
+
     it "writes a heads-up line with what the review checked and what it found" $
-      body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+      body `shouldSatisfy` T.isInfixOf "Errors are explained: **Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+
+    it "says under the criteria what a heads-up is, when there is one" $ do
+      let said = T.isInfixOf "\n\nA heads-up gives no verdict: the criterion needs a person's quality call.\n"
+      body `shouldSatisfy` said
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` (not . said)
+
+    describe "when the assess job made no assessment" $ do
+      let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
+          comment checked = renderComment (review Open []){reviewEvidence = Just checked{evidenceStop = False}, reviewAssess = Just skipped} (rechecked [])
+          because why = T.isInfixOf ("The AI review did not run (" <> why <> "), so no criterion has a verdict.")
+          -- the notices that follow this one on an issue in this state, with these champions and reports
+          afterwards state champions reports =
+            drop 1 . dropWhile (/= "The AI review did not run (the model's API answered 401), so no criterion has a verdict.") . filter (/= "") $
+              notices
+                (review state [])
+                  { reviewStart = start{startChampions = champions}
+                  , reviewChecks = (checks state){checksContext = (checksContext (checks state)){contextDelivery = reports}}
+                  , reviewAssess = Just skipped
+                  }
+
+      it "says why the AI review did not run, and calls no criterion Can't verify" $ do
+        comment evidence `shouldSatisfy` because "the model's API answered 401"
+        comment evidence `shouldSatisfy` T.isInfixOf "\n> Model: none, the AI review did not run."
+        T.count "**No verdict**" (comment evidence) `shouldBe` 2
+        comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
+
+      it "says in the header and in the notice that the AI review did not finish, once the model had answered a pass that judges" $ do
+        let answered = PassCost{passCostName = "investigate", passCostUsd = 0.5, passCostTurns = 1, passCostStopped = Just "the model's API answered 401"}
+            begun = renderComment (review Open []){reviewEvidence = Just evidence{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [answered]}} (rechecked [])
+        begun `shouldSatisfy` T.isInfixOf "\n> Model: none, the AI review did not finish."
+        begun `shouldSatisfy` T.isInfixOf "The AI review did not finish (the model's API answered 401), so no criterion has a verdict."
+
+      it "names in the header the model that looked for the evidence, when the review stopped there and when it did not finish" $ do
+        let asked = evidence{evidenceModel = Just "claude-opus-5-5", evidenceSpend = Spend [costing 0.1]}
+        renderComment (review Open []){reviewEvidence = Just asked, reviewAssess = Nothing} (rechecked [])
+          `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not run."
+        renderComment (review Open []){reviewEvidence = Just asked{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [(costing 0.5){passCostName = "investigate"}]}} (rechecked [])
+          `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not finish."
+
+      it "says that a new review starts when the report changes or on `/verify`" $
+        afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the report changes, or on `/verify`."]
+
+      it "says who can start a new review on a closed issue" $ do
+        afterwards Closed [] [report "Delivered."]
+          `shouldBe` ["A listed reviewer can start a new review with `/verify`."]
+        afterwards Closed ["champ-one"] [report "Delivered."]
+          `shouldBe` ["A listed reviewer or the milestone's champion can start a new review with `/verify`."]
+
+      it "says nothing of another review when no report was read" $
+        [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[], []]
+
+      it "says that a reviewer has to check which criteria have evidence, when no evidence map finished" $ do
+        forM_ [Nothing, Just unfinished] $ \made ->
+          comment (deciding made [] [undecided "A1"])
+            `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe bot did not check which criteria have evidence, so a reviewer has to.\n"
+        comment (deciding Nothing [] []) `shouldSatisfy` (not . T.isInfixOf "so a reviewer has to")
+
+      it "gives the evidence check's reason first, unless that check found no report" $ do
+        let noKey = evidence{evidenceAiSkipped = Just "no model credentials"}
+        comment noKey `shouldSatisfy` because "no model credentials"
+        comment noKey{evidenceCompleteness = (evidenceCompleteness noKey){completenessNoReport = True}} `shouldSatisfy` because "the model's API answered 401"
 
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
-      body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer can continue the review without these with `/verify`."
+      body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer or the milestone's champion can continue the review without these with `/verify`."
+
+    it "says only that the bot did not check which criteria have evidence, when the evidence check stopped the review" $ do
+      let stopped = deciding (Just unfinished) (completenessItems (evidenceCompleteness evidence)) [undecided "A1"]
+      renderComment (review Open []){reviewEvidence = Just stopped, reviewAssess = Nothing} (rechecked [])
+        `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete\n\nThe bot did not check which criteria have evidence.\n\n- `"
 
     it "gives the one reason the review went on past missing evidence" $ do
       let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run, startChampions = ["Champ-One"]}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
@@ -269,11 +434,39 @@ spec = do
       withEvidence [item] [statement]
         `shouldSatisfy` T.isInfixOf "A2, \"Errors are explained.\": the report gives only a statement for it, with nothing a reviewer can open."
 
-    it "lists the missing items that do not stop the review in a fold of their own" $ do
+    it "lists the missing items that do not stop the review in a fold of their own, each with what to add" $ do
       let versions = CheckedItem{checkedId = "EC-02", checkedTitle = "Required and supported versions", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version.", checkedAsk = "State the Daml SDK, Canton and toolchain versions"}
           comment = withEvidence [versions] []
       comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
-      comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+      comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version. State the Daml SDK, Canton and toolchain versions."
+
+    it "lists the items that could stop the review and that code could not decide in a fold of their own, each with what is unclear and what to add" $ do
+      let version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Just "The review read no delivered repository.", checkedAsk = "Name a release, a tag or a full commit for each repository."}
+          comment = withEvidence [version] []
+      comment `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n"
+      comment `shouldSatisfy` T.isInfixOf "The evidence check did not decide these (1). They do not stop the review."
+      comment `shouldSatisfy` T.isInfixOf "` **The delivered version.** The review read no delivered repository. Name a release, a tag or a full commit for each repository."
+      withEvidence [version{checkedWhy = Nothing}] [] `shouldSatisfy` T.isInfixOf "` **The delivered version.** Name a release, a tag or a full commit for each repository."
+
+    describe "when the evidence check dropped items from its asks" $ do
+      let item ident title = CheckedItem{checkedId = ident, checkedTitle = title, checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Add it"}
+          items = [item "EC-02" "Which versions are supported?", item "EC-12" "One hosted docs entry point"]
+          -- the comment when it dropped these items, each for the same claim
+          dropping idents = withMap (Just unfinished{evidenceMapClaims = [claim], evidenceMapDropped = [DroppedAsk{droppedItem = ident, droppedClaims = [claimId claim]} | ident <- idents]}) items []
+
+      it "lists them in a fold of their own, in the checklist's order, each with the sources cited for it" $ do
+        let comment = dropping ["EC-12", "EC-02"]
+            -- the lines of their fold, without the ids
+            listed = map (T.drop 11) (filter (T.isPrefixOf "- `") (takeWhile (/= "</details>") (T.lines (snd (T.breakOn "need not add these" comment)))))
+        comment `shouldSatisfy` T.isInfixOf "<summary>The evidence check found that the report need not add these (2). They do not stop the review.</summary>"
+        listed `shouldBe` [title <> " Sources: [README says it runs](<https://source.example/readme>)." | title <- ["**Which versions are supported?**", "**One hosted docs entry point.**"]]
+
+      it "has no such fold when it dropped none" $
+        dropping [] `shouldSatisfy` (not . T.isInfixOf "need not add these")
+
+    it "cuts why an item is missing at 400 characters, in the fold too" $ do
+      let long blocks = CheckedItem{checkedId = "EC-07", checkedTitle = "Docs agree with the delivery", checkedState = Missing, checkedBlocks = blocks, checkedWhy = Just (T.replicate 401 "a"), checkedAsk = "Make the names match"}
+      [withEvidence [long blocks] [] | blocks <- [True, False]] `shouldSatisfy` all (T.isInfixOf ("** " <> T.replicate 399 "a" <> "…."))
 
     it "adds no full stop to an item's title that ends with a question mark" $ do
       let asked = CheckedItem{checkedId = "EC-02", checkedTitle = "Which versions are supported?", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report states none.", checkedAsk = "State the versions"}
@@ -285,48 +478,169 @@ spec = do
       held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
       held `shouldSatisfy` T.isInfixOf "**Steps that need a node, and proof they ran.** No network, steps, log or update IDs are given for the steps that need a node."
 
-    it "says the evidence check is partly done when the evidence map was not made" $ do
-      let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}
+    it "says the evidence check is partly done when the evidence map was not made" $
       withEvidence [] [undecided "A1", undecided "A2"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map was not made in this run; the evidence for each criterion is left to the review."
+
+    it "says the evidence check is partly done when the evidence map did not finish" $
+      withMap (Just unfinished) [] [undecided "A1"]
+        `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map did not finish; criteria without a decision are left to the review."
+
+    it "says that a measurement with a cutoff runs no gates" $ do
+      let measured = (review Open verdicts){reviewStart = start{startAsOf = Just at}, reviewChecks = (checks Open){checksGates = []}}
+      renderComment measured (rechecked verdicts)
+        `shouldSatisfy` T.isInfixOf "### Gates\n\nThe gates are not run for a measurement with a cutoff, since they read the issue as it is now.\n\n###"
+
+    it "says of a measurement that it posts nothing, and of one with a cutoff, and of no other review, that web pages are read as they are now" $ do
+      let said = T.isInfixOf "\n\nA web page is read as it is now, not as it was at the cutoff.\n\n" . (`renderComment` rechecked verdicts)
+      said (review Open verdicts){reviewStart = start{startAsOf = Just at}} `shouldBe` True
+      said (review Open verdicts) `shouldBe` False
+      let measured cutoff = filter (/= "") (notices (review Open []){reviewStart = start{startRun = (startRun start){runMode = Measure}, startAsOf = cutoff}})
+          posting = "This is a measurement run: every criterion is checked, nothing is posted and the board is not changed."
+      map measured [Nothing, Just at] `shouldBe` [[posting], [posting, "A web page is read as it is now, not as it was at the cutoff."]]
 
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
 
+    it "counts the failed checks in their heading, and folds the others under their own counts" $ do
+      let checked status subject = Check{checkRule = "MS-LICENSE", checkStatus = status, checkSubject = subject, checkDetail = "the check ran", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
+          withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
+          shown = withChecks [checked Fail "acme/cli", checked Unverified "acme/app", checked Pass "acme/lib", checked Pass "acme/sdk"]
+      shown `shouldSatisfy` T.isInfixOf "### Findings from the code checks (1)\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that neither passed nor failed (1)</summary>\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
+      withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
+
     it "states the test counts of a run" $ do
       body `shouldSatisfy` T.isInfixOf "2 passed"
       body `shouldSatisfy` T.isInfixOf "1 failed"
       body `shouldSatisfy` T.isInfixOf "1 skipped"
-      body `shouldSatisfy` T.isInfixOf "1 printed a skip"
+      body `shouldSatisfy` T.isInfixOf "1 more passed but only printed that they skipped their work"
+
+    it "says above the runs whose they are and what exit 0 means" $
+      body `shouldSatisfy` T.isInfixOf "### Runs\n\nThe review's own runs in its test environment, which does not provide Docker. The exit is that of the last command that ran, and 0 means that it reported no error.\n\n- `"
 
     it "gives the network, the exit and the log of a run that started" $
-      body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, 1 printed a skip. Log: `a1.log`, sha256 `0123456789ab`."
+      body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "
+
+    it "says why a run failed after its exit and counts, though its command exited 0" $
+      withRun runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/a.test.ts(34,7): error TS2722", recordTests = Just TestCounts{testsPassed = 5, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}}
+        `shouldSatisfy` T.isInfixOf "with no network: exit 0, 5 passed, 1 skipped; failed: the delivered code did not compile: src/a.test.ts\\(34,7\\): error TS2722. Log: "
+
+    it "says why a run could not be verified after its exit, in the host's words" $
+      withRun runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Just 124, recordTimedOut = True, recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf "with no network: exit 124, timed out; could not be verified: the run reached its time limit before it ended. Log: "
+
+    it "says why a run failed without the codes that colour a terminal's output in the log line the host quotes" $
+      -- the host's cut fell inside the last code
+      withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[2"}
+        `shouldSatisfy` T.isInfixOf "; failed: the project's own tests failed: 2 failed. Log: "
+
+    it "cuts the reason a run failed at 600 characters, counted without the codes that colour it" $
+      withRun runRecord{recordStatus = Fail, recordExit = Just 101, recordDetail = "\ESC[31m" <> T.replicate 700 "x" <> "\ESC[39m", recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf ("with no network: exit 101; failed: " <> T.replicate 599 "x" <> "…. Log: ")
 
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
 
     it "keeps each run on one line and shows no hidden character, whatever the repository it names holds" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
+      notRunBody "the review knows no delivered commit of this repository" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
         `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
 
     it "names no commit for a run on a repository the review did not deliver" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo", recordSha = ""}
-        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo`: not run: the repository is not one this review delivered."
+      notRunBody "the review knows no delivered commit of this repository" runRecord{recordRepo = "other/repo at main", recordSha = ""}
+        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the review knows no delivered commit of this repository."
 
     it "names no command for a repository whose runs could not be planned" $
-      notRunBody "its build files could not be read" runRecord{recordId = "repo-1a2b3c4d", recordCommand = ""}
-        `shouldSatisfy` T.isInfixOf "Run repo-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
+      notRunBody "its build files could not be read" runRecord{recordId = "unbuilt-1a2b3c4d", recordCommand = ""}
+        `shouldSatisfy` T.isInfixOf "Run unbuilt-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
 
-    it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
-      body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
-      body `shouldSatisfy` T.isInfixOf disclaimer
+    it "names what a requested run's step cites: a file's line with its path as code, the report, a later comment by its day, or the proposal" $ do
+      let comment ident = ReportComment{reportId = ident, reportAuthor = "grantee-one", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "", reportBody = "Run make demo."}
+          reported = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [comment 0], contextLater = [comment 7]}}
+          followed step = renderComment (review Open verdicts){reviewChecks = reported, reviewInvestigate = Just (investigated step)} (rechecked verdicts)
+      followed (TextAtRef "example/repo" "docs/`run`\n.md" 12 12)
+        `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing `docs/'run' .md` line 12, with no network:"
+      followed (ReportText 0 3 3) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the delivery report, with no network:"
+      followed (ReportText 7 1 1) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the grantee's later comment of 2026-01-01, with no network:"
+      followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"
+
+    it "keeps the disclaimer and the footer, and gives no overall label" $ do
+      body `shouldSatisfy` T.isInfixOf ("> " <> disclaimer <> "\n> Model: `test-model`. Bot commit: `0123456789ab`.\n")
       body `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       body `shouldSatisfy` (not . T.isInfixOf "Overall")
 
+    it "shows what the proposal says of the milestone outside its lists, before the criteria that are not judged here" $ do
+      proposing openProposal{proposalOutside = Just "A new user can run the *tool*."}
+        `shouldSatisfy` T.isInfixOf "\n\nThe proposal says this outside its lists of criteria, so it is not judged here: A new user can run the \\*tool\\*.\n\nThe proposal sets these criteria"
+      body `shouldSatisfy` (not . T.isInfixOf "outside its lists")
+
+    it "names under the criteria those that the proposal sets for the whole grant, when it has any" $ do
+      proposing openProposal{proposalGrant = ["A1", "A2"]}
+        `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for the whole grant, so they apply here, at its last milestone: A1 and A2.\n\nThe proposal sets these criteria for another milestone, so they are not judged here:\n\n- D9"
+      proposing openProposal `shouldSatisfy` (not . T.isInfixOf "so they apply here")
+      proposing openProposal `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:\n\n- D9"
+
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
+
+    it "shows a criterion of 200 characters whole and cuts a longer one at 300, whether it is judged here or not" $ do
+      let whole = T.replicate 200 "a"
+          longer = T.replicate 301 "b"
+          longSpec = specification{specCriteria = [criterion "A1" whole, criterion "A2" longer], specNotJudged = [longer]}
+          longBody = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = longSpec}}} (rechecked [])
+      longBody `shouldSatisfy` T.isInfixOf ("**A1** " <> whole <> ": **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
+
+    it "shows each further line of a criterion that is not judged here as a point under it, cut by itself" $ do
+      let pointed = specification{specNotJudged = ["A demo shows:\n" <> T.replicate 301 "b" <> "\nThe web UI.", "D9"]}
+      renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = pointed}}} (rechecked [])
+        `shouldSatisfy` T.isInfixOf ("here:\n\n- A demo shows:\n  - " <> T.replicate 299 "b" <> "…\n  - The web UI.\n- D9\n")
+
+    it "names the repositories the report links as code that the review did not check as delivered code, at most five" $ do
+      let linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
+          linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
+          others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Started by"
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Also linked")
+      linkedBody (T.unwords (take 5 others))
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+      linkedBody (T.unwords others)
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+
+    it "gives in the header the day of the report that a guessed commit was taken by" $ do
+      let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" (Just "main") True True at))
+          guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)
+      guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch main at the delivery report's last change on 2026-01-01, a guess) · Started by"
+
+    it "says in the header why the code checks could not read a delivered repository, for each one they could not read, and links no address in the reason" $ do
+      let docs = target{targetRepo = "acme/docs", targetHow = "head of the default branch", targetGuessed = True}
+          delivered = (checksContext (checks Open)){contextTargets = [target, docs]}
+          unreadBody problems = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = delivered, checksUnread = problems}} (rechecked verdicts)
+          noDocs = UnreadRepo{unreadRepo = "acme/docs", unreadWhy = "GitHub answered 404"}
+          saysNoDocs = "`acme/docs` at `0123456789ab` (head of the default branch, a guess; the code checks could not read its code: GitHub answered 404) · Started by"
+      unreadBody [noDocs]
+        `shouldSatisfy` T.isInfixOf ("Delivered: `acme/sdk` at `0123456789ab` (release v1.0.0 named in the delivery report), " <> saysNoDocs)
+      unreadBody [noDocs, UnreadRepo{unreadRepo = "acme/sdk", unreadWhy = "the archive is larger than the review reads"}]
+        `shouldSatisfy` T.isInfixOf ("(release v1.0.0 named in the delivery report; the code checks could not read its code: the archive is larger than the review reads), " <> saysNoDocs)
+      unreadBody [noDocs{unreadWhy = "could not read https://codeload.github.com/acme/docs/tar.gz/0123456789abcdef within 120 seconds"}]
+        `shouldSatisfy` T.isInfixOf "its code: could not read https:\x200b//codeload.github.com/acme/docs/tar.gz/0123456789abcdef within 120 seconds) · Started by"
+
+    it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that neither passed nor failed" $ do
+      let ci = (check Map.empty "MS-CI" Unverified "acme/sdk CI at 0123456789ab" "The project's own CI at 0123456789ab has 1 of 2 check runs not passing: build"){checkAtGuess = True}
+          page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+          guessedBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [page, ci]}}) (rechecked verdicts)
+      guessedBody `shouldSatisfy` T.isInfixOf "<details><summary>Checks that did not pass at the commit the bot took as delivered (1)</summary>"
+      guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that neither passed nor failed (1)</summary>"
+
+    it "ends each group of findings with a blank line, which keeps the next group's heading out of the list above it" $ do
+      let finding severity repo = (check Map.empty "MS-REF" Fail repo (repo <> " has no tag v1")){checkSeverity = severity}
+          foundBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [finding Minor "acme/cli", finding Major "acme/sdk"]}}) (rechecked verdicts)
+      foundBody `shouldSatisfy` T.isInfixOf " acme/sdk has no tag v1. MS-REF, a tool rule\n\n**Minor**\n\n- `"
 
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
@@ -347,12 +661,147 @@ spec = do
       hostileBody `shouldSatisfy` (not . T.isInfixOf "](https://evil.example)")
       hostileBody `shouldSatisfy` T.isInfixOf "`foo`"
 
+    it "names the authors of a report that a /verify linked to the grant, in any letter case, when the review reads only theirs" $ do
+      let byOutsider = (report "Delivered."){reportAuthor = "outsider"}
+          linked = start{startState = (emptyState 12){stateLinked = ["Outsider"]}}
+          reading delivery = renderComment (review Open verdicts){reviewStart = linked, reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = delivery}}} (rechecked verdicts)
+      reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant with `/verify` · Delivered: "
+      reading [byOutsider{reportAuthor = "grantee-one"}, byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+      reading [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+
+    it "says that a report by an account not linked to the grant was not read, and how a listed reviewer links it, with no mention" $ do
+      let unlinkedBody = unread ["outsider"]
+      unlinkedBody `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, not linked to the grant, not read · Delivered: "
+      unlinkedBody
+        `shouldSatisfy` T.isInfixOf
+          "### Evidence check: report not linked to the grant\n\nA delivery report by `outsider` was found. This account is not linked to the grant. \
+          \A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`.\n"
+      unlinkedBody
+        `shouldSatisfy` T.isInfixOf
+          "**Delivery report.** none found from an account linked to the grant; report by `outsider`, not linked to the grant, not read. MS-DELIVERY, a tool rule"
+      checkPublish 12 [] unlinkedBody Nothing `shouldBe` []
+
+    it "gives each account not linked to the grant its own line in the evidence check" $
+      unread ["outsider", "other"]
+        `shouldSatisfy` T.isInfixOf "with `/verify @outsider`.\nA delivery report by `other` was found. "
+
+    it "names a listed reviewer alone as the one who can use /verify when the bot knows no champion" $ do
+      let championless reviewed = renderComment reviewed{reviewStart = start{startChampions = []}} (rechecked verdicts)
+      championless (unreadReview ["outsider"])
+        `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+      championless (review Open verdicts)
+        `shouldSatisfy` T.isInfixOf " A listed reviewer can continue the review without these with `/verify`.\n"
+
+    it "says that no report was found, and names no account, when nobody posted one" $ do
+      unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+      unread []
+        `shouldSatisfy` T.isInfixOf
+          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
+      unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
+
+    it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
+      let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
+      failed
+        `shouldSatisfy` T.isInfixOf
+          "\n| Verdict | Criteria |\n|---|---|\n| Heads-up | A2 |\n| Met | A1 |\n\nEvidence check: incomplete · 1 finding from the code checks\n\n### Gates\n"
+      let judged = [verdict ident kind "Checked." | (ident, kind) <- [("A1", Met), ("A2", CannotVerify), ("A3", Met), ("A4", HeadsUp), ("A5", Partly), ("A6", NotMet)]]
+          listed = specification{specCriteria = [criterion (verdictItem v) "The tool runs." | v <- judged]}
+      renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = listed}}} (rechecked judged)
+        `shouldSatisfy` T.isInfixOf "\n|---|---|\n| Not met | A6 |\n| Partly met | A5 |\n| Can't verify | A2 |\n| Heads-up | A4 |\n| Met | A1, A3 |\n\nEvidence check: incomplete\n\n### Gates\n"
+
+    it "starts with no table when no criterion got a verdict, with the count of findings alone when there was no evidence check, and with no line when there was nothing to check either" $ do
+      let none = (review Open []){reviewEvidence = Nothing}
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete\n\n### Gates\n"
+      forM_ [renderComment (review Open []) (rechecked []), renderComment none (rechecked [])] $ \without ->
+        without `shouldSatisfy` (not . T.isInfixOf "| Verdict |")
+      forM_ ["Evidence check", "\n\n\n"] $ \absent ->
+        renderComment none (rechecked []) `shouldSatisfy` (not . T.isInfixOf absent)
+      renderComment none{reviewChecks = (checks Open){checksChecks = [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]}} (rechecked [])
+        `shouldSatisfy` T.isInfixOf "\n\n1 finding from the code checks\n\n### Gates\n"
+
+    it "says that what was delivered is not known and was not checked, with no count of findings, when there is no report or only one by an account not linked to the grant" $
+      forM_ [unread [], unread ["outsider"]] $ \unreadBody -> do
+        unreadBody `shouldSatisfy` T.isInfixOf " · Delivered: not known · Started by"
+        unreadBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks\n\nThe delivery was not checked, because no delivery report was read.\n"
+
+    it "says that no repository was identified and what was not checked, with no count of findings, when a report was read that links no code" $ do
+      let noCode = delivering [report "Delivered."] [] []
+      noCode `shouldSatisfy` T.isInfixOf " · Delivered: no repository was identified · Started by"
+      noCode
+        `shouldSatisfy` T.isInfixOf
+          "\n### Findings from the code checks\n\nThe files, license, CI and settings were not checked, because no delivered repository was read. \
+          \They are checked when the report links the delivered repository and the bot can read it.\n"
+
+    it "counts 0 findings when a repository was identified and no check failed" $ do
+      let page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+          found = delivering [report "Delivered."] [target]
+      found [page] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
+      found [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
+      found [] `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete · 0 findings from the code checks\n\n### Gates\n"
+
+    it "counts and lists a failed check though no report was read or no repository was identified" $
+      forM_ [[], [report "Delivered."]] $ \reports -> do
+        let failedBody = delivering reports [] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
+        failedBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (1)\n"
+        failedBody `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
+
+    it "shows a backquote in the detail of any check but the delivery check as text" $ do
+      let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])
+          namedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = named}} (rechecked verdicts)
+      namedBody `shouldSatisfy` T.isInfixOf "**Settings.** The README tells users to set \\`TOKEN\\`. MS-NAMES, a tool rule"
+
     it "says a closed issue is retrospective, and tags nobody" $ do
       let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])
           note = "This issue is closed, so this review is retrospective: it tags nobody and leaves the board as it is."
       closedBody `shouldSatisfy` T.isInfixOf note
-      countOccurrences "@champ-one" closedBody `shouldBe` 0
+      T.count "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
+
+    it "says that the review built and tested nothing of the delivered code when the test host gave no result, and says once why a refused result was not used" $ do
+      let assessed = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Nothing, assessSandboxRefused = Just "The test host gave no result.", assessSpend = memptySpend}
+      notices (review Open []){reviewResult = Nothing, reviewAssess = Just assessed}
+        `shouldSatisfy` elem "The test host gave no result. This review built and tested nothing of the delivered code."
+      let refused = Just "it was made for another review"
+      notices (review Open []){reviewResult = Nothing, reviewSandboxNote = refused, reviewAssess = Just assessed{assessSandboxRefused = refused}}
+        `shouldBe` ["The test host's result was not used: it was made for another review.", ""]
+
+    it "says once how to start a new review after one whose AI review stopped early or did not run, whose test host's result is missing or was not used, or both" $ do
+      let reported = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report "Delivered."]}}
+          made stopped note = AssessArtifact{assessAssessment = Just (assessment []){assessmentStopped = stopped}, assessAiSkipped = Nothing, assessSandboxRefused = note, assessSpend = memptySpend}
+          noticesIn reviewed = filter (/= "") (notices reviewed{reviewChecks = reported})
+          noticesOf stopped note = noticesIn (review Open []){reviewAssess = Just (made stopped note)}
+          noResult = "The test host gave no result."
+          early = "The AI review stopped early (time limit). A criterion it did not reach is Can't verify."
+          untested = noResult <> " This review built and tested nothing of the delivered code."
+          again = "The bot starts a new review when the report changes, or on `/verify`."
+      noticesOf (Just "time limit") (Just noResult) `shouldBe` [early, untested, again]
+      noticesOf (Just "time limit") Nothing `shouldBe` [early, again]
+      noticesOf Nothing (Just noResult) `shouldBe` [untested, again]
+      noticesOf Nothing Nothing `shouldBe` []
+      let skipped = (made Nothing (Just noResult)){assessAssessment = Nothing, assessAiSkipped = Just "no model credentials"}
+      noticesIn (review Open []){reviewAssess = Just skipped}
+        `shouldBe` ["The AI review did not run (no model credentials), so no criterion has a verdict.", untested, again]
+      noticesIn (review Open []){reviewSandboxNote = Just "it was made for another review"}
+        `shouldBe` ["The test host's result was not used: it was made for another review.", again]
+
+  describe "checkWords" $ do
+    it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do
+      let line status address = checkWords (check Map.empty "MS-EVIDENCE" status address "the page answered 404")
+          named address = "**`" <> address <> "`.** the page answered 404. MS-EVIDENCE, a tool rule"
+      forM_ [Fail, Unverified, Pass] $ \status -> line status "HTTP://acme.example/a_b" `shouldBe` named "HTTP://acme.example/a_b"
+      line Fail "https://acme.example/\n\n# a" `shouldBe` named "https://acme.example/ # a"
+      line Fail ("https://acme.example/" <> T.replicate 300 "a") `shouldBe` named ("https://acme.example/" <> T.replicate 278 "a" <> "…")
+
+    it "names the repository of a finding on its CI or on the settings its README names, whose words leave it out, and of no other finding" $
+      [checkWords (check Map.empty rule Fail "acme/sdk" "The words of the finding.") | rule <- ["MS-CI", "MS-NAMES", "MS-REF"]]
+        `shouldBe` ["**acme/sdk.** The words of the finding. MS-CI, a tool rule", "**acme/sdk.** The words of the finding. MS-NAMES, a tool rule", "The words of the finding. MS-REF, a tool rule"]
+
+  describe "droppedWords" $
+    it "names the sources cited for a dropped item, and says first that a source changed where the second read did not confirm every claim" $ do
+      let lost = claim{claimId = "def456"}
+          sources = "Sources: [README says it runs](<https://source.example/readme>)."
+          changed = "A source changed or could not be read again at the final check."
+      map (droppedWords (confirming [claim] [])) [[claim], [lost], [lost, claim], []] `shouldBe` [sources, changed, changed <> " " <> sources, ""]
 
   describe "a link to a confirmed source" $ do
     it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do
@@ -390,8 +839,114 @@ spec = do
       linkProblems allowed body `shouldBe` []
       map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
 
+    it "shows an address with <, > or a backslash as code, since Markdown would read another address back" $ do
+      forM_ ["https://docs.example.org/a<b", "https://docs.example.org/a>b", "https://docs.example.org/a\\_b"] $ \address -> do
+        let (body, _) = citing address
+        checkPublish 12 [] body Nothing `shouldBe` []
+        links body `shouldBe` []
+        body `shouldSatisfy` T.isInfixOf ("`" <> address <> "`")
+
+  describe "gateSources" $ do
+    let page = "https://github.com/canton-foundation/canton-dev-fund/pull/9"
+        pages = [GateLink{gateLinkUrl = page, gateLinkLabel = "proposal PR"}, GateLink{gateLinkUrl = "", gateLinkLabel = "board"}]
+        gated = [gate{gateLinks = pages} | gate <- checksGates (checks Open)]
+
+    it "gives the address of a page that a gate read, and names the board, which has none, in words" $
+      concatMap gateSources gated `shouldBe` [("proposal PR", Just page), ("board", Nothing)]
+
+    it "are what the gate's line links, and the posting policy allows them only when a gate of the review read them" $ do
+      let unread = review Open []
+          reviewed = unread{reviewChecks = (checks Open){checksGates = gated}}
+          body = wholeComment reviewed (rechecked [])
+      body `shouldSatisfy` T.isInfixOf ("The committee accepted the proposal. Sources: [proposal PR](<" <> page <> ">); board.\n")
+      linkProblems (allowedLinks reviewed (rechecked [])) body `shouldBe` []
+      linkProblems (allowedLinks unread (rechecked [])) body `shouldSatisfy` (not . null)
+
+  describe "a claim that the review could not verify" $
+    it "names its reason in words, without the reason's code or the searches" $ do
+      let lacking = claim{claimId = "c0ffee", claimInput = NotVerifiable LocalnetLacks ["s2"], claimStanding = Unverifiable, claimSummary = "not verifiable: LOCALNET_LACKS after s2", claimSources = []}
+          verdicts = [(verdict "A1" CannotVerify "The PoC needs an identity provider."){verdictClaims = [claimId lacking]}]
+          confirmed = confirming [lacking] verdicts
+          body = renderComment (review Open verdicts) confirmed
+      body `shouldSatisfy` T.isInfixOf "Sources: not verifiable: the review's LocalNet lacks what the step needs."
+      body `shouldSatisfy` (not . T.isInfixOf "LACKS")
+      body `shouldSatisfy` (not . T.isInfixOf "after s2")
+      sourceWords (numberedSources (confirming [lacking{claimInput = NotVerifiable PrivateRepository []}] []) [claimId lacking])
+        `shouldBe` "not verifiable: no repository that the review can read"
+
+  describe "the fold of what the sources say" $ do
+    it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do
+      let quoted = claim{claimQuote = Just "```\n/verify @someone [the docs](https://evil.example)"}
+          verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" Met "The README says it again."]
+          confirmed = confirming [quoted] verdicts
+          body = wholeComment (review Open verdicts) confirmed
+          fromRuns = snd (T.breakOn "### Runs" body)
+      T.count "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
+      fromRuns `shouldSatisfy` T.isInfixOf "- **A1**, **A2** [README says it runs](<https://source.example/readme>): \""
+      T.count "/verify @\x200dsomeone" body `shouldBe` 1
+      filter (T.isInfixOf "@\x200dsomeone") (T.lines body) `shouldSatisfy` all (T.isPrefixOf "- **A1**, **A2** ")
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
+
+    it "goes by the order in which the criteria first cite the claims, and passes over one without a quote and one the second read dropped" $ do
+      let saying ident summary quote = claim{claimId = ident, claimSummary = summary, claimQuote = Just quote}
+          verdicts =
+            [ (verdict "A1" Met "The guide shows the command."){verdictClaims = ["c2", claimId claim, "c3"]}
+            , (verdict "A2" Met "The FAQ explains the errors."){verdictClaims = ["c1", "c2"]}
+            ]
+          confirmed = confirming [saying "c1" "the FAQ" "It needs Java 17.", saying "c2" "the guide" "Run make demo.", claim] verdicts
+      filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) confirmed))
+        `shouldBe` ["- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\"", "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""]
+
+    it "puts a claim that a verdict other than Met cites before one that only a Met verdict does" $ do
+      let quoted = claim{claimQuote = Just "Run make demo."}
+          shared = quoted{claimId = "c2", claimSummary = "the FAQ"}
+          verdicts =
+            [ (verdict "A1" Met "The README shows the command."){verdictClaims = [claimId quoted, claimId shared]}
+            , (verdict "A2" Partly "The FAQ explains one error."){verdictClaims = [claimId shared]}
+            ]
+      filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) (confirming [quoted, shared] verdicts)))
+        `shouldBe` ["- **A1**, **A2** [the FAQ](<https://source.example/readme>): \"Run make demo.\"", "- **A1** [README says it runs](<https://source.example/readme>): \"Run make demo.\""]
+
+    it "cuts a quote at 400 characters" $ do
+      let verdicts = [verdict "A1" Met "The README shows the command."]
+          confirmed = confirming [claim{claimQuote = Just (T.replicate 401 "a")}] verdicts
+      renderComment (review Open verdicts) confirmed `shouldSatisfy` T.isInfixOf (": \"" <> T.replicate 399 "a" <> "…\"")
+
+    it "is left out when no cited claim has a quote" $ do
+      let verdicts = [verdict "A1" Met "The README shows the command."]
+      renderComment (review Open verdicts) (rechecked verdicts) `shouldSatisfy` (not . T.isInfixOf "What the sources say")
+
+  describe "a run's line" $ do
+    it "gives the commit once, though the record names it with the repository too, with or without a label" $ do
+      let runOn repo = withRun runRecord{recordRepo = repo}
+      runOn "example/repo at 0123456789abcdef0123 (Daml)" `shouldSatisfy` T.isInfixOf " on `example/repo (Daml)` at `0123456789ab`, "
+      runOn "example/repo at 0123456789abcdef0123" `shouldSatisfy` T.isInfixOf " on `example/repo` at `0123456789ab`, "
+
+    it "says after the exit that the run timed out" $
+      withRun runRecord{recordExit = Just 124, recordTimedOut = True}
+        `shouldSatisfy` T.isInfixOf ": exit 124, timed out, 2 passed, "
+
+  describe "a run's log" $ do
+    let withLog = (review Open []){reviewLogs = ["a1.log"]}
+        local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}
+        body reviewed = wholeComment reviewed (rechecked [])
+
+    it "is linked to the page of the review's own run, which the posting policy allows" $ do
+      map linkUrl (links (body withLog)) `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/actions/runs/3"]
+      linkProblems (allowedLinks withLog (rechecked [])) (body withLog) `shouldBe` []
+
+    it "is in that run's artifact only when the run folder holds it" $ do
+      body withLog `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, in the artifact `dfreview-sandbox` of run [3]("
+      body withLog{reviewLogs = []} `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
+
+    it "is linked to nothing in a local run, for which the posting policy allows no run's page" $ do
+      links (body local) `shouldBe` []
+      linkProblems (allowedLinks local (rechecked [])) (body withLog) `shouldSatisfy` (not . null)
+      body local `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`.\n"
+
   describe "fitComment" $ do
-    it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
+    it "closes an open fold and code fence before the cut note, keeping the footer" $ do
       let long = "LONG" <> T.replicate 70_000 "x"
           body =
             T.intercalate
@@ -403,13 +958,10 @@ spec = do
               , "a line"
               , long
               , ""
-              , "**Counts per verdict:** Met 1 · Partly met 0."
-              , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
-          fitted = fitComment (emptyState 12) body
+          fitted = fitComment (startRun start) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
-      fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
@@ -418,11 +970,24 @@ spec = do
       let state = (emptyState 12){stateRuns = [RunEntry{entryRun = run, entryAt = at, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False} | run <- [1 .. 20]]}
           passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
           -- 750 lines fit without the marker and the state line; 800 do not
-          body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
-      checkComment (fitComment state (body 750)) `shouldBe` Right ()
-      checkComment (fitComment state (body 800)) `shouldBe` Right ()
+          body n = T.intercalate "\n" (replicate n passed <> ["", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
+      checkComment (fitComment (startRun start) (withState state (body 750))) `shouldBe` Right ()
+      checkComment (fitComment (startRun start) (withState state (body 800))) `shouldBe` Right ()
 
-  describe "sourceWords" $
+    it "names the file that keeps a cut comment whole, and in GitHub Actions links the run whose artifacts hold it" $ do
+      let outside = (startRun start){runLocal = True}
+      fitComment (startRun start) longComment
+        `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the artifact `dfreview-final` of run [3](https://github.com/canton-foundation/canton-dev-fund/actions/runs/3)._"
+      fitComment outside longComment `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the run folder._"
+
+  describe "fullComment" $
+    it "keeps a comment whole for full.md only when fitComment cuts it" $ do
+      let short = "The SDK is published."
+      fullComment longComment `shouldBe` Just longComment
+      fitComment (startRun start) short `shouldBe` short
+      fullComment short `shouldBe` Nothing
+
+  describe "sourceWords" $ do
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do
       let cited ident input summary source = claim{claimId = ident, claimInput = input, claimSummary = summary, claimSources = [source]}
           claims =
@@ -431,17 +996,22 @@ spec = do
             , cited "fed789" (ScanFact "/v0/dso" "/dso_party_id") "the DSO party" "Scan GET /v0/dso"
             , cited "bead01" (CodeCheck "1e4bb1") "MS-NAMES passed" "code check 1e4bb1"
             ]
-          confirmed = (rechecked []){recheckedClaims = Map.fromList [(claimId c, c) | c <- claims]}
-      sourceWords confirmed (numberedSources confirmed (map claimId claims))
+          confirmed = confirming claims []
+      sourceWords (numberedSources confirmed (map claimId claims))
         `shouldBe` "[README says it runs](<https://source.example/readme>); run a1, exit 0 `run a1`; the DSO party `Scan GET /v0/dso`; MS-NAMES passed `code check 1e4bb1`"
       confirmedUrls confirmed `shouldBe` ["https://source.example/readme"]
 
--- | How often a text occurs in another, counted without overlapping.
-countOccurrences :: Text -> Text -> Int
-countOccurrences needle hay
-  | T.null needle = 0
-  | otherwise = go 0 hay
-  where
-    go n text = case T.breakOn needle text of
-      (_, rest) | T.null rest -> n
-      (_, rest) -> go (n + 1) (T.drop (T.length needle) rest)
+    it "gives a run's summary whole, its counts after a long command included" $ do
+      let ran = claim{claimInput = RunResult "a1", claimSummary = "run a1 (cargo test --offline --workspace --all-features -- --show-output), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work", claimSources = ["run a1"]}
+          confirmed = confirming [ran] []
+      sourceWords (numberedSources confirmed [claimId ran])
+        `shouldBe` "run a1 \\(cargo test --offline --workspace --all-features -- --show-output\\), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work `run a1`"
+
+  describe "numberedSources" $
+    it "names once two claims of a criterion in the same words at the same address, and both of two at different addresses" $ do
+      let searched ident search = claim{claimId = ident, claimInput = NotVerifiable NotFoundAfterSearch [search], claimStanding = Unverifiable, claimSummary = "not verifiable: NOT_FOUND_AFTER_SEARCH after " <> search, claimSources = []}
+          guide = claim{claimId = "abc124", claimSources = ["https://source.example/guide"]}
+          claims = [searched "c0ffe1" "s1", searched "c0ffe2" "s2", claim, guide]
+          confirmed = confirming claims []
+      numberedSources confirmed (map claimId claims)
+        `shouldBe` [("not verifiable: not found after a search", Nothing), ("README says it runs", Just "https://source.example/readme"), ("README says it runs", Just "https://source.example/guide")]

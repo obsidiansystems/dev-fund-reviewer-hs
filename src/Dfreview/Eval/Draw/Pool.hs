@@ -112,7 +112,7 @@ lookupsOf frame ledger =
     { reasonsByIssue = exclusionReasons ledger
     , used = usedIssues ledger
     , issuesByMilestone =
-        Map.fromListWith (<>) [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
+        Map.fromListWith (<>) [(k, [n]) | (n, k) <- frameKeys frame]
     }
 
 -- | One issue's place in the pool: the stratum it is eligible for, or its
@@ -156,7 +156,7 @@ eligibleCounts :: Pool -> Sizes
 eligibleCounts p = Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
 
 -- | How many of each stratum the draw takes, from the eligible counts
--- (METHOD section 4). Left when the pool cannot fill the plan, or holds too
+-- (METHOD section 3). Left when the pool cannot fill the plan, or holds too
 -- few sent-back issues.
 drawSizes :: Plan -> Sizes -> Either Text Sizes
 drawSizes plan eligible
@@ -166,7 +166,7 @@ drawSizes plan eligible
             <> count (sizesSentBack eligible)
             <> " eligible sent-back issues; the draw needs at least "
             <> count (planSentBackMin plan)
-            <> ", or the eval has no catch share. See eval/METHOD.md section 5."
+            <> ", or the eval has no catch share. See eval/METHOD.md section 3."
         )
   | accepted > sizesAccepted eligible =
       Left
@@ -180,7 +180,7 @@ drawSizes plan eligible
             <> count sentBack
             <> " sent-back and "
             <> count accepted
-            <> " accepted). See eval/METHOD.md section 5."
+            <> " accepted). See eval/METHOD.md section 3."
         )
   | otherwise = Right Sizes{sizesAccepted = accepted, sizesSentBack = sentBack}
   where

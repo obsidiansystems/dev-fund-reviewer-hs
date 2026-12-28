@@ -17,7 +17,7 @@ import Control.Monad (filterM, forM, forM_)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -26,7 +26,7 @@ import Data.Time (getCurrentTime)
 import Dfreview.Config (Root (..), findRoot, rootFile)
 import Dfreview.Config.Limits (limitsTolerance, loadLimits)
 import Dfreview.Eval.Beacon (quicknet, readBeacon, roundOneDayAfter)
-import Dfreview.Eval.Composition (Composition (..), Measured (..), composition, meetsComposition, ranOnLocalnet)
+import Dfreview.Eval.Composition (Composition (..), Measured (..), composition, countedLines, meetsComposition, ranOnLocalnet, sameIssueProblems)
 import Dfreview.Eval.Draw
 import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Draw.Pool
@@ -34,7 +34,7 @@ import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
-import Dfreview.Eval.Run (EvalRecord, cutoffProblem, evalRecordIssue, readRecord)
+import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
@@ -201,18 +201,18 @@ runScore runsDir sheetsDir out = do
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
-  scored <- forM dirs (scoreOne frame sheetsDir)
+  (scores, runs, revealed) <- unzip3 <$> forM dirs (scoreOne frame ledger sheetsDir)
+  case sameIssueProblems runs of
+    [] -> pure ()
+    bad -> fail (T.unpack (T.intercalate "; " bad))
   heldOut <- heldOutNumbers
-  let scores = [score | (score, _, _) <- scored]
-      m1 = [counts | (_, Just counts, _) <- scored]
-      measured =
-        [ Measured{measuredIssue = milestoneScoreIssue score, measuredRevealed = isJust counts, measuredLocalnet = localnet}
-        | (score, counts, localnet) <- scored
-        ]
-      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut measured
-      scoredSummary = summarizeWithM1 (if null m1 then Nothing else Just (m1Totals m1)) weights scores
+  let lineCounts = catMaybes revealed
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
-      summary = scoredSummary{summaryComposition = if null m1 then Nothing else Just made}
+      made
+        | null lineCounts = Nothing
+        | otherwise = Just (composition (ownGrantIssues ledger) (teamIssues ledger) heldOut runs)
+      m1 = m1Totals . (`countedLines` lineCounts) <$> made
+      summary = (summarizeWithM1 m1 weights scores){summaryComposition = made}
   writeJson out summary
   report summary
 
@@ -242,8 +242,11 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
-scoreOne :: Frame -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
-scoreOne frame sheetsDir dir = do
+-- | Score one run folder against its sheets. Gives the score of its
+-- verdicts, what the measurement's composition reads of it, and, when it has
+-- a second sheet, that with the counts of its lines.
+scoreOne :: Frame -> Ledger -> FilePath -> FilePath -> IO (MilestoneScore, Measured, Maybe (Measured, M1Counts))
+scoreOne frame ledger sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
       delivered = listToMaybe [deliveryAt d | i <- frameIssues frame, frameIssueNumber i == issue, Just d <- [frameIssueDelivery i]]
@@ -254,7 +257,16 @@ scoreOne frame sheetsDir dir = do
     Nothing -> pure Nothing
     Just reveal -> Just <$> either (fail . T.unpack) pure (m1Milestone step1 reveal rec)
   localnet <- localnetRanIn dir
-  pure (scoreMilestone step1 rec, counts, localnet)
+  let measured =
+        Measured
+          { measuredIssue = issue
+          , measuredMilestone = milestoneKey frame ledger issue
+          , measuredRevealed = isJust counts
+          , measuredLocalnet = localnet
+          , measuredStarter = recordStarter rec
+          , measuredTeamStaff = recordTeamStaff rec
+          }
+  pure (scoreMilestone step1 rec, measured, (measured,) <$> counts)
 
 readSheet :: FromJSON a => FilePath -> Int -> String -> IO (Maybe a)
 readSheet base issue name = do

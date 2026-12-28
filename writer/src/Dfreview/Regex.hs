@@ -15,11 +15,14 @@ module Dfreview.Regex
   , matches
   , firstMatch
   , allMatches
+  , capture
   , captures
   , firstGroups
   , allCaptures
+  , filledGroups
   , located
   , namedCaptures
+  , allNamedCaptures
   , replaceAll
 
     -- * Writing a pattern
@@ -96,6 +99,10 @@ firstMatch r = fmap NonEmpty.head . listToMaybe . regexCaptures r
 allMatches :: Regex -> Text -> [Text]
 allMatches r = map NonEmpty.head . regexCaptures r
 
+-- | The group of a pattern that has one, in the first match.
+capture :: Regex -> Text -> Maybe Text
+capture r text = listToMaybe =<< captures r text
+
 -- | The groups of the first match, without the whole match.
 captures :: Regex -> Text -> Maybe [Text]
 captures r = fmap NonEmpty.tail . listToMaybe . regexCaptures r
@@ -107,6 +114,11 @@ firstGroups r = fmap (\found -> (NonEmpty.head found, NonEmpty.tail found)) . li
 -- | The groups of every match.
 allCaptures :: Regex -> Text -> [[Text]]
 allCaptures r = map NonEmpty.tail . regexCaptures r
+
+-- | Of every match, the first group that is not empty: for a pattern whose
+-- alternatives have a group each.
+filledGroups :: Regex -> Text -> [Text]
+filledGroups r = concatMap (take 1 . filter (not . T.null)) . allCaptures r
 
 -- | Every match with the place it starts at, counted in characters from
 -- the start of the text: the place, the whole match, and its groups.
@@ -128,9 +140,14 @@ located r = go 0 . regexGapped r
 -- pattern must be one that 'compileRegex' read; a pattern written in the
 -- code has no names here, and its groups are read by position ('captures').
 namedCaptures :: Regex -> Text -> Maybe (Map Text Text)
-namedCaptures r text = do
-  groups <- captures r text
-  pure (Map.fromList [(name, value) | (name, number) <- regexNames r, value <- take 1 (drop (number - 1) groups)])
+namedCaptures r = listToMaybe . allNamedCaptures r
+
+-- | The named groups of every match, left to right, where 'namedCaptures'
+-- gives those of the first.
+allNamedCaptures :: Regex -> Text -> [Map Text Text]
+allNamedCaptures r = map named . allCaptures r
+  where
+    named groups = Map.fromList [(name, value) | (name, number) <- regexNames r, value <- take 1 (drop (number - 1) groups)]
 
 -- | Replace every match. In the replacement, @$1@ is the first group.
 replaceAll :: Regex -> Text -> Text -> Text

@@ -30,6 +30,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Lazy qualified as BL
+import Data.Char (isDigit)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -140,6 +141,12 @@ needed name = do
     Just text | not (T.null text) -> pure text
     _ -> fail (T.unpack name <> " is not set (sandbox/host/dfreview-host.env.example)")
 
+-- | A needed text that must be a whole number, as GitHub's ids are.
+neededId :: Text -> IO Text
+neededId name = do
+  text <- needed name
+  if T.all isDigit text then pure text else fail (T.unpack name <> " is not a whole number")
+
 -- | The port, or 8743 when the environment names none.
 portOf :: IO Int
 portOf = do
@@ -158,8 +165,8 @@ readHostConfig = do
   dataDir <- fromMaybe "/srv/dfreview/host" <$> lookupEnv "DFREVIEW_HOST_DATA"
   keyFile <- needed "DFREVIEW_HOST_KEY_FILE"
   audience <- needed "DFREVIEW_HOST_AUDIENCE"
-  repositoryId <- needed "DFREVIEW_HOST_REPOSITORY_ID"
-  ownerId <- needed "DFREVIEW_HOST_OWNER_ID"
+  repositoryId <- neededId "DFREVIEW_HOST_REPOSITORY_ID"
+  ownerId <- neededId "DFREVIEW_HOST_OWNER_ID"
   commit <- lookupEnv "DFREVIEW_TOOL_COMMIT"
   bytes <- readKeyFile (T.unpack keyFile)
   secret <- either (\_ -> fail "the key is not the 32 bytes of an Ed25519 secret key") pure (eitherCryptoError (Ed25519.secretKey bytes))

@@ -4,6 +4,7 @@
 module Dfreview.Evidence.Signals.Kinds
   ( nodeSteps
   , deploymentUrl
+  , deploymentLinks
   , walletShown
   , recording
   , docsEntry
@@ -11,67 +12,171 @@ module Dfreview.Evidence.Signals.Kinds
   ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo)
+import Dfreview.Evidence.Artifacts (showsTestLog, updatePattern)
+import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
+import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
+import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
+import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
--- network words, or a deployment on a shared network.
+-- network words, or a deployment on a shared network. Without them, the
+-- answer says the report names the network and a command only where a
+-- command stands in a part tied to the node, and quotes that command.
+-- Where the report names a network and no command at all, it says so.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
-  | matches updateIdPattern text = Yes "update IDs for the steps that need a node"
-  | matches ciRunPattern text && matches nodeWordPattern text = Yes "a CI run for the steps that need a node"
-  | matches runOutputPattern text && matches nodeWordPattern text = Yes "a log for the steps that need a node"
-  | matches nodeWordPattern text, Just _ <- commandOf text = No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
-  | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
-  | otherwise = No "No network, steps, log or update IDs are given for the steps that need a node."
+  | matches updatePattern text = Yes "update IDs for the steps that need a node"
+  | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
+  | showsTestLog tied = Yes "a log for the steps that need a node"
+  | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
+  | namesUnreadReadme facts && not namesBoth =
+      Unclear "The review did not read the README that the report names, which may give the steps that need a node."
+  | otherwise = No noProof
   where
     text = allText facts
+    tied = T.unlines (concatMap (tiedParts . ownText . reportBody) (allComments facts))
+    namesNetwork = matches nodeWordPattern text
+    -- the report names the network and a command itself, so a README adds neither
+    namesBoth = namesNetwork && isJust (stepsIn text)
+    noProof
+      | not namesNetwork =
+          "No network, steps, log or update IDs are given for the steps that need a node."
+      | Just command <- stepsIn tied =
+          "The report names the network and a command (" <> command <> "), but no log, CI run or update IDs show that steps that need a node ran."
+      | not namesBoth =
+          "The report gives no build or test command, log, CI run or update IDs for the steps that need a node."
+      | otherwise =
+          "No log, CI run or update IDs show that steps that need a node ran."
 
--- | An update ID, or the fingerprint of a party ID.
-updateIdPattern :: Regex
-updateIdPattern = regex "(?<!::)\\b1220[0-9a-f]{64}\\b"
+-- | The parts of one comment that its words tie to the steps that need a
+-- node: a paragraph, list item or table row that names the network, a
+-- participant or the live suite, or stands under a heading that does, and
+-- a code block that names them, stands under such a heading or follows
+-- such a paragraph.
+tiedParts :: Text -> [Text]
+tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
+  where
+    shape = outline comment
+    headings = Map.fromList [(headingLine heading, headingText heading) | heading <- outlineHeadings shape]
+    codeBlocks = Map.fromList (outlineCodeBlocks shape)
+    names = any (matches nodePlacePattern)
+    -- the first lines of a list item, a heading, a code block and each
+    -- row of a table, so that no row ties another
+    starts = Map.keysSet headings <> Map.keysSet codeBlocks <> Set.fromList (outlineItemLines shape <> rowLines)
+    rowLines = concatMap tableRowLines (outlineTables shape)
+    -- a line that ends a paragraph: a blank one, or the first of a block
+    ends (n, line) = T.null (T.strip line) || n `Set.member` starts
+    go _ _ [] = []
+    go heading before numbered@((n, line) : rest)
+      | Just title <- Map.lookup n headings = go title "" rest
+      | Just to <- Map.lookup n codeBlocks =
+          let (block, after) = span ((<= to) . fst) numbered
+              code = T.unlines (map snd block)
+           in [code | names [heading, before, code]] <> go heading before after
+      | T.null (T.strip line) = go heading before rest
+      | otherwise =
+          let (more, after) = break ends rest
+              -- read alone with its indent, a nested item would be code
+              part = T.stripStart (T.unlines (line : map snd more))
+              -- a repository named for LocalNet ties nothing
+              words' = replaceAll bareUrlPattern " " part
+           in [part | names [heading, words']] <> go heading words' after
+
+-- | The words that tie a log or a run to the steps that need a node: the
+-- network, a participant or the live suite. "node" is not one of them,
+-- as in "the tests that need no node".
+nodePlacePattern :: Regex
+nodePlacePattern =
+  regexI ("\\b(?:" <> nodeWords <> "|live[ -](?:suite|tests?|runs?)|e2e|end[- ]to[- ]end)\\b")
+
+-- | A shared network, where a deployment of the delivery can be checked.
+sharedNetworkPattern :: Regex
+sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
 
 -- | A network the steps can run on.
 nodeWordPattern :: Regex
-nodeWordPattern = regexI "\\b(localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?)\\b"
+nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
 
--- | A run's output, pasted in the report.
-runOutputPattern :: Regex
-runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
+-- | The words for a network the steps can run on, or for a node of one.
+nodeWords :: Text
+nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
--- | A public URL of the deployment: a link whose label or line calls it
--- live or deployed on a host that is not a docs site or a registry.
+-- | A public URL of the deployment: a link, or an address in code marks,
+-- whose line calls it live, deployed, hosted or a demo, on a host that
+-- can serve it. It is missing only where the criteria say the delivery is
+-- live, deployed or hosted, and a milestone whose criteria put it on
+-- LocalNet, and do not say it is live, needs none, though one it links
+-- counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
-  | matches liveWordPattern (criteriaText facts) || matches deployedPattern (criteriaText facts) =
-      case deploymentLink of
-        Just url -> Yes ("the deployment at " <> url)
-        Nothing -> No "No public URL of the deployment is given."
+  | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
+  | live || (matches deployedPattern criteria && not (matches localNetPattern criteria)) =
+      No "No public URL of the deployment is given."
   | otherwise = CannotTell
   where
-    deploymentLink = firstMatch deployedLinkPattern (allText facts)
+    criteria = criteriaText facts
+    live = condition CondCriteriaSayLive facts
 
--- | The criteria say the delivery is live.
-liveWordPattern :: Regex
-liveWordPattern =
-  regexI
-    ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-        <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
-    )
+-- | The criteria name LocalNet.
+localNetPattern :: Regex
+localNetPattern = regexI "\\blocal ?net\\b"
 
 -- | The criteria say a deployment.
 deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
--- | A link to a host that is not a docs site or a registry, called live
--- or deployed.
-deployedLinkPattern :: Regex
-deployedLinkPattern =
+-- | Each link of the text, and each address in code marks, that its line
+-- calls live, deployed, hosted or a demo, with that line. The delivery's
+-- code, a registry, a local address, a video, docs and the Fund's and the
+-- network's own sites deploy nothing of it, and neither does a link whose
+-- label calls it docs or a guide.
+deploymentLinks :: Text -> [(Text, Text)]
+deploymentLinks text =
+  [ (line, url)
+  | link <- links text <> [coded{linkLine = at} | (at, code) <- codeSpans text, coded <- links code]
+  , let url = linkUrl link
+        number = linkLine link
+  , Just line <- [lineRange number number text]
+  , matches deployedWordPattern line
+  , isWeb url
+  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsSitePattern, docsPathPattern])
+  , not (matches guidePattern (linkLabel link))
+  ]
+
+-- | The words that call a link the deployment.
+deployedWordPattern :: Regex
+deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
+
+-- | An address of the delivery's code, a registry, a Google document, or the
+-- Fund's and the network's own sites, as the Featured App board.
+notDeployedPattern :: Regex
+notDeployedPattern = addressOn (codeHosts <> "|" <> registryHosts <> "|docs\\.google\\.com|" <> networkSiteHosts)
+
+-- | An address of one machine or a private network, which no reviewer can
+-- open.
+privateAddressPattern :: Regex
+privateAddressPattern =
   regexI
-    ( "\\b(?:live|deployed|hosted|demo)\\b[^\\n]{0,80}(?:https?://(?!docs\\.|github\\.com|npmjs\\.com"
-        <> "|crates\\.io|pypi\\.org)[\\w.-]+)"
+    ( "^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
+        <> "|(?:192\\.168|169\\.254|172\\.(?:1[6-9]|2\\d|3[01])|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
+    )
+
+-- | The words of a link's label that call it docs or a guide.
+guidePattern :: Regex
+guidePattern =
+  regexI
+    ( "\\b(?:"
+        <> docsWords
+        <> "|doc|instructions?|how[- ]to|setup|walkthrough|quick[- ]?start|getting[- ]started)\\b"
     )
 
 -- | One paragraph that says which wallet the flow was tested with, on
@@ -79,22 +184,69 @@ deployedLinkPattern =
 walletShown :: Facts -> Answer
 walletShown facts
   | Just one <- firstMaybe good = Yes one
-  | matches walletTestedPattern text = No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
-  | matches walletWordPattern text = No "A wallet flow is described, but the report does not say which wallet it was tested with."
-  | otherwise = No "The report does not say which wallet the flow was tested with, or show it."
+  | not (null naming) =
+      No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+  | matches walletWordPattern text =
+      No "The report speaks of a wallet, but does not say which one the flow was tested with."
+  | otherwise =
+      No "The report does not say which wallet the flow was tested with, or show it."
   where
     text = allText facts
+    naming = filter namesWallet (T.splitOn "\n\n" text)
     good =
       [ paragraph
-      | paragraph <- T.splitOn "\n\n" text
-      , matches walletTestedPattern paragraph
+      | paragraph <- naming
       , matches networkWordPattern paragraph
-      , matches (regexI "\\bconnect\\w*|\\bsign\\w*") paragraph || matches videoPattern paragraph
+      , matches flowStepPattern paragraph || matches videoPattern paragraph
       ]
 
--- | The report says a flow was tested with a wallet.
+-- | Whether a paragraph says which wallet the flow was tested with. A name
+-- after the word for a wallet may be in bold, in code marks or linked, so
+-- each line is read as a reader sees it, and alone, since one item of a
+-- list says nothing of the next.
+namesWallet :: Text -> Bool
+namesWallet paragraph =
+  matches walletTestedPattern paragraph || any (matches walletNamePattern . shown) (T.lines paragraph)
+  where
+    -- with its indent, a nested item would be code
+    shown = plain . T.stripStart
+
+-- | The report says a flow was tested with a wallet, or works with one.
+-- A flow that was tested or works with any, every, each or all wallets
+-- names none.
 walletTestedPattern :: Regex
-walletTestedPattern = regexI "\\b(?:tested|verified|demonstrated|works? with)\\b[^.\\n]{0,80}\\bwallets?\\b"
+walletTestedPattern =
+  regexI ("\\b(?:" <> testedWords <> "|works? with)\\b(?!(?: with)?" <> anyWallet <> ")[^.\\n]{0,80}\\bwallets?\\b")
+  where
+    anyWallet = "[\\s*_]+(?:any|every|each|all)[\\s*_]+(?:[\\w-]+[\\s*_]+){0,2}wallets?\\b"
+
+-- | The words that say a flow was tested.
+testedWords :: Text
+testedWords = "tested|verified|demonstrated"
+
+-- | The name of a wallet after the word for one: in a list of two or more,
+-- as in "a CIP-0103 wallet (Acme, Beta)", or as what the wallet was tested
+-- with, as in "the wallet flow was tested with Acme". A name starts with a
+-- capital, though others in the list may not. A network, a tool, a CIP, a
+-- step of the flow and a word before examples are none.
+walletNamePattern :: Regex
+walletNamePattern =
+  regex ("(?i:\\bwallets?)(?:" <> listed <> "|" <> testedWith <> ")\\s+" <> name)
+  where
+    -- also after a label such as "Wallets tested:"
+    listed = "(?i:\\s+(?:" <> testedWords <> "))?\\s*[:(]\\s*(?:" <> small <> ",\\s+)*" <> name <> "(?:,\\s+" <> small <> ")*(?:,|\\s+(?:and|&))"
+    testedWith = "(?i:(?:[^\\w.]+(?:" <> flowWords <> "))*[^\\w.]+(?:" <> testedWords <> ")\\s+with:?)"
+    flowWords = flowSteps <> "|flows?|integrations?|support|is|are|was|were|has|have|been"
+    name = "(?!(?i:" <> nodeWords <> "|" <> toolNames <> "|CIP\\d*|" <> flowSteps <> "|like|including)\\b)\\p{Lu}[\\w-]*(?: \\p{Lu}[\\w-]*)*"
+    small = "\\p{Ll}[\\w-]*"
+
+-- | The steps of a wallet flow: connect and sign.
+flowStepPattern :: Regex
+flowStepPattern = regexI ("\\b(?:" <> flowSteps <> ")")
+
+-- | The words for the steps of a wallet flow.
+flowSteps :: Text
+flowSteps = "connect\\w*|sign\\w*"
 
 -- | A word for a wallet.
 walletWordPattern :: Regex
@@ -120,18 +272,59 @@ recording facts
 onRequestPattern :: Regex
 onRequestPattern = regexI "\\bon request\\b|\\bupon request\\b"
 
--- | A docs site, or the docs in the delivered repository.
+-- | The delivery's docs: a docs site or a docs page of a site that is not
+-- the network's own, or the docs folder or index page of a delivered
+-- repository. Code cannot tell another project's docs site from the
+-- delivery's, so a library's docs page counts too. The item asks for
+-- hosted docs: the folder is Markdown in the repository, which counts only
+-- where the criteria ask for docs there alone ('docsInRepository').
 docsEntry :: Facts -> Answer
 docsEntry facts
-  | Just url <- firstMatch docsHostPattern text = Yes ("the docs entry point (" <> url <> ")")
+  | (url : _) <- hosted = entry url
+  | docsInRepository facts, (url : _) <- inRepository = entry url
+  | (url : _) <- inRepository = No ("The report links docs only in the repository (" <> url <> "), not hosted docs.")
   | otherwise = No "No docs URL or index page is given."
   where
     text = allText facts
+    hosted = filter ownDocs (allMatches docsSitePattern text <> allMatches docsPathPattern text)
+    inRepository = [url | [url, repo] <- hits repositoryDocsPattern text, delivered repo] <> allMatches indexPagePattern text
+    delivered repo = any (sameRepo repo . targetRepo) (contextTargets (factsContext facts))
+    entry url = Yes ("the docs entry point (" <> url <> ")")
 
--- | A host that serves a docs site.
-docsHostPattern :: Regex
-docsHostPattern =
-  regexI "https?://(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
+-- | Whether the criteria ask for docs only in the repository: each one
+-- that names docs names the repository or a README too.
+docsInRepository :: Facts -> Bool
+docsInRepository facts = all (matches repositoryWordPattern) (filter (matches docsWordPattern) (criteriaTexts facts))
+
+-- | A word of a criterion for docs.
+docsWordPattern :: Regex
+docsWordPattern = regexI ("\\b(?:" <> docsWords <> ")\\b")
+
+-- | A word of a criterion that places the docs in the repository.
+repositoryWordPattern :: Regex
+repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
+
+-- | A repository's docs folder, a folder in it, or the index page in it,
+-- with the repository's name. One page of the folder is no entry point,
+-- and a full stop, a comma or a bracket may end the folder's address.
+repositoryDocsPattern :: Regex
+repositoryDocsPattern = regexI ("(" <> repository <> "(?:" <> T.intercalate "|" [folder, folderInIt, indexPage] <> "))")
+  where
+    repository = "(?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+/[\\w.-]+)/"
+    folder = "(?:tree|blob)/[^/\\s]+/docs" <> end
+    folderInIt = "tree/[^/\\s]+/docs(?:/[\\w-]+)+" <> end
+    indexPage = "blob/[^/\\s]+/" <> docsIndexPage
+    -- the address ends here, with no more of a name after it
+    end = "/?(?![\\w/-]|\\.\\w)"
+
+-- | The index page of the docs folder by its path in the delivered
+-- repository, also from @./@ or @/@, not as a part of another address.
+indexPagePattern :: Regex
+indexPagePattern = regexI ("(?<![\\w/.-])(?:\\.?/)?" <> docsIndexPage)
+
+-- | The index page of a docs folder, by its path in the repository.
+docsIndexPage :: Text
+docsIndexPage = "docs/(?:README|index|SUMMARY)\\.md\\b"
 
 -- | A pull request, full or short.
 upstreamPrs :: Facts -> Answer

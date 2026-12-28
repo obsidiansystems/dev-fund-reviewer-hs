@@ -8,21 +8,21 @@ The jobs of the two workflows in `fund/workflows/` hold these credentials (`docs
 
 | Credential | Jobs |
 |---|---|
-| The GitHub App's key, and the tokens made from it: `issues: write`, and in `publish` a second token for the board | `start-write` and `publish` of the review workflow and `ack` of the events workflow, in the environment `dfreview-write`. They run only the writer, `dfreview-write`. |
+| The GitHub App's key, and the tokens made from it: `issues: write`, and in `start-write` and `publish` a second token for the board, which in `start-write` can only read it | `start-write` and `publish` of the review workflow and `ack` of the events workflow, in the environment `dfreview-write`. They run only the writer, `dfreview-write`. |
 | The model key, `ANTHROPIC_API_KEY` | `evidence`, `investigate` and `assess`, in the environment `dfreview-model` |
 | An OIDC token for the test host | `sandbox`, in the environment `dfreview-sandbox` |
 | `actions: write` | `dispatch` of the events workflow |
 
 Every other job's workflow token has read scopes at most.
 
-A step holds no write credential: it never names the environment `dfreview-write`, and its workflow token has read scopes at most. It gets no OIDC token and no `actions: write` either. A step that calls a model runs in `dfreview-model`, as the three model jobs do: it then holds the model key, and still nothing that writes.
+A step holds no write credential: it never names the environment `dfreview-write`, and its workflow token has read scopes at most. It gets no OIDC token and no `actions: write` either. A step that calls a model runs in `dfreview-model` and gives the key only to the command that runs the model, as the three model jobs do. It still holds nothing that writes.
 
 ## What a step reads
 
 | File | What it holds |
 |---|---|
 | `start.json` | The issue, the run with its trigger and mode, the deadline and the grantee set |
-| `checks.json` | `context`: the issue, the proposal and the milestone's criteria (`spec`), the delivery report (`delivery`), the grantee's later comments (`later`) and each delivered repository at the commit the review takes as delivered (`targets`). `checks`: the code checks. `gates`: the committee's gates |
+| `checks.json` | `context`: the issue, the proposal and the milestone's criteria (`spec`), the delivery report (`delivery`), the grantee's later comments (`later`), the comments anyone but the grantee, the champion and the listed reviewers posted on the issue before the report, by author and address (`others`), and each delivered repository at the commit the review takes as delivered (`targets`). `checks`: the code checks. `gates`: the committee's gates. `unlinked`: when the grantee set has no delivery report on the issue, the accounts not linked to the grant that posted one, which the review did not read. `unread`: each delivered repository whose code the checks could not read, with why |
 | `evidence.json` | The evidence check, and `stop`: whether the review ends there |
 | `sandbox.json` | The test host's result as the text it signed (`payload`), and the signature. The logs the result names are in `logs/` |
 

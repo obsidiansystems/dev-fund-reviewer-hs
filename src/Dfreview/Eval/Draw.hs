@@ -2,18 +2,18 @@
 -- issues of each stratum in the order of @sha256("\<seed\>:\<issue
 -- number\>")@, and the first issues of each stratum as many as the sizes
 -- give. Pure: the same frame, ledger and seed give the same draw
--- (eval/METHOD.md sections 4 and 6).
+-- (eval/METHOD.md sections 3 to 5).
 module Dfreview.Eval.Draw
   ( -- * The draw
     rank
   , order
   , withTwins
+  , milestoneKey
   , HeldOut (..)
   , draw
   , drawWithPlan
   ) where
 
-import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
 import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as Map
@@ -26,11 +26,12 @@ import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
+import Dfreview.Json (sha256Hex)
 
 -- | The salted hash that orders a stratum: @sha256("\<seed\>:\<n\>")@, as
 -- lower-case hex.
 rank :: Text -> Int -> Text
-rank seed n = T.pack (show (hash (TE.encodeUtf8 (seed <> ":" <> T.pack (show n))) :: Digest SHA256))
+rank seed n = sha256Hex (TE.encodeUtf8 (seed <> ":" <> T.pack (show n)))
 
 -- | Issue numbers in draw order for a seed; ties, which do not happen in
 -- practice, go by issue number.
@@ -46,18 +47,27 @@ withTwins :: [Int] -> Frame -> Ledger -> [Int]
 withTwins numbers frame ledger = Set.toAscList out
   where
     want = Set.fromList numbers
-    frameKeys = Set.fromList [k | i <- frameIssues frame, Set.member (frameIssueNumber i) want, Just k <- [frameIssueMilestone i]]
-    keyed =
-      [ (entryMilestone e, maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
-      | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
-      , Just _ <- [entryMilestone e]
-      ]
-    ledgerKeys = Set.fromList [k | (Just k, ns) <- keyed, any (`Set.member` want) ns]
-    keys = frameKeys <> ledgerKeys
+    keyed = keyedIssues frame ledger
+    keys = Set.fromList [k | (n, k) <- keyed, Set.member n want]
     out = Set.union want (Set.fromList extra)
-    extra =
-      [frameIssueNumber i | i <- frameIssues frame, Just k <- [frameIssueMilestone i], Set.member k keys]
-        <> concat [ns | (Just k, ns) <- keyed, Set.member k keys]
+    extra = [n | (n, k) <- keyed, Set.member k keys]
+
+-- | The milestone key of an issue, which its twins share: the frame's, or
+-- else that of a ledger entry that names the issue, as 'withTwins' reads
+-- them. 'Nothing' when neither gives one.
+milestoneKey :: Frame -> Ledger -> Int -> Maybe Text
+milestoneKey frame ledger n = lookup n (keyedIssues frame ledger)
+
+-- | The issues that have a milestone key, each with its key: the frame's
+-- first, then every issue that a ledger entry with a key names.
+keyedIssues :: Frame -> Ledger -> [(Int, Text)]
+keyedIssues frame ledger =
+  frameKeys frame
+    <> [ (n, k)
+       | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
+       , Just k <- [entryMilestone e]
+       , n <- maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e)
+       ]
 
 -- | The draw, as @eval/heldout.json@ holds it.
 data HeldOut = HeldOut
@@ -133,7 +143,7 @@ draw = drawWithPlan defaultPlan
 -- refused: the draw is taken only from a published beacon value.
 drawWithPlan :: Plan -> Text -> Frame -> Ledger -> Either Text HeldOut
 drawWithPlan plan seed frame ledger
-  | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 6)"
+  | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 4)"
   | otherwise = do
       let p = pool plan frame ledger
       z <- drawSizes plan (eligibleCounts p)

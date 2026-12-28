@@ -9,12 +9,13 @@ module Dfreview.Eval.Sheet.Publication
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
-import Data.Char (isDigit, isHexDigit)
+import Data.Char (isHexDigit)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Eval.Sheet (Step1 (..), step1Hash)
-import Dfreview.GitHub (Comment (..))
+import Dfreview.GitHub (Comment (..), issueCommentPath)
 import Dfreview.Json (recordOptions)
 import GHC.Generics (Generic)
 
@@ -33,12 +34,8 @@ instance FromJSON Publication where parseJSON = genericParseJSON (recordOptions 
 -- | The API path of the address of a comment on GitHub, on an issue or a
 -- pull request; 'Nothing' for any other address.
 commentPath :: Text -> Maybe Text
-commentPath url = case T.splitOn "/" <$> T.stripPrefix "https://github.com/" url of
-  Just [owner, repo, thread, anchor]
-    | thread `elem` ["issues", "pull"]
-    , [_, ident] <- T.splitOn "#issuecomment-" anchor
-    , not (T.null ident) && T.all isDigit ident ->
-        Just ("repos/" <> owner <> "/" <> repo <> "/issues/comments/" <> ident)
+commentPath url = case classifyLink url of
+  LinkIssueComment repo ident -> Just (issueCommentPath repo ident)
   _ -> Nothing
 
 -- | Where and when step 1's sha256 was published, from the comment at the

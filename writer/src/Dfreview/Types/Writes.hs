@@ -1,8 +1,9 @@
 -- | The types of what the writer program reads and writes: the comment and
 -- the reaction to post, and what became of the review for the board. They
--- are also the three files of a run folder that the writer opens:
--- @start.json@, @final.json@ and @publish.json@. The module stands apart so
--- that the writer imports the types of nothing else.
+-- are also three of the four files of a run folder that the writer opens:
+-- @start.json@, @final.json@ and @publish.json@. The type of the fourth,
+-- @board.json@, is in "Dfreview.Board". The module stands apart so that the
+-- writer imports the types of nothing else.
 module Dfreview.Types.Writes
   ( -- * What to write on GitHub
     CommentWrite (..)
@@ -13,6 +14,8 @@ module Dfreview.Types.Writes
   , StartArtifact (..)
   , FinalArtifact (..)
   , PublishRecord (..)
+  , reviewWrite
+  , writeLine
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -87,7 +90,8 @@ instance ToJSON StartArtifact where toJSON = genericToJSON (recordOptions "start
 instance FromJSON StartArtifact where parseJSON = genericParseJSON (recordOptions "start")
 
 -- | @final.json@: all that the publish job writes. The writer checks it
--- again and adds nothing.
+-- again and adds nothing. When GitHub refuses the comment, it may write
+-- 'startOnFailure' instead.
 data FinalArtifact = FinalArtifact
   { finalIssue :: Int
   , finalRun :: Int
@@ -118,10 +122,21 @@ data PublishRecord = PublishRecord
   , publishDryRun :: Bool
   , publishWrites :: [Text]
   , publishBoard :: Text
-  -- ^ What became of the board Status, in words.
+  -- ^ What became of the board Status, in words. It is empty when the
+  -- writer stopped with an error. When only the cc comment failed,
+  -- 'publishError' also says what became of the Status.
   , publishError :: Maybe Text
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON PublishRecord where toJSON = genericToJSON (recordOptions "publish")
 instance FromJSON PublishRecord where parseJSON = genericParseJSON (recordOptions "publish")
+
+-- | What 'publishWrites' calls the review's comment.
+reviewWrite :: Text
+reviewWrite = "the bot comment"
+
+-- | A line of 'publishWrites' for a comment: what it calls the comment, then
+-- what the writer did.
+writeLine :: Text -> Text -> Text
+writeLine what done = what <> ": " <> done

@@ -7,11 +7,15 @@ module Dfreview.Evidence.Signals.Facts
   , reportText
   , laterText
   , allText
+  , allComments
+  , criteriaOf
+  , criteriaTexts
+  , criteriaMarkdown
   , criteriaText
   , readmeText
   , issueText
   , checksOf
-  , failedOf
+  , failureAmong
   , passedOf
   , kindsOfFacts
   , criteriaStates
@@ -20,37 +24,47 @@ module Dfreview.Evidence.Signals.Facts
   , claimsOf
   , citedTextOf
   , packageClaimPattern
+  , registryHosts
+  , registryPages
   , pullGroups
   , hits
-  , commandOf
-  , codeCommandOf
+  , stepsIn
   , readmeStepsPattern
-  , readmeWordPattern
+  , noReadmeRead
+  , namesUnreadReadme
   , docsSitePattern
+  , ownDocs
+  , networkSiteHosts
+  , codeHosts
+  , addressOn
+  , docsPathPattern
   , videoPattern
   , picturePattern
   , ciRunPattern
   , pullPattern
+  , withoutMarks
   , firstOf
-  , firstCheckOf
   , firstMaybe
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Report (ownWords)
+import Dfreview.Evidence.Artifacts (citedLines)
 import Dfreview.Evidence.Checklist.Words (Kind)
-import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
-import Dfreview.Regex (Regex, firstMatch, regex, regexI)
+import Dfreview.Evidence.Kinds (packageAtVersion)
+import Dfreview.Markdown (codeTexts, visible)
+import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
-import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), EvidenceMap (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), ReportComment (..), Spec (..))
 
@@ -71,11 +85,12 @@ data Facts = Facts
   }
 
 -- | The facts of a review, before the map's evidence states are read into
--- them: no criterion is decided and no README is given.
+-- them: no criterion is decided and no README is given. The comments and
+-- the issue body are what a reader sees of them.
 factsOf :: Context -> [Check] -> Facts
 factsOf context checks =
   Facts
-    { factsContext = context
+    { factsContext = visibleContext context
     , factsChecks = checks
     , factsReadmes = Map.empty
     , factsUnreadReadmes = []
@@ -84,46 +99,79 @@ factsOf context checks =
     , factsMap = Nothing
     }
 
+-- | The context without the hidden text of its comments and of the issue
+-- body, their line numbers kept.
+visibleContext :: Context -> Context
+visibleContext context =
+  context
+    { contextIssue = issue{issueRefBody = visible (issueRefBody issue)}
+    , contextDelivery = map visibleComment (contextDelivery context)
+    , contextLater = map visibleComment (contextLater context)
+    }
+  where
+    issue = contextIssue context
+    visibleComment comment = comment{reportBody = visible (reportBody comment)}
+
 -- | What one signal said.
 data Answer
   = -- | The report gives what the item asks, and what it gives.
     Yes Text
   | -- | The report does not give it, and why.
     No Text
-  | -- | Code cannot tell from what it read.
+  | -- | Code cannot tell from what it read, and what is unclear.
+    Unclear Text
+  | -- | Code cannot tell, and the comment does not list the item then.
     CannotTell
   deriving stock (Eq, Show)
 
 -- | What the text of the delivery report says, quotes left out.
 reportText :: Facts -> Text
-reportText facts = T.intercalate "\n\n" (map (ownText . reportBody) comments)
-  where
-    comments = contextDelivery (factsContext facts)
+reportText = ownWords . contextDelivery . factsContext
 
 -- | What the grantee's later comments say.
 laterText :: Facts -> Text
-laterText facts = T.intercalate "\n\n" (map (ownText . reportBody) (contextLater (factsContext facts)))
+laterText = ownWords . contextLater . factsContext
 
 -- | The report's text and the later comments', which the signals read
 -- together.
 allText :: Facts -> Text
 allText facts = T.intercalate "\n" [reportText facts, laterText facts]
 
--- | The criteria's own words.
-criteriaText :: Facts -> Text
-criteriaText facts = T.intercalate "\n" (map criterionText (specCriteria (contextSpec (factsContext facts))))
+-- | The comments of the report, then the grantee's later ones.
+allComments :: Facts -> [ReportComment]
+allComments facts = contextDelivery context <> contextLater context
+  where
+    context = factsContext facts
 
--- | The READMEs, as one text.
+-- | The milestone's criteria.
+criteriaOf :: Facts -> [Criterion]
+criteriaOf = specCriteria . contextSpec . factsContext
+
+-- | Each criterion's own words.
+criteriaTexts :: Facts -> [Text]
+criteriaTexts = map criterionText . criteriaOf
+
+-- | Each criterion's Markdown, where code keeps its backticks and a link
+-- its address.
+criteriaMarkdown :: Facts -> [Text]
+criteriaMarkdown = mapMaybe criterionRaw . criteriaOf
+
+-- | The criteria's own words, as one text.
+criteriaText :: Facts -> Text
+criteriaText facts = T.intercalate "\n" (criteriaTexts facts)
+
+-- | The READMEs, as one text, hidden text left out.
 readmeText :: Facts -> Text
-readmeText facts = T.intercalate "\n\n" (Map.elems (factsReadmes facts))
+readmeText facts = T.intercalate "\n\n" (map visible (Map.elems (factsReadmes facts)))
 
 -- | The checks of one rule.
 checksOf :: Facts -> Text -> [Check]
 checksOf facts rule = filter ((== rule) . checkRule) (factsChecks facts)
 
--- | Whether a rule has a failed check.
-failedOf :: Facts -> Text -> Bool
-failedOf facts rule = any ((== Fail) . checkStatus) (checksOf facts rule)
+-- | The words of the first of these checks that failed, if one did. A check
+-- that passed may stand before it.
+failureAmong :: [Check] -> Maybe Text
+failureAmong checks = checkDetail <$> find ((== Fail) . checkStatus) checks
 
 -- | Whether a rule has a check that passed.
 passedOf :: Facts -> Text -> Bool
@@ -148,7 +196,17 @@ issueText facts = issueRefBody (contextIssue (factsContext facts))
 
 -- | A package version the report claims, in backticks or a registry page.
 packageClaimPattern :: Regex
-packageClaimPattern = regex "`[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*`|npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/"
+packageClaimPattern = regexI (packageAtVersion <> "|" <> registryPages)
+
+-- | The hosts of npm, crates.io, PyPI, NuGet and Maven Central.
+registryHosts :: Text
+registryHosts =
+  "npmjs\\.com|crates\\.io|pypi\\.org|nuget\\.org|central\\.sonatype\\.com"
+    <> "|repo1\\.maven\\.org|repo\\.maven\\.apache\\.org"
+
+-- | A package's page on one of these registries.
+registryPages :: Text
+registryPages = "(?:" <> registryHosts <> ")/(?:package|crates|project|packages|artifact|maven2)/"
 
 -- | The map's mappings, by the criterion they answer.
 mappingsOf :: Facts -> Map Text Mapping
@@ -164,17 +222,7 @@ claimsOf facts = case factsMap facts of
 
 -- | The lines of the report a claim cites.
 citedTextOf :: Facts -> VerifiedClaim -> Text
-citedTextOf facts claim = case claimInput claim of
-  ReportText commentId from to -> fromMaybe "" (lineRange from to (linesOfComment facts commentId))
-  _ -> ""
-
--- | The lines a reviewer reads of one comment of the report or later.
-linesOfComment :: Facts -> Int -> Text
-linesOfComment facts commentId = case find ((== commentId) . reportId) comments of
-  Just comment -> ownText (reportBody comment)
-  Nothing -> ""
-  where
-    comments = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
+citedTextOf facts claim = citedLines (factsContext facts) (claimInput claim)
 
 -- | The pull request numbers the text names, with their repositories.
 pullGroups :: Text -> [[Text]]
@@ -193,30 +241,41 @@ commandOf = firstMatch commandPattern
 -- | The first command of 'codeCommandPattern' in a code span or a code
 -- block of the text, where its words cannot be those of a sentence.
 codeCommandOf :: Text -> Maybe Text
-codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern . snd) (codeSpans text <> codeBlocks text))
+codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern) (codeTexts text))
 
+-- | The first build or test command of the text: one in its own words, or
+-- else one that only code can hold.
+stepsIn :: Text -> Maybe Text
+stepsIn text = commandOf text <|> codeCommandOf text
+
+-- | A build or test command in the case in which it is typed, so the title
+-- "Daml build" of a table row is none. A script of a package counts when
+-- one part of its name is build or test, as in @pnpm daml:build@.
 commandPattern :: Regex
 commandPattern =
-  regexI
+  regex
     ( "\\b(?:dpm|daml)\\s+(?:build|test|sandbox|start)\\b"
-        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:build|test|t|run\\s+[\\w:.-]+)\\b"
+        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:(?:[\\w.-]+:)*(?:build|test)(?::[\\w.-]+)*|t|run\\s+[\\w:.-]+)\\b"
+        <> "|\\bdeno\\s+(?:test|run|task\\s+[\\w:.-]+)\\b"
         <> "|\\bcargo\\s+(?:build|test|run|nextest)\\b"
         <> "|\\bgo\\s+(?:test|build|run)\\b"
         <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"
         <> "|\\b(?:mvn|\\./mvnw)\\s+(?:test|verify|package)\\b"
         <> "|\\b(?:gradle|\\./gradlew)\\s+(?:test|build|check)\\b"
+        <> "|\\b(?:dotnet|cabal)\\s+(?:build|test|run)\\b|\\bcmake\\s+--build\\b|\\bctest\\b"
     )
 
 -- | A make or sbt target, a tool that npx runs to build or test, forge
 -- test, a shell script, or docker compose starting the services. Docker
 -- compose counts only where a line of code starts with it, so that a line
 -- naming it many times is read once; "cd app && docker compose up" does
--- not count.
+-- not count. Nix counts where it builds, runs or checks a flake.
 codeCommandPattern :: Regex
 codeCommandPattern =
   regexI
     ( "\\bmake\\s+(?:test|build|check|run|e2e)\\b|\\bsbt\\s+(?:test|run|compile|assembly)\\b"
         <> "|\\bnpx\\s+[\\w@/.-]+\\s+(?:test|build|run|compile)\\b|\\bforge\\s+test\\b|\\./scripts?/[\\w.-]+\\.sh\\b|\\bbash\\s+[\\w/.-]+\\.sh\\b"
+        <> "|\\bnix(?:-build|\\s+(?:build|run|flake\\s+check))\\b"
         <> "|^[ \\t]*(?:\\$[ \\t]*)?docker[- ]compose\\b.*?\\bup\\b"
     )
 
@@ -224,19 +283,60 @@ codeCommandPattern =
 readmeStepsPattern :: Regex
 readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting-started|test|verif|usage|install|build)"
 
+-- | Whether the review read no README.
+noReadmeRead :: Facts -> Bool
+noReadmeRead = Map.null . factsReadmes
+
+-- | Whether the report names a README where the review read none.
+namesUnreadReadme :: Facts -> Bool
+namesUnreadReadme facts = noReadmeRead facts && matches readmeWordPattern (allText facts)
+
 -- | The word README in the text.
 readmeWordPattern :: Regex
-readmeWordPattern = regexI "\\bREADME\\b"
+readmeWordPattern = regexI "\\bREADMEs?\\b"
 
--- | A docs site, whose pages may hold the steps.
+-- | A docs site's address, up to its path, wherever it stands in a text. A
+-- Google document is no docs site.
 docsSitePattern :: Regex
-docsSitePattern = regexI "^https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+docsSitePattern =
+  regexI
+    ( "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+"
+        <> "|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+    )
+
+-- | Whether an address of docs may be the delivery's: it is on none of the
+-- network's own sites.
+ownDocs :: Text -> Bool
+ownDocs = not . matches networkSitePattern
+
+-- | An address on a site of the Fund's or the network's own, Digital
+-- Asset's and Daml's among them, whose docs are never a delivery's.
+networkSitePattern :: Regex
+networkSitePattern = addressOn (networkSiteHosts <> "|digitalasset\\.com|daml\\.com")
+
+-- | The hosts of the Fund's and the network's own sites.
+networkSiteHosts :: Text
+networkSiteHosts = "canton\\.foundation|canton\\.network|sync\\.global"
+
+-- | The hosts of code, the one GitHub serves raw files from among them.
+codeHosts :: Text
+codeHosts = "github\\.com|githubusercontent\\.com|gitlab\\.com"
+
+-- | A web address on one of these hosts, or on a host below one of them.
+addressOn :: Text -> Regex
+addressOn hosts = regexI ("^https?://(?:[\\w-]+\\.)*(?:" <> hosts <> ")\\b")
+
+-- | A site's docs page by its path: the site's first path segment holds
+-- docs or documentation at the end of a word, as @/docs@, @/api-docs@ or
+-- @/docs-v2@. On a host of code that segment is an owner's name.
+docsPathPattern :: Regex
+docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b)[\\w.-]+/[\\w-]*(?:docs|documentation)\\b")
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex
 videoPattern =
   regexI
-    ( "youtube\\.com/watch|youtu\\.be/|vimeo\\.com/|loom\\.com/share|drive\\.google\\.com/file/"
+    ( "youtube\\.com/(?:watch|live/|shorts/)|youtu\\.be/|vimeo\\.com/|loom\\.com/share|drive\\.google\\.com/file/"
         <> "|github\\.com/user-attachments/assets/|\\.(?:mp4|mov|webm|gif)\\b"
     )
 
@@ -252,16 +352,16 @@ ciRunPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/actions/runs/\\d+"
 pullPattern :: Regex
 pullPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
 
+-- | The text without the marks of bold and of code, so that a number in
+-- them reads as one without: "Rust **1.88**" is Rust 1.88.
+withoutMarks :: Text -> Text
+withoutMarks = T.filter (\c -> c /= '*' && c /= '`')
+
 -- | The first of a list of texts, or @""@ when there is none: every
 -- caller that reads it has just found one.
 firstOf :: [Text] -> Text
 firstOf (first : _) = first
 firstOf [] = ""
-
--- | The first of a list of checks, or 'Nothing'.
-firstCheckOf :: [Check] -> Maybe Check
-firstCheckOf (first : _) = Just first
-firstCheckOf [] = Nothing
 
 -- | The first of a list, or 'Nothing'.
 firstMaybe :: [a] -> Maybe a

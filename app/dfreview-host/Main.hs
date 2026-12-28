@@ -1,6 +1,6 @@
 -- | @dfreview-host@: the test host's service, which runs a review's plan
--- and signs its result, and the commands that set up, check and clean the
--- machine it runs on.
+-- and signs its result, the commands that set up, check and clean the
+-- machine it runs on, and one that starts a LocalNet for a person to enter.
 module Main (main) where
 
 import Control.Exception (IOException, catch)
@@ -12,6 +12,7 @@ import Dfreview.Config (findRoot)
 import Dfreview.Host.Admin.Check (checkHost)
 import Dfreview.Host.Admin.Cleanup (cleanAll, cleanSessions)
 import Dfreview.Host.Admin.Egress qualified as Egress
+import Dfreview.Host.Admin.LocalnetOpen qualified as Localnet
 import Dfreview.Host.Admin.LocalnetPull qualified as Localnet
 import Dfreview.Host.Admin.Reap (reap)
 import Dfreview.Host.Admin.Setup (Part (..), requireRoot, setup)
@@ -51,7 +52,7 @@ commands = fromMaybe serve <$> optional (hsubparser (mconcat subcommands))
       , sub "network" "The egress network and its firewall rules" (asRoot <$> hsubparser (mconcat network))
       , sub "reap" "Remove what sessions past their deadline left behind" (reapCommand <$> dryRun)
       , sub "cleanup" "Remove what the test environment put on the host" (asRoot <$> hsubparser (mconcat cleanup))
-      , sub "localnet" "Pull or pin a Splice LocalNet version" (asRoot <$> hsubparser (mconcat localnet))
+      , sub "localnet" "Pull, pin or open a Splice LocalNet version" (asRoot <$> hsubparser (mconcat localnet))
       ]
     keygen = (\path -> ensureKey path >>= TIO.putStrLn) <$> strArgument (metavar "FILE" <> help "Where the secret key is, or will be")
     check = do
@@ -114,8 +115,11 @@ localnet :: [Mod CommandFields (IO ())]
 localnet =
   [ sub "pull" "Pull a pinned version: its compose tree and its images by digest" ((\wanted -> findRoot >>= (`Localnet.pull` wanted)) <$> version)
   , sub "pin" "Pin a new version: write its checksum list and image digests into a checkout" (Localnet.pin <$> checkout <*> version)
+  , sub "open" "Start a pulled version as a review does, for a person to enter, and remove it at the end" (open <$> stay <*> version)
   ]
   where
+    open minutes wanted = findRoot >>= \root -> Localnet.open root minutes wanted
     version :: Parser Text
     version = strArgument (metavar "VERSION" <> help "A Splice version, such as 0.9.3")
+    stay = option auto (long "minutes" <> metavar "N" <> value 60 <> showDefault <> help "How long it stays up")
     checkout = strOption (long "checkout" <> metavar "DIR" <> help "A checkout of the bot's repository, whose sandbox/localnet/ gets the pin files")

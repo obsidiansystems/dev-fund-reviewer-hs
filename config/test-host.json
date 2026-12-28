@@ -1,4 +1,6 @@
 {
-  "comment": "The public keys of the test host, which signs the results of builds and tests. The assess and verify jobs use a result only if one of these keys signed it. Each entry has a publicKey (the 32 bytes of an Ed25519 public key, in base64) and an id (the first 16 hexadecimal characters of the SHA-256 hash of those bytes). dfreview-host prints both when it starts. Obsidian adds the host key here by pull request when the host is set up. Until then the list is empty, so reviews on GitHub use no build or test results. A local run can use an unsigned result with --allow-unsigned.",
-  "keys": []
+  "comment": "The public keys of the test host, which signs the results of builds and tests. The assess and verify jobs use a result only if one of these keys signed it. Each entry has a publicKey (the 32 bytes of an Ed25519 public key, in base64) and an id (the first 16 hexadecimal characters of the SHA-256 hash of those bytes). dfreview-host prints both when it starts. The key in the list is that of Obsidian's test host. Obsidian replaces it by pull request. A local run can use an unsigned result with --allow-unsigned.",
+  "keys": [
+    { "id": "7a401e83b9e6d35d", "publicKey": "Ny7yAP7EI936N4odRliopo2maJMWXclGWHnuxsubWPU=" }
+  ]
 }

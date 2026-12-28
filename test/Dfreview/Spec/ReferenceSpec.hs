@@ -32,6 +32,11 @@ spec = describe "Dfreview.Spec.Reference" $ do
     refSeveral (milestoneOf "M1/M2") `shouldBe` ["1", "2"]
     numberOf "Milestones 1-3: Core" `shouldBe` Nothing
 
+  it "gives the number of each milestone that a title names, or none" $ do
+    milestoneNumbers "Some grant #912 - Milestone 3B: Core" `shouldBe` ["3b"]
+    milestoneNumbers "Milestones 1-3: Core" `shouldBe` ["1", "2", "3"]
+    milestoneNumbers "Some grant" `shouldBe` []
+
   it "takes a hyphen between blanks for a range only after a plural or before another milestone" $ do
     numberOf "Milestone 2 - 4 weeks of work" `shouldBe` Just "2"
     refSeveral (milestoneOf "Milestones 2 - 4") `shouldBe` ["2", "3", "4"]

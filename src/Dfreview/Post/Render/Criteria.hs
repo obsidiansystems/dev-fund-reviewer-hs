@@ -1,42 +1,75 @@
 -- | The @### Criteria@ section: one line per criterion of the spec, with
--- its verdict, its reason and the sources the verdict cites; then a
--- heads-up line for a criterion the review checked but did not judge, and
--- the criteria of the proposal that this milestone is not judged by.
-module Dfreview.Post.Render.Criteria (criteriaSection, verdictWords) where
+-- its verdict, its reason and the sources the verdict cites, or a heads-up
+-- for a criterion the review checked but did not judge; then what a
+-- heads-up is, which of the criteria are the whole grant's, what the
+-- proposal says of the milestone outside its lists, and the criteria of the
+-- proposal that this milestone is not judged by, each with its points on
+-- lines of their own.
+module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
+import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
+import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 
--- | The section, as lines. A criterion with no verdict says the review
--- did not reach it.
+-- | The section, as lines. A criterion has no verdict when the AI review
+-- did not run or did not finish; the notices or the evidence section above
+-- say why.
 criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
-criteriaSection issue review rechecked = ["### Criteria", ""] <> map line criteria <> notJudged
+criteriaSection issue review rechecked =
+  ["### Criteria", ""]
+    <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked)
+    <> headsUp
+    <> ofGrant
+    <> outside
+    <> notJudged
   where
-    criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
-    byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
-    line criterion = criterionTextLine issue rechecked criterion (Map.lookup (criterionId criterion) byItem)
+    spec = contextSpec (checksContext (reviewChecks review))
+    headsUp
+      | any ((== HeadsUp) . verdictVerdict) (recheckedVerdicts rechecked) =
+          ["", "A heads-up gives no verdict: the criterion needs a person's quality call."]
+      | otherwise = []
+    ofGrant = case maybe [] proposalGrant (specProposal spec) of
+      [] -> []
+      idents -> ["", "The proposal sets these criteria for the whole grant, so they apply here, at its last milestone: " <> sentenceList idents <> "."]
+    outside = case proposalOutside =<< specProposal spec of
+      Nothing -> []
+      Just text -> ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> plain 600 text]
     notJudged
       | null others = []
       | otherwise =
-          ["", "The proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:", ""]
-            <> ["- " <> plain 300 other | other <- others]
-    others = specNotJudged (contextSpec (checksContext (reviewChecks review)))
+          ["", "The proposal sets these criteria for another milestone" <> orGrant <> ", so they are not judged here:", ""]
+            <> concatMap notJudgedLines others
+    others = specNotJudged spec
+    -- the whole grant's criteria are among these where 'ofGrant' names none
+    orGrant = if null ofGrant then " or for the whole grant" else ""
+
+-- | The milestone's criteria in the order of its spec, each with the
+-- verdict the review gave it, if it reached it.
+judgedCriteria :: ReviewData -> Rechecked -> [(Criterion, Maybe ItemVerdict)]
+judgedCriteria review rechecked =
+  [ (criterion, Map.lookup (criterionId criterion) byItem)
+  | criterion <- specCriteria (contextSpec (checksContext (reviewChecks review)))
+  ]
+  where
+    byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
 
 -- | One criterion's line: its id, its label, its text, its verdict, its
 -- reason and the sources its claims name.
 criterionTextLine :: Int -> Rechecked -> Criterion -> Maybe ItemVerdict -> Text
 criterionTextLine issue rechecked criterion verdict = case verdict of
-  Nothing -> head' <> ": **No verdict**. The review did not reach this criterion."
+  Nothing -> head' <> ": **No verdict**."
   Just v -> head' <> ": **" <> verdictLabel (verdictVerdict v) <> "**. " <> verdictWords rechecked v
   where
     head' =
@@ -45,20 +78,27 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
         <> "` **"
         <> criterionId criterion
         <> "** "
-        <> plain 120 (criterionText criterion)
+        <> criterionWords (withoutEndMarks (criterionText criterion))
     kindOf (Just v) = if verdictVerdict v == HeadsUp then "heads-up" else "verdict"
     kindOf Nothing = "verdict"
 
+-- | A criterion that is not judged here, as an item of a list with each of
+-- its further lines nested under it, every one cut by itself.
+notJudgedLines :: Text -> [Text]
+notJudgedLines other = zipWith (<>) ("- " : repeat "  - ") (map criterionWords (T.lines other))
+
+-- | A criterion's words as its line shows them, whether it is judged here
+-- or not. A condition often stands at the end, so a long one is cut late.
+criterionWords :: Text -> Text
+criterionWords = plain 300
+
 -- | A verdict's words after its label, as its line shows them: what a
--- heads-up checked, the reason, and the sources its claims name. The
--- grader's sheet shows a verdict in these words
+-- heads-up checked, the reason, and the sources its claims name, when
+-- there are any. The grader's sheet shows a verdict in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 verdictWords :: Rechecked -> ItemVerdict -> Text
-verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> " Sources: " <> sources <> "."
+verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sourcesEnd (numberedSources rechecked (verdictClaims v))
   where
     checked
       | verdictVerdict v == HeadsUp = "Checked: " <> sentence (prose 200 (fromMaybe "" (verdictChecked v))) <> " Found: "
       | otherwise = ""
-    sources = case numberedSources rechecked (verdictClaims v) of
-      [] -> ""
-      found -> sourceWords rechecked found

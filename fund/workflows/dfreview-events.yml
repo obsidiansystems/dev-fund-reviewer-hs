@@ -7,12 +7,14 @@
 # whether the event starts one and, if so, dispatches dfreview-review.yml.
 # Once a day it also runs the daily pass, which starts a review for any
 # delivery report the bot has missed and skips reports that have not changed.
-# Finally, it acknowledges /wrong marks with a reaction.
+# Finally, it acknowledges /wrong marks with a reaction, and gives a delivery
+# report by an account not linked to the grant a status line saying so.
 #
 # Jobs:
 #   classify  Runs the bot's code with read-only permissions and makes the decision.
 #   dispatch  Runs none of the bot's code. It validates the decision and starts the reviews.
-#   ack       Runs the writer with the App's token and adds one reaction.
+#   ack       Runs the writer with the App's token. It adds one reaction, or writes the
+#             status line for a report by an account not linked to the grant.
 
 name: Dev Fund Reviewer (events)
 
@@ -45,26 +47,31 @@ jobs:
       && !github.event.issue.pull_request
       && (github.event.action != 'labeled' || github.event.label.name == vars.DFREVIEW_LABEL)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read # the Fund-side lists and the proposal
       issues: read # the issue, its comments and the bot's state
     # A group holds one running and one waiting job, and a newer job cancels
-    # the waiting one. So that no later event cancels them, the start label
-    # routes in a group of its own, and a new /verify waits only behind its
-    # author's own. Other events of an issue route one at a time.
+    # the waiting one. So that no later event cancels them, the start label and
+    # each new comment route in a group of their own, and a new /verify waits
+    # only behind its author's own. An issue's opening and the edits on it route
+    # one at a time.
     concurrency:
       group: >-
         ${{ github.event_name == 'schedule' && 'dfreview/events/daily'
         || github.event_name == 'issues' && github.event.action == 'labeled'
         && format('dfreview/events/run-{0}', github.run_id)
-        || github.event_name == 'issue_comment' && github.event.action == 'created' && startsWith(github.event.comment.body, '/verify')
+        || github.event_name == 'issue_comment' && github.event.action == 'created'
+        && (startsWith(github.event.comment.body, '/verify')
         && format('dfreview/events/{0}/verify/{1}', github.event.issue.number, github.event.comment.user.login)
+        || format('dfreview/events/{0}/comment/{1}', github.event.issue.number, github.event.comment.id))
         || format('dfreview/events/{0}', github.event.issue.number) }}
       cancel-in-progress: false
     outputs:
       runs: ${{ steps.route.outputs.runs }}
       acks: ${{ steps.route.outputs.acks }}
+      skipped: ${{ steps.route.outputs.skipped }}
+      unlinked: ${{ steps.route.outputs.unlinked }}
     steps:
       - &nix
         name: Install Nix
@@ -85,7 +92,9 @@ jobs:
 
   dispatch:
     needs: classify
-    if: needs.classify.outputs.runs != '' && needs.classify.outputs.runs != '[]'
+    if: >-
+      needs.classify.outputs.runs != '' && needs.classify.outputs.runs != '[]'
+      || needs.classify.outputs.skipped == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -95,6 +104,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUNS: ${{ needs.classify.outputs.runs }}
+          SKIPPED: ${{ needs.classify.outputs.skipped }}
         run: |
           # The list of runs was produced by the bot's code, so it is validated
           # here before it is used. An event may start at most one run, and only
@@ -130,11 +140,16 @@ jobs:
             fi
             sleep 1
           done <<< "$entries"
+          # The daily pass names each issue it could not read in an error of
+          # classify; the run fails for them once the others are dispatched.
+          [ "$SKIPPED" != true ] || { echo '::error::The daily pass skipped an issue it could not read.'; failed=1; }
           exit "$failed"
 
   ack:
     needs: classify
-    if: needs.classify.outputs.acks != '' && needs.classify.outputs.acks != '[]'
+    if: >-
+      (needs.classify.outputs.acks != '' && needs.classify.outputs.acks != '[]')
+      || (needs.classify.outputs.unlinked != '' && needs.classify.outputs.unlinked != '[]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -144,6 +159,7 @@ jobs:
     steps:
       - name: Take the comment to acknowledge
         id: comment
+        if: needs.classify.outputs.acks != '' && needs.classify.outputs.acks != '[]'
         env:
           ACKS: ${{ needs.classify.outputs.acks }}
         run: |
@@ -152,6 +168,26 @@ jobs:
           jq -e --argjson own "$own" 'type == "array" and length == 1 and .[0].comment == $own' <<< "$ACKS" > /dev/null \
             || { echo '::error::The list from classify does not name the comment of this event.'; exit 1; }
           echo "id=$own" >> "$GITHUB_OUTPUT"
+      - name: Take the account to write the status line for
+        id: unlinked
+        if: needs.classify.outputs.unlinked != '' && needs.classify.outputs.unlinked != '[]'
+        env:
+          UNLINKED: ${{ needs.classify.outputs.unlinked }}
+        run: |
+          # Write the line only on the issue of this event and for the author of
+          # its comment or issue body, whatever the list says. Only whether a
+          # /verify by a listed reviewer or the milestone's champion would link
+          # the account is taken from it.
+          issue=$(jq '.issue.number' "$GITHUB_EVENT_PATH")
+          login=$(jq -r '(.comment // .issue).user.login' "$GITHUB_EVENT_PATH")
+          check='
+            if type == "array" and length == 1 and (.[0] | type == "object" and keys == ["issue", "linkable", "login"])
+              and .[0].issue == $issue and .[0].login == $login and (.[0].linkable | type == "boolean")
+              and ($login | test("\\A(?=[A-Za-z0-9-]{1,39}\\z)[A-Za-z0-9](-?[A-Za-z0-9])*\\z"))
+            then .[0].linkable else error("not the issue and the author of this event") end'
+          linkable=$(jq --argjson issue "$issue" --arg login "$login" "$check" <<< "$UNLINKED") \
+            || { echo '::error::The list from classify does not name the issue and the author of this event.'; exit 1; }
+          { echo "issue=$issue"; echo "login=$login"; echo "linkable=$linkable"; } >> "$GITHUB_OUTPUT"
       - *nix
       - name: Build the writer at the pinned commit
         # The writer is a package of its own. This job, which holds the
@@ -169,8 +205,24 @@ jobs:
           private-key: ${{ secrets.DFREVIEW_APP_PRIVATE_KEY }}
           permission-issues: write
       - name: Acknowledge
+        if: steps.comment.outputs.id != ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
           COMMENT: ${{ steps.comment.outputs.id }}
         run: dfreview-write ack --comment "$COMMENT"
+      - name: Write the status line
+        if: steps.unlinked.outputs.login != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
+          ISSUE: ${{ steps.unlinked.outputs.issue }}
+          LOGIN: ${{ steps.unlinked.outputs.login }}
+          LINKABLE: ${{ steps.unlinked.outputs.linkable }}
+        run: |
+          # The writer reads the issue's comments itself, and writes nothing
+          # when the bot comment already shows the line or a review running,
+          # or has no room for the line.
+          args=(unlinked --issue "$ISSUE" --login "$LOGIN")
+          if [ "$LINKABLE" = true ]; then args+=(--linkable); fi
+          dfreview-write "${args[@]}"

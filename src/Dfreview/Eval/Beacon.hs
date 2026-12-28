@@ -1,5 +1,5 @@
 -- | The seed of the draw, from the drand beacon (eval/METHOD.md section
--- 6). The round is computed from the time of the freeze pull request's
+-- 4). The round is computed from the time of the freeze pull request's
 -- merge; the round is read from two relays that must both serve it and
 -- agree; and the randomness must be sha256 of the signature. The
 -- signature itself is not verified (docs/design.md section 2): two
@@ -9,7 +9,6 @@ module Dfreview.Eval.Beacon
   ( -- * Chains and rounds
     Chain (..)
   , quicknet
-  , defaultChain
   , roundAt
   , roundOneDayAfter
 
@@ -19,7 +18,6 @@ module Dfreview.Eval.Beacon
   , readBeacon
   ) where
 
-import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:), (.:?))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -28,6 +26,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Http (Http (..), Response (..), httpGet)
+import Dfreview.Json (sha256Hex)
 
 -- | A League of Entropy chain: its id, when its rounds are numbered from,
 -- and how often one comes out.
@@ -52,17 +51,6 @@ quicknet =
     , chainPeriod = 3
     }
 
--- | The fallback, if neither relay serves the quicknet round seven days
--- after its time.
-defaultChain :: Chain
-defaultChain =
-  Chain
-    { chainName = "default"
-    , chainHash = "8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce"
-    , chainGenesis = 1595431050
-    , chainPeriod = 30
-    }
-
 -- | The first round at or after a time: 1 before the chain's genesis,
 -- else @ceil((t - genesis) / period) + 1@, with @t@ in Unix seconds.
 roundAt :: Chain -> UTCTime -> Integer
@@ -75,7 +63,7 @@ roundAt chain time
 -- | The round one day after a time: the seed's round for a freeze pull
 -- request merged at that time. Nobody can know a round's value before a
 -- threshold of the League's nodes signs it, so nobody knows the seed
--- before approval.
+-- when the freeze is merged.
 roundOneDayAfter :: Chain -> UTCTime -> Integer
 roundOneDayAfter chain time = roundAt chain (addUTCTime (24 * 3600) time)
 
@@ -130,10 +118,6 @@ fromHex text
     digitOf c
       | c >= 'a' = fromEnum c - fromEnum 'a' + 10
       | otherwise = fromEnum c - fromEnum '0'
-
--- | The bytes' sha256, as lower-case hex.
-sha256Hex :: ByteString -> Text
-sha256Hex bytes = T.pack (show (hash bytes :: Digest SHA256))
 
 -- | The two relays the round is read from: the League of Entropy's own and
 -- Cloudflare's.
@@ -192,5 +176,4 @@ readBeacon http chain wanted
         <> firstLine a
         <> "; "
         <> firstLine b
-        <> ". If neither serves it seven days after its time, the method's fallback is the default chain"
     firstLine = T.take 200 . T.takeWhile (/= '\n')

@@ -15,11 +15,11 @@ import Data.Aeson (Value, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment, GhError, GitHub, getComments, ghGet, ghPatch, ghPost)
+import Dfreview.GitHub (Comment, GhError, GitHub, getComment, getComments, ghPatch, ghPost, issueCommentPath)
 
 -- | One comment by its id.
 comment :: GitHub -> Int -> IO (Either GhError Comment)
-comment gh ident = ghGet gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident))
+comment gh ident = getComment gh fundRepo ident
 
 -- | Every comment of an issue.
 comments :: GitHub -> Int -> IO (Either GhError [Comment])
@@ -33,10 +33,10 @@ createComment gh issue body =
 -- | Replace the body of a comment.
 editComment :: GitHub -> Int -> Text -> IO (Either GhError Comment)
 editComment gh ident body =
-  ghPatch gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident)) (object ["body" .= body])
+  ghPatch gh (issueCommentPath fundRepo ident) (object ["body" .= body])
 
 -- | Add a reaction to a comment: @+1@, @eyes@, @confused@ or @rocket@.
 react :: GitHub -> Int -> Text -> IO (Either GhError ())
 react gh ident content = do
-  answer <- ghPost gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident) <> "/reactions") (object ["content" .= content]) :: IO (Either GhError Value)
+  answer <- ghPost gh (issueCommentPath fundRepo ident <> "/reactions") (object ["content" .= content]) :: IO (Either GhError Value)
   pure (void answer)

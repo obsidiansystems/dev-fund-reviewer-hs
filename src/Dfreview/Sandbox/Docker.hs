@@ -13,28 +13,45 @@ module Dfreview.Sandbox.Docker
   , networkCreateArgs
   , networkRemoveArgs
   , containerRemoveArgs
+  , createWritableFolder
   , runtimeName
   , runtimeRefusal
+  , Commands (..)
+  , hostCommands
+  , stepSeconds
+  , inTime
+  , windowEnded
   , runDocker
   , runDockerWithEnv
   , logCapBytes
   , runDockerCapped
+  , endOrKill
+  , runOrKill
   , copyCapped
+  , readLog
   ) where
 
 import Control.Concurrent.Async (wait, withAsync)
 import Control.Exception (SomeException, try)
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime, diffUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
+import Dfreview.Process (Cmd, output)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
+import Dfreview.Text (plural)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
-import System.IO (Handle, IOMode (..), hClose, withFile)
-import System.Process (CreateProcess (..), StdStream (..), createPipe, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.IO (Handle, IOMode (..), hClose, hPutStrLn, stderr, withFile)
+import System.Posix.Files (setFileMode)
+import System.Posix.Signals (sigKILL, signalProcess)
+import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
 -- | The two containers of one run.
@@ -80,8 +97,8 @@ runtimeRefusal runtime
   | runtime == "runsc" || "runsc-" `T.isPrefixOf` runtime = Nothing
   | otherwise = Just ("the container runtime " <> runtime <> " is not gVisor's, and only gVisor may run delivered code")
 
--- | The last step of phase 2 prints how much space @\/tmp@ has left, which
--- shows when a run filled it.
+-- | The last step of phase 2 prints how much space @\/tmp@ has left, by
+-- which 'Dfreview.Sandbox.Output.classify' tells that a run filled it.
 tmpFree :: Text
 tmpFree = "printf '\\n[dfreview] /tmp has %s free\\n' \"$(/bin/stat -f -c '%a of %b blocks' /tmp 2>/dev/null)\""
 
@@ -102,7 +119,7 @@ commonEnv =
   , -- corepack runs the manager the plan picked, whatever packageManager names, and leaves package.json as delivered
     ("COREPACK_ENABLE_STRICT", "0")
   , ("COREPACK_ENABLE_AUTO_PIN", "0")
-  , -- phase 2 runs the Yarn release phase 1 ran, not the project's own one that yarnPath in .yarnrc.yml names
+  , -- phase 2 runs the Yarn that corepack gave phase 1, not the file of the repository that yarnPath in .yarnrc.yml names
     ("YARN_IGNORE_PATH", "1")
   , -- the same Yarn cache in both phases, though only phase 2 has .yarnrc.yml, which can name another
     ("YARN_ENABLE_GLOBAL_CACHE", "false")
@@ -231,12 +248,52 @@ networkRemoveArgs name = ["network", "rm", "-f", T.unpack name]
 containerRemoveArgs :: Text -> [String]
 containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
 
+-- | Make a folder that a container's unprivileged user can write to.
+createWritableFolder :: FilePath -> IO ()
+createWritableFolder path = do
+  createDirectoryIfMissing True path
+  setFileMode path 0o777
+
+-- | The commands a session runs on its host, apart from those of its disk,
+-- which "Dfreview.Sandbox.Disk" runs itself. Tests give a stand-in for them.
+data Commands = Commands
+  { commandsDocker :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+  -- ^ One docker command, as 'runDockerCapped' runs it.
+  , commandsOutput :: Cmd -> IO (Maybe Text)
+  -- ^ What a short command printed, when it exited 0.
+  }
+
+-- | The commands as a session outside the tests runs them.
+hostCommands :: Commands
+hostCommands = Commands{commandsDocker = runDockerCapped, commandsOutput = output}
+
+-- | The time limit in seconds of a step that starts at @now@: its own
+-- limit, cut to the time left before the session's @end@. 'Nothing' once
+-- the session has ended, since no step starts after that.
+stepSeconds :: UTCTime -> UTCTime -> Int -> Maybe Int
+stepSeconds end now seconds
+  | now >= end = Nothing
+  | otherwise = Just (min seconds (ceiling (diffUTCTime end now)))
+
+-- | Run a step with the seconds it may take: its own limit, cut to the
+-- session's end by 'stepSeconds'. After the end the step does not start,
+-- and 'Left' gives this reason.
+inTime :: UTCTime -> Int -> Text -> (Int -> IO (Either Text a)) -> IO (Either Text a)
+inTime end limit late step = do
+  now <- getCurrentTime
+  maybe (pure (Left late)) step (stepSeconds end now limit)
+
+-- | The first words of the reason why a step after the session's end does
+-- not start.
+windowEnded :: Text
+windowEnded = "the review's run window ended"
+
 -- | Run one docker command with a time limit in seconds. Its output and
 -- errors are written to the log file, at most 'logCapBytes' of them. The
 -- result is the exit code, which is 'Nothing' when docker itself could
 -- not be run, and whether the time limit ended the command.
-runDocker :: [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDocker = runDockerWithEnv []
+runDocker :: Commands -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDocker commands = runDockerWithEnv commands []
 
 -- | The most bytes of a host command's output that reach its log file.
 -- The rest is read and dropped. A run's own phases use the container
@@ -246,8 +303,13 @@ logCapBytes = 16 * 1024 * 1024
 
 -- | 'runDocker' with variables added to docker's environment, which the
 -- LocalNet's compose file reads.
-runDockerWithEnv :: [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDockerWithEnv = runDockerCapped logCapBytes
+runDockerWithEnv :: Commands -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDockerWithEnv commands = commandsDocker commands logCapBytes
+
+-- | The result of a command that its time limit ended: exit code 124, as in
+-- 'Dfreview.Process.run', and that the limit ended it.
+atTimeLimit :: (Maybe Int, Bool)
+atTimeLimit = (Just 124, True)
 
 -- | 'runDockerWithEnv' with the most bytes of output its log keeps.
 --
@@ -255,7 +317,8 @@ runDockerWithEnv = runDockerCapped logCapBytes
 -- copies into the log file up to the cap, so they never collect in this
 -- program's memory and a build that prints without end cannot fill the
 -- disk before its time limit. A command that is still running at the
--- time limit is ended; the caller removes its container.
+-- time limit is asked to end, and killed when it has not ended 30 seconds
+-- later ('endOrKill'). The caller removes the container.
 runDockerCapped :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerCapped cap environment args seconds logFile = do
   outcome <- try (withFile logFile WriteMode run)
@@ -283,14 +346,50 @@ runDockerCapped cap environment args seconds logFile = do
           case finished of
             Just code -> pure (exitOf code, False)
             Nothing -> do
-              terminateProcess process
-              _ <- waitForProcess process
-              pure (Just 124, True)
+              endOrKill 30 (unwords (take 1 args)) process
+              pure atTimeLimit
         wait copier
         pure result
     exitOf = \case
       ExitSuccess -> Just 0
       ExitFailure n -> Just n
+
+-- | Ask a docker command that reached its time limit to end, and kill it
+-- when it has not ended after this many seconds: a @docker run@ waits for
+-- its container, which may not stop. A kill is said on stderr with the
+-- command's name.
+endOrKill :: Int -> String -> ProcessHandle -> IO ()
+endOrKill grace command process = do
+  terminateProcess process
+  ended <- timeout (grace * 1_000_000) (waitForProcess process)
+  when (isNothing ended) $ do
+    hPutStrLn stderr ("dfreview: docker " <> command <> " has not ended " <> T.unpack (plural grace "second") <> " after its time limit and is killed")
+    getPid process >>= mapM_ (signalProcess sigKILL)
+    void (waitForProcess process)
+
+-- | Run a container in the foreground, as 'commandsDocker' does, and kill
+-- it once it outlives its time limit in seconds. Docker cannot kill a
+-- container that it has not started yet, so the kill is sent again each
+-- second until the container's @docker run@ has ended, which
+-- 'runDockerCapped' makes sure of within 30 seconds of the limit. The
+-- result is the exit code, 124 when the time limit ended the container,
+-- and whether it did.
+runOrKill :: Commands -> ContainerLimits -> Container -> Int -> FilePath -> IO (Maybe Int, Bool)
+runOrKill commands limits container seconds logFile =
+  withAsync (commandsDocker commands logCap [] (containerArgs limits container) seconds logFile) $ \running -> do
+    finished <- timeout (seconds * 1_000_000) (wait running)
+    case finished of
+      Just result -> pure result
+      Nothing -> killUntilEnded running >> pure atTimeLimit
+  where
+    logCap = containerLogMiB limits * 1024 * 1024
+    name = T.unpack (containerName container)
+    killUntilEnded running = do
+      _ <- runDocker commands ["kill", name] 30 "/dev/null"
+      ended <- timeout 1_000_000 (wait running)
+      when (isNothing ended) $ do
+        hPutStrLn stderr ("dfreview: " <> name <> " has not ended after docker kill, which is sent again")
+        killUntilEnded running
 
 -- | Copy a pipe into a file until the pipe ends, keeping the first @cap@
 -- bytes and a line that says the rest was dropped.
@@ -306,3 +405,12 @@ copyCapped cap from to = go 0 >> hClose from
           BS.hPut to (BS.take room chunk)
           when (written < cap && BS.length chunk > room) $ BS.hPut to (BC.pack ("\n[dfreview] the log was cut at " <> show cap <> " bytes\n"))
           go (written + BS.length chunk)
+
+-- | What a docker command printed, read back from its log file, which was
+-- cut at its cap while it was written. Bytes that are not UTF-8 become
+-- U+FFFD, since a cut or a binary can leave them. Empty when the file is
+-- not there.
+readLog :: FilePath -> IO Text
+readLog path = do
+  present <- doesFileExist path
+  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""

@@ -14,7 +14,8 @@ import Dfreview.Json (recordOptions)
 import Dfreview.Types.Run (Trigger)
 import GHC.Generics (Generic)
 
--- | One run the start admitted.
+-- | One run the start admitted, or one it took from GitHub's list of the
+-- day's runs when the state could not be read.
 data RunEntry = RunEntry
   { entryRun :: Int
   , entryAt :: UTCTime
@@ -38,7 +39,7 @@ data BotState = BotState
   , stateLastRun :: Maybe Int
   -- ^ The run that wrote the comment as it stands.
   , stateRuns :: [RunEntry]
-  -- ^ Recent runs, oldest first. The run limit is counted on these.
+  -- ^ Recent runs, newest first. The run limit is counted on these.
   , stateLinked :: [Text]
   -- ^ Report authors a listed reviewer linked to the grant with
   -- @/verify \@login@.

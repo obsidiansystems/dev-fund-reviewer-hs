@@ -7,17 +7,17 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 ## Order of work
 
 1. Phase A, the requirements of Milestone 1 that are missing. Nothing else matters if these are not done.
-2. Phase B, the first runs against real systems. These can start as soon as A1 is under way, and they will find more defects than any further reading.
+2. Phase B, the first runs against real systems. These have begun in a test repository, on a test machine and on Obsidian's test host (see Status), and they find more defects than any further reading.
 3. Phase C, protections the prototype had. C1 to C4 should be done before the Security SIG reads `docs/threat-model.md`.
-4. Phase D, measurement and reporting. D1 is wanted before the Milestone 1 measurement; the rest before Milestone 3.
+4. Phase D, measurement and reporting. The Milestone 1 measurement does not need D1. The rest is wanted before Milestone 3.
 5. Phase E, a differential test against the prototype. It runs alongside everything else.
 
 ## Status
 
-Phase A is written. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
+Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and one template of A2 (`cargo_run`) have been used in dry runs. A3, A4 and the other templates of A2 have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
 
-- **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`.
-- **A2:** the five templates are in. A requested run is not held to a cited line (`docs/extraneous.md`, entry 16).
+- **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`. A1 has run on a test machine for the first three deliveries of one project, written in Rust, and on Obsidian's test host for the first of them. The Daml, TypeScript and JVM deliveries of its proof are still to run.
+- **A2:** the five templates are in. A requested run with arguments is held to a cited line by its words only (`docs/extraneous.md`, entry 16).
 - **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
 - **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
 - **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.
@@ -25,17 +25,20 @@ Phase A is written. A1 to A5 are in the code with unit tests of their pure parts
 
 Phase C is mostly done. `docs/review-notes.md` describes each change:
 
-- **C1:** the daily limit on reviews of all issues is done (`Trigger.History`), with a simpler count than the prototype's: every dispatched run of the day counts. The rebuild of an issue's own run count from the run history is not done.
+- **C1:** done (`Trigger.History`), with simpler counts than the prototype's: every dispatched run of the day counts against the limit on all issues, and, when an issue's own run count is rebuilt, every run of the issue that the daily pass did not start.
 - **C2:** done. The plan's `start.json` already named the bot's commit, but nothing set it. The Nix build now tells each program its commit, and the host takes only plans of its own.
 - **C3:** done with the `tar` and `zlib` libraries (`Workspace.Archive`), with a limit on the number of entries as well.
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
 - **C9:** done (`Host.Queue.Store`).
-- **C4:** done. The writer is the package in `writer/`: 19 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
-- **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names).
+- **C4:** done. The writer is the package in `writer/`: 21 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
+- **C7:** the limits on a session's total CPU time and download volume are done (`Sandbox.Session.Usage`). Both are read before each step, and nothing more starts once one is reached. Of the session's logs, only the proxy's are kept on its disk.
+- **Open:** C5 (model access without a stored key) and C8 (the check that Squid inspects TLS names). Until C8's request through the proxy is made, a session runs nothing unless Squid's start line shows that it checks TLS names (`Sandbox.Proxy.withProxy`).
 
-Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures.
+Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. B1 was done in dry runs on three past milestones, issues 554, 478 and 468. Of B2, the writer has posted and edited its comment, posted the cc comment and set the Status in a test repository with a board of its own (`TODO.md`, the writer). Of B3, sessions have run for every language on a test machine and on Obsidian's test host. Of B4, both workflows have run in a test repository, with the model off and on, and without a binary cache. A test host on a test machine, and then Obsidian's, took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go.
 
-Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Still to compare, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
+Of Phase D, D2 is done but for the fields that `docs/calibration.md` lists, and D3 is done with the download left to a person: `dfreview costs` adds up the manifests that `gh` has downloaded (`docs/deploy.md`).
+
+Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Of the code checks, the evidence signals and the gates, only the results of dry runs on twelve past milestones have been compared (`docs/review-notes.md`). Still to compare in the same way as those four parts, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
 
 ## Phase A: required by the proposal
 
@@ -80,7 +83,7 @@ Phase E is done for four parts, each by recording what the prototype does on the
 - **Requirement:** REQ-4.
 - **Now:** the check reads only the log text the team posted.
 - **To do:** when the report links a GitHub Actions run or job, read its `head_sha` from the API and use it as the commit the log belongs to. The posted text then only has to supply the test names.
-- **Proof:** `Checks.TraceSpec` with a recorded run answer.
+- **Proof:** `Checks.AttestationsSpec` with a recorded run answer.
 
 ### A6. Reading the proposal's criteria as the prototype does (M)
 
@@ -109,7 +112,7 @@ The prototype's advantage is that it has met real data. These four runs close mo
 | C2 | The host checks its own commit | S | Add the pinned commit to the plan (it is then covered by the plan's digest in the OIDC audience). The host refuses a plan whose commit differs from the one it was built from. This needs no reading of the Fund's workflow file. | T30 |
 | C3 | A limit on unpacked archives | S | Count bytes while unpacking in `Workspace` and stop at 2 GB. | T18 |
 | C4 | A smaller writer build | M | A package of its own for `dfreview-write`, with its own cabal file and flake output, built alone in the writing jobs. Measured: the writer and everything it imports are 26 of the bot's 250 modules (about 4,000 lines) and 15 packages (`aeson`, `aeson-pretty`, `crypton`, `http-client`, `http-client-tls`, `http-types`, `pcre2`, `text`, `bytestring`, `containers`, `vector`, `time`, `directory`, `filepath`, `optparse-applicative`); it needs none of `cmark-gfm`, `jose`, `warp`, `yaml`, `tar` or the others. Half of the 26 modules are the types of every artifact (`Types.*`), which the writer imports through `Types.Artifacts` and mostly does not use. So the work has two steps: give the writer the types of only what it reads (the comment to post, the reaction, the board decision), and then move it and what is left into the package. This cannot match the prototype's writer with no dependencies at all; the remaining exposure is those packages and nixpkgs. | T9, T28 |
-| C5 | Model access without a stored key | M | Port the prototype's workload identity federation step to the three model jobs and to `Agent.Loop.modelFromEnv`. Check the provider's current documentation first. | T10 |
+| C5 | Model access without a stored key | M | Port the prototype's workload identity federation step to the three model jobs and to `Agent.Model.modelFromEnv`. Check the provider's current documentation first. | T10 |
 | C6 | Look-alike characters in the wording check | S | Fold the bot's sentence with Unicode NFKC and strip format characters before matching banned words. This covers most of what the prototype's confusables table did, in a few lines. | T13 |
 | C7 | Session-wide limits | M | Total CPU time per session (from the cgroup's `cpu.stat`, checked between phases) and download volume per session (from the proxy's access log, which already records sizes). Keep logs on the session's disk. | T25 |
 | C8 | Check that Squid inspects TLS names | S | After the proxy starts, request an unapproved name through it from the probe container and require a refusal. | T22 |
@@ -119,7 +122,7 @@ The prototype's advantage is that it has met real data. These four runs close mo
 
 | | Item | Size | What to do |
 |---|---|---|---|
-| D1 | Provenance of measured runs | M | `dfreview eval import`: download a run's artifacts from the Fund's workflow, check each against the digest in the job's outputs and the sandbox result against the test host's key, and record the run id. Use a ZIP library. Ask the grader first whether they want this for Milestone 1. |
+| D1 | Provenance of measured runs | M | `dfreview eval import`: download a run's artifacts from the Fund's workflow, check each against the digest in the job's outputs and the sandbox result against the test host's key, and record the run id. Use a ZIP library. Milestone 1 does not need the import, because the grader, or someone outside both teams whom the grader names, starts the runs on other grants' milestones (`eval/METHOD.md`). |
 | D2 | Marks export | S | `dfreview marks --jsonl`, one line per mark, in the prototype's `marks.jsonl` format so that existing calibration notes still apply. |
 | D3 | Cost and run reports | M | `dfreview costs --month`: totals of runs, builds and model spend from the manifests of that month's runs (the same artifact reader as D1). The proposal's re-scope rule needs these numbers. Question 24 decides the limits. |
 | D4 | `pr_state` for the agent | S | A GitHub reader among the agent's sources, and a tool that answers a pull request's state at the cutoff. |
@@ -137,7 +140,7 @@ Much of the prototype's extra code encodes cases FTP met on real milestones. The
 
 Each difference is either a defect here, a defect there, or a deliberate change, and gets one line in `docs/review-notes.md`. This also tests the claim in `docs/extraneous.md` that the dropped defences rarely change an outcome: where a dropped feature does change one on real data, that is evidence to bring it back.
 
-The test-count readers in `Sandbox.Output` (eight runners here, nine there) and the README-settings check (`Checks.Names`) are the two places where the prototype most likely knows something this version does not.
+The test-count readers and the README-settings check, where the prototype seemed most likely to know more, have both been compared. The readers agree on all 330 recorded logs. On the READMEs that both bots read on the twelve milestones, the settings check (`Checks.Names`) gave the prototype's result for every name that the prototype checks, but for two (`docs/review-notes.md`).
 
 ## Not planned
 

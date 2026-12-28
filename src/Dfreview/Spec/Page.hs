@@ -1,17 +1,15 @@
--- | A proposal file or an issue body as the reader of criteria goes
--- through it: line by line, with what GitHub's Markdown parser makes of
--- each line.
+-- | A proposal file, an issue body or a README as its reader goes through
+-- it: line by line, with what GitHub's Markdown parser makes of each line.
 --
 -- The text is parsed once, when the page is made. What a reader does not
 -- see is taken out first ('Dfreview.Markdown.visible'), and the lines of
--- fenced code are blanked, so neither is read as a criterion. Line numbers
--- stay those of the text.
+-- fenced code are blanked, so neither is read as a criterion or as a
+-- README's words. Line numbers stay those of the text.
 module Dfreview.Spec.Page
   ( Page (..)
   , pageOf
   , lineAt
   , lineCount
-  , lastContentLine
   , Line (..)
   , Item (..)
   , classify
@@ -86,11 +84,6 @@ lineAt page n = fromMaybe "" (pageLines page V.!? (n - 1))
 -- | How many lines the page has.
 lineCount :: Page -> Int
 lineCount = V.length . pageLines
-
--- | The number of the last line that holds more than blanks, or 0 when
--- every line is blank.
-lastContentLine :: Page -> Int
-lastContentLine page = maybe 0 (+ 1) (V.findIndexR (not . T.null . T.strip) (pageLines page))
 
 -- | What a line is, as the reader of criteria tells lines apart.
 data Line

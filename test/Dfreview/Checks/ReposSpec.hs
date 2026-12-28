@@ -6,6 +6,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, isCodeLink, upstreamOwners)
 import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.TestMilestone (milestone, openProposal)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 limits :: ReadLimits
@@ -20,6 +22,21 @@ sample =
     , "https://github.com/acme/sdk/releases/tag/v1.2.0."
     ]
 
+-- | What the bot reads of a proposal of Acme Labs with this text.
+proposing :: Text -> M.Spec
+proposing text = milestone{M.specProposal = Just openProposal{M.proposalText = text}}
+
+-- | An issue with this title and an empty body.
+titled :: Text -> M.IssueRef
+titled title =
+  M.IssueRef
+    { M.issueRefNumber = 12
+    , M.issueRefTitle = title
+    , M.issueRefUrl = "https://example.test/issues/12"
+    , M.issueRefState = M.Open
+    , M.issueRefBody = ""
+    }
+
 spec :: Spec
 spec = do
   describe "isCodeLink" $ do
@@ -28,20 +45,42 @@ spec = do
       isCodeLink "https://github.com/acme/sdk/tree/v1.2.0" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk/commit/abc0123456789" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldBe` True
-    it "refuses an issue, a pull request and an account" $ do
+    it "takes a repository page with a closing slash, a query or a fragment, and any spelling of the scheme and the host" $ do
+      isCodeLink "https://github.com/acme/sdk/" `shouldBe` True
+      isCodeLink "https://github.com/acme/sdk?tab=readme-ov-file" `shouldBe` True
+      isCodeLink "https://github.com/acme/sdk#readme" `shouldBe` True
+      isCodeLink "https://www.github.com/acme/sdk" `shouldBe` True
+      isCodeLink "https://GitHub.com/acme/sdk" `shouldBe` True
+      isCodeLink "HTTP://github.com/acme/sdk" `shouldBe` True
+      isCodeLink "github.com/acme/sdk" `shouldBe` True
+    it "refuses an issue, a pull request, an account, a name with an escape and another host" $ do
       isCodeLink "https://github.com/acme/sdk/issues/7" `shouldBe` False
       isCodeLink "https://github.com/acme/sdk/pull/9" `shouldBe` False
       isCodeLink "https://github.com/acme" `shouldBe` False
+      isCodeLink "https://github.com/acme/" `shouldBe` False
+      isCodeLink "https://github.com/acme/my%20sdk" `shouldBe` False
+      isCodeLink "https://gitlab.com/acme/sdk" `shouldBe` False
 
   describe "deliveredRepos" $ do
-    let noProposal = ""
-        noIssue = ""
+    let noProposal = proposing ""
+        noIssue = titled "Milestone 1"
+        fromPages title repos =
+          deliveredRepos upstreamOwners noProposal (titled title) (map ("https://github.com/" <>) repos) []
+        upstreamGrant = noProposal{M.specOrganization = Just "Digital Asset"}
+        upstreamLinks =
+          [ "https://github.com/digital-asset/gateway/commit/0123456789abcdef"
+          , "https://github.com/canton-network/ledger/blob/main/README.md"
+          ]
 
     it "keeps the repositories of the report's own links, in order of first appearance" $ do
       deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["acme"] `shouldBe` ["acme/sdk", "acme/docs"]
 
+    it "names the repository of a page link without its query or fragment, and of a clone address without its .git" $ do
+      let links' = ["https://github.com/acme/sdk?tab=readme-ov-file", "https://GitHub.com/acme/docs/#readme", "https://github.com/acme/cli.git"]
+      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["acme/sdk", "acme/docs", "acme/cli"]
+
     it "keeps a repository of an upstream organization that the proposal also links" $ do
-      let proposal = "Built on https://github.com/canton-network/ledger."
+      let proposal = proposing "Built on https://github.com/canton-network/ledger."
       deliveredRepos upstreamOwners proposal noIssue (linksOf sample) ["acme"] `shouldBe` ["acme/sdk", "acme/docs", "canton-network/ledger"]
 
     it "keeps a repository of an upstream organization whose owner is a grantee" $
@@ -53,20 +92,103 @@ spec = do
       deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["daml/language"]
 
     it "leaves out a repository of an upstream organization nobody else links" $
-      deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["nobody"] `shouldBe` ["acme/sdk", "acme/docs"]
+      deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/acme/sdk", "https://github.com/canton-network/ledger"] ["acme"] `shouldBe` ["acme/sdk"]
+
+    it "keeps the upstream repositories whose files the report links or that it pins, when the grant's organization is an upstream one" $
+      deliveredRepos upstreamOwners upstreamGrant noIssue upstreamLinks [] `shouldBe` ["digital-asset/gateway", "canton-network/ledger"]
+
+    it "leaves out an upstream repository linked by its page or a pull request alone, beside those whose files the report links or that it pins" $ do
+      let links' = upstreamLinks <> ["https://github.com/canton-network/docs", "https://github.com/canton-network/console/pull/9"]
+      deliveredRepos upstreamOwners upstreamGrant noIssue links' [] `shouldBe` ["digital-asset/gateway", "canton-network/ledger"]
+
+    it "leaves out the upstream repositories whose files the report links or that it pins, for another organization's grant, for one that names no organization, and beside a repository outside them" $ do
+      deliveredRepos upstreamOwners noProposal noIssue upstreamLinks [] `shouldBe` []
+      deliveredRepos upstreamOwners noProposal{M.specOrganization = Nothing} noIssue upstreamLinks [] `shouldBe` []
+      deliveredRepos upstreamOwners upstreamGrant noIssue (upstreamLinks <> ["https://github.com/aggregator/adapters"]) [] `shouldBe` []
+
+    it "keeps a repository whose owner the proposal also links or names in a code span" $ do
+      let proposal = proposing "The SDK goes in `acme/sdk`, built on the package `@other/kit`; the tools stay at https://github.com/beta/tools."
+          links' = ["https://github.com/acme/docs", "https://github.com/beta/cli/tree/main", "https://github.com/other/toolkit"]
+      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli"]
+
+    it "reads the proposal's addresses in angle brackets, in bold and in code spans too" $ do
+      let proposal = proposing "The SDK is <https://github.com/acme/sdk>, the tools **https://github.com/beta/tools**, the library `https://github.com/gamma/lib`."
+          links' = ["https://github.com/acme/docs", "https://github.com/beta/cli", "https://github.com/gamma/site", "https://github.com/other/toolkit"]
+      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli", "gamma/site"]
+
+    it "keeps a repository the report pins to a release or one of its files, a tag or a commit" $ do
+      let links' =
+            [ "https://github.com/acme/sdk/releases/tag/v1.0.0"
+            , "https://github.com/beta/cli/tree/v2.1.0"
+            , "https://github.com/sigma/kit/tree/v1.2"
+            , "https://github.com/gamma/lib/commit/0123456789abcdef"
+            , "https://github.com/reviewer/sdk/tree/review/fixes"
+            , "https://github.com/delta/dars/releases/download/v1.0.0/delta.dar"
+            , "http://www.github.com/omega/app/blob/0123456789abcdef/src/Main.hs"
+            ]
+      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk", "beta/cli", "sigma/kit", "gamma/lib", "delta/dars", "omega/app"]
+
+    it "reads a repository's name without case, and gives it as it was first linked" $
+      deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/Acme/SDK", "https://github.com/acme/sdk/releases/tag/v1.0.0"] []
+        `shouldBe` ["Acme/SDK"]
+
+    it "keeps a repository when the report links files of it and no other repository outside the upstream organizations" $ do
+      let links' = ["https://github.com/team/contracts", "https://github.com/team/contracts/blob/dev/DESIGN.md"]
+      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["team/contracts"]
+      deliveredRepos upstreamOwners noProposal noIssue (links' <> ["https://github.com/aggregator/adapters"]) ["acme"] `shouldBe` []
+      deliveredRepos upstreamOwners noProposal noIssue (links' <> ["https://github.com/canton-network/ledger"]) ["acme"] `shouldBe` ["team/contracts"]
+
+    it "counts a folder and a file's raw and blame views among a repository's files" $
+      map (\view -> deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/team/contracts/" <> view <> "/dev/src"] []) ["tree", "raw", "blame"]
+        `shouldBe` replicate 3 ["team/contracts"]
+
+    it "leaves out a repository nothing ties to the grant, when the report links only its page" $
+      deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/aggregator/adapters"] ["acme"] `shouldBe` []
+
+    it "keeps the only repository outside the upstream organizations, linked by its page alone, when the issue's title names it" $ do
+      let devkit = fromPages "Acme DevKit #18 Milestone 1: The CLI"
+      devkit ["acme-labs/acme-devkit"] `shouldBe` ["acme-labs/acme-devkit"]
+      devkit ["canton-network/ledger", "acme-labs/acme_devkit"] `shouldBe` ["acme-labs/acme_devkit"]
+      devkit ["acme-labs/acme-devkit", "aggregator/adapters"] `shouldBe` []
+
+    it "leaves out a repository linked by its page alone when the title holds only a part of its name, or its name is one word" $ do
+      fromPages "Acme DevKit #18 Milestone 1: The CLI" ["acme-labs/acme-devkit-cli"] `shouldBe` []
+      fromPages "Acme Wallet #18 Milestone 1: The CLI" ["acme-labs/wallet"] `shouldBe` []
+
+    it "leaves out a repository linked by its page alone when only the proposal's words name it" $ do
+      let proposal = proposing "The token is not listed in the Aggregator Adapters yet."
+      deliveredRepos upstreamOwners proposal noIssue ["https://github.com/aggregator/aggregator-adapters"] [] `shouldBe` []
+
+    it "takes the repository behind a site on GitHub Pages, when no linked one is the delivery and its owner or the title ties it to the grant" $ do
+      let site = ["https://acme.github.io/acme-devkit/start", "https://Acme.github.io/acme-devkit#cli"]
+          devkit = titled "Acme DevKit #18 Milestone 1: The CLI"
+      deliveredRepos upstreamOwners noProposal noIssue site ["acme"] `shouldBe` ["acme/acme-devkit"]
+      deliveredRepos upstreamOwners noProposal devkit ("https://github.com/aggregator/adapters" : site) [] `shouldBe` ["acme/acme-devkit"]
+      deliveredRepos upstreamOwners noProposal devkit ("https://github.com/acme/sdk/tree/v1.0.0" : site) [] `shouldBe` ["acme/sdk"]
+      deliveredRepos upstreamOwners noProposal noIssue site [] `shouldBe` []
+
+    it "takes no repository from the site of an account or of an upstream organization" $ do
+      let proposal = proposing "Built on https://github.com/digital-asset/daml."
+      deliveredRepos upstreamOwners noProposal noIssue ["https://acme.github.io", "https://acme.github.io/"] ["acme"] `shouldBe` []
+      deliveredRepos upstreamOwners proposal noIssue ["https://digital-asset.github.io/daml/start"] [] `shouldBe` []
 
     it "does not take a repository as delivered because the report links one of its issues" $ do
       let links' = ["https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/other/tool/issues/7", "https://github.com/other/tool/pull/9"]
       deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk"]
 
-    it "never takes the Fund's own repository as delivered" $ do
+    it "never takes the Fund's own repository as delivered, whatever the case of its name" $ do
       let links' = ["https://github.com/acme/sdk", "https://github.com/canton-foundation/canton-dev-fund/blob/main/proposals/acme.md"]
-          proposal = "Tracked in https://github.com/canton-foundation/canton-dev-fund."
-      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/sdk"]
+          proposal = proposing "Tracked in https://github.com/canton-foundation/canton-dev-fund."
+      deliveredRepos upstreamOwners proposal noIssue links' ["acme"] `shouldBe` ["acme/sdk"]
+      deliveredRepos upstreamOwners proposal noIssue ["https://github.com/acme/sdk", "https://github.com/Canton-Foundation/Canton-Dev-Fund"] ["acme"]
+        `shouldBe` ["acme/sdk"]
 
-  describe "capRepos" $
-    it "keeps at most the limit, first linked first" $
-      capRepos limits ["a/one", "b/two", "c/three", "d/four"] `shouldBe` ["a/one", "b/two", "c/three"]
+  describe "capRepos" $ do
+    it "takes at most the limit, first linked first, and gives the others apart" $
+      capRepos limits ["a/one", "b/two", "c/three", "d/four", "e/five"] `shouldBe` (["a/one", "b/two", "c/three"], ["d/four", "e/five"])
+
+    it "counts a repository given twice once" $
+      capRepos limits ["a/one", "a/one", "b/two", "c/three"] `shouldBe` (["a/one", "b/two", "c/three"], [])
   where
     linksOf text = filter isWebLink (T.words (T.replace "(" " " (T.replace ")" " " text)))
     isWebLink = T.isPrefixOf "https://"

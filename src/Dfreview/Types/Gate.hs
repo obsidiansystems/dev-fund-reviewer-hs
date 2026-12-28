@@ -5,6 +5,7 @@ module Dfreview.Types.Gate
   , GateLink (..)
   , GateResult (..)
   , unknownGate
+  , gatesNotRun
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -57,3 +58,7 @@ instance FromJSON GateResult where parseJSON = genericParseJSON (recordOptions "
 unknownGate :: Text -> Text -> Text -> GateResult
 unknownGate ident title why =
   GateResult{gateId = ident, gateTitle = title, gateLevel = GateUnknown, gateSummary = why, gateLinks = []}
+
+-- | Why a measurement with a cutoff has no gate.
+gatesNotRun :: Text
+gatesNotRun = "The gates are not run for a measurement with a cutoff, since they read the issue as it is now."

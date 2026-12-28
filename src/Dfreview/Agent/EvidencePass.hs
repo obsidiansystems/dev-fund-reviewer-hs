@@ -2,8 +2,10 @@
 -- milestone, where the delivery report gives its evidence. The pass reads
 -- the report and the code checks, records claims for the lines it cites
 -- and maps each item with @set_evidence@; the map counts as finished only
--- when the pass ended by its own @finish@ and no limit stopped it.
-module Dfreview.Agent.EvidencePass (runEvidencePass) where
+-- when the pass ended by its own @finish@ and no limit stopped it. It also
+-- looks once more at what code would ask the team to add, and drops with
+-- @drop_ask@ what the report need not add.
+module Dfreview.Agent.EvidencePass (runEvidencePass, firstMessage, evidenceTools) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -14,35 +16,40 @@ import Dfreview.Agent.Instructions (instructionsOf)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
-import Dfreview.Agent.State (AgentState (..), emptyState)
-import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
+import Dfreview.Agent.Passes (sourceOf)
+import Dfreview.Agent.State (AgentState (..))
+import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader)
+import Dfreview.Agent.Tools.Decide (dropAskTool, finishMapTool, recordClaimTool, setEvidenceTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits, PassCaps (..))
+import Dfreview.Evidence.Checklist (ChecklistItem (..))
+import Dfreview.Evidence.Decide (Ask (..))
+import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Types.Artifacts (PassCost (..))
 import Dfreview.Types.Evidence (EvidenceMap (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
-import Dfreview.Verify.Sources (Facts (..), Sources)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..))
+import Dfreview.Verify.Sources (Facts (..))
 
 -- | The model pass of the evidence check: for each criterion, where the
--- report gives its evidence. The pass's conversation is written to the
--- named file.
-runEvidencePass :: Root -> Limits -> Model -> Budget -> FilePath -> Sources -> Facts -> IO (EvidenceMap, PassCost)
-runEvidencePass root limits model budget transcript sources facts = do
+-- report gives its evidence, from a state that holds the asks to look at.
+-- The pass's conversation is written to the named file.
+runEvidencePass :: Root -> Limits -> Model -> Budget -> FilePath -> AgentState -> IO (EvidenceMap, PassCost)
+runEvidencePass root limits model budget transcript state0 = do
   prompt <- instructionsOf root "completeness"
   caps <- capsFor limits "evidence"
-  let state0 = emptyState sources facts False
-      items = specCriteria (specsOf facts)
-      pass =
+  let pass =
         Pass
           { passName = "evidence"
           , passSystem = [prompt]
-          , passFirstMessage = firstMessage facts items
+          , passFirstMessage = firstMessage (agentFacts state0) (agentAsks state0)
           , passEffort = "medium"
           , passTools = evidenceTools
           , passCaps = caps
           , passFinished = agentFinished
           , passReopen = \state -> state{agentFinished = False}
+          , -- its finish stays refused at a limit while a criterion has no status
+            passAtLimit = id
           , passLimitNote = "Tool call limit reached. Set the status of the remaining items from what you have, then call finish."
           , passTranscript = Just transcript
           }
@@ -58,6 +65,7 @@ runEvidencePass root limits model budget transcript sources facts = do
         { evidenceMapFinished = agentFinished state && isNothing stopped
         , evidenceMapMappings = reverse (agentMappings state)
         , evidenceMapClaims = Map.elems (agentClaims state)
+        , evidenceMapDropped = reverse (agentDropped state)
         }
     , PassCost
         { passCostName = "evidence"
@@ -70,32 +78,43 @@ runEvidencePass root limits model budget transcript sources facts = do
 specsOf :: Facts -> Spec
 specsOf = contextSpec . factsContext
 
--- | The pass's first message: the items to map and where their evidence is looked for.
-firstMessage :: Facts -> [Criterion] -> Text
-firstMessage facts items =
+-- | The pass's first message: the items to map, where their evidence is
+-- looked for, and the asks to look at once more.
+firstMessage :: Facts -> [Ask] -> Text
+firstMessage facts asks =
   T.unlines
-    ( [ "Milestone issue #" <> T.pack (show (issueNumberOf facts)) <> ": " <> issueTitleOf facts <> "."
+    ( [ issueHeader (contextIssue (factsContext facts))
       , "Items to map: " <> T.intercalate ", " (map criterionId items) <> "."
       ]
         <> [ "The criteria come from " <> sourceOf (specsOf facts) <> "."
            | not (null items)
            ]
+        <> [ "Asks to look at once more:\n" <> block checksOrigin (T.intercalate "\n" (map askLine asks))
+           | not (null asks)
+           ]
         <> ["Start with read_report and get_code_checks."]
     )
   where
-    issueNumberOf = issueRefNumber . contextIssue . factsContext
-    issueTitleOf = issueRefTitle . contextIssue . factsContext
+    items = specCriteria (specsOf facts)
 
--- | Where the criteria come from, as the first message names it.
-sourceOf :: Spec -> Text
-sourceOf spec = case specSource spec of
-  FromProposal -> "the approved proposal"
-  FromIssue why -> "the issue body, because " <> why
+-- | One ask: the checklist's item, when it is asked and what it asks for,
+-- why code found it missing, and what is no miss of it.
+askLine :: Ask -> Text
+askLine ask =
+  T.intercalate ". " $
+    [ itemId item <> " " <> itemTitle item
+    , "Asked when " <> itemWhen item
+    , "Ask: " <> withoutEndMarks (itemAsk item)
+    ]
+      <> ["Missing because " <> withoutEndMarks why | Just why <- [askWhy ask]]
+      <> ["Not missing if: " <> exception | exception <- itemNotMissingIf item]
+  where
+    item = askItem ask
 
 -- The tools ------------------------------------------------------------
 
 -- | The tools of the evidence pass: the reads, the claims, the map and
--- finish. All but the map are the investigate pass's own, so code opens
--- and checks every claim the same way in both.
+-- its finish. All but the last three are the investigate pass's own, so code
+-- opens and checks every claim the same way in both.
 evidenceTools :: [Tool AgentState]
-evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishTool]
+evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, dropAskTool, finishMapTool]

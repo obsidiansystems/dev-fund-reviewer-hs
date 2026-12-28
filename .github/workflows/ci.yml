@@ -30,8 +30,9 @@ jobs:
         # pack, the checklist or the configuration. See eval/METHOD.md.
         run: ./result/bin/dfreview eval guard
       - name: The eval gate
-        # A change to the instructions or the model must come with a score
-        # from the held-out evaluation that is within the tolerance of the baseline.
+        # Once eval/baseline.json holds a score, a change to the instructions or
+        # the model must come with a score from the held-out evaluation that is
+        # within the tolerance of the baseline. Until then every change passes.
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

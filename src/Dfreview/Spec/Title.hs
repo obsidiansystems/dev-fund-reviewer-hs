@@ -2,16 +2,17 @@
 module Dfreview.Spec.Title
   ( MilestoneRef (..)
   , milestoneOf
+  , milestoneNumbers
   ) where
 
 import Control.Applicative ((<|>))
 import Data.List (unsnoc)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
-import Dfreview.Regex (Regex, captures, located, matches, regex, regexI)
-import Dfreview.Spec.Reference (Several (..), listAfter, milestoneWord, numberPattern, titleFrom)
+import Dfreview.Regex (Regex, capture, located, matches, regex, regexI)
+import Dfreview.Spec.Reference (Several (..), listAfter, milestoneWord, numKey, numberPattern, titleFrom)
 
 -- | The milestone a title names.
 data MilestoneRef = MilestoneRef
@@ -41,9 +42,16 @@ milestoneOf title = case afterPr of
       | otherwise -> maybe none milestoneFromHead (findMilestone True seen)
   where
     seen = Md.plain title
-    afterPr = listToMaybe =<< captures (regex "#\\d+(.*)\\z") seen
+    afterPr = capture afterNumber seen
     hasWordInSeen = matches hasWord seen
     none = emptyRef{refUnread = hasWordInSeen}
+
+-- | The number of each milestone an issue's title names, as 'numKey' writes
+-- it: one, several, or none that the bot can read.
+milestoneNumbers :: Text -> [Text]
+milestoneNumbers title = map numKey (maybeToList (refNumber named) <> refSeveral named)
+  where
+    named = milestoneOf title
 
 -- | Every milestone word with its number and what follows it, skipping any
 -- milestone that falls inside the list of the one before it.
@@ -87,6 +95,10 @@ milestoneFromHead (number, rest, list) = case list of
   Nothing ->
     let name = if matches titleStart rest then titleFrom rest else ""
      in emptyRef{refNumber = Just number, refTitle = if T.null name then Nothing else Just name}
+
+-- | What follows the number of the proposal's pull request in a title.
+afterNumber :: Regex
+afterNumber = regex "#\\d+(.*)\\z"
 
 milestoneWithNumber :: Regex
 milestoneWithNumber = regexI ("\\b(" <> milestoneWord <> ")\\s*#?\\s*(" <> numberPattern <> ")\\+?(?=\\W|\\z)")

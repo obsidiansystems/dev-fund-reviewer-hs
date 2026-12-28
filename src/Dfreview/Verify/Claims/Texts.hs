@@ -11,32 +11,33 @@ module Dfreview.Verify.Claims.Texts
   ) where
 
 import Data.Char (isDigit)
-import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (visible)
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
+import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-import Dfreview.Verify.Trust (trustOfUrl)
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
--- hold it, read with white space collapsed and case kept.
+-- hold it, read with white space collapsed and case kept. Both are read
+-- without the characters a reader does not see, as read_page shows a page.
 verifyUrlText :: Sources -> Facts -> ClaimInput -> Text -> Text -> IO (Either Text VerifiedClaim)
 verifyUrlText sources facts input url quote
-  | T.length quote < 12 || T.length quote > 200 = pure (Left "a quote is 12 to 200 characters")
+  | T.length shown < 12 || T.length shown > 200 = pure (Left "a quote is 12 to 200 characters")
   | otherwise = do
       answer <- sourcePage sources url
       case answer of
-        Left why -> pure (Left ("the page could not be read: " <> why))
-        Right page -> pure $ case quoteSpan quote page of
-          Nothing -> Left ("the quote is not on the page " <> url)
-          Just span' ->
-            let trust = trustOfUrl (factsThirdParties facts) (map targetRepo (contextTargets (factsContext facts))) url
-                standing = if trust == Independent then Observed else Stated
-             in Right
+        -- without the reason, which can repeat words of the page's server; read_page shows it in a data block
+        Left _ -> pure (Left "the page could not be read")
+        Right (answered, page) -> case quoteSpan shown (shownChars page) of
+          Nothing -> pure (Left ("the quote is not on the page " <> url))
+          Just span' -> do
+            trust <- pageTrust sources facts url answered
+            let standing = if trust == Independent then Observed else Stated
+            pure
+              ( Right
                   ( verified
                       input
                       trust
@@ -45,55 +46,35 @@ verifyUrlText sources facts input url quote
                       (quoteText span')
                       [url]
                   )
+              )
+  where
+    shown = shownChars quote
 
--- | Lines of a delivery comment, or of a later comment by the grantee.
+-- | Lines of a delivery comment, or of a later comment by the grantee. The
+-- summary names the comment by its 'commentName'.
 verifyReportText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyReportText _ facts input commentId from to =
-  pure $ case find ((== commentId) . reportId) (delivery <> later) of
+  pure $ case commentWithId context commentId of
     Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
     Just comment -> do
-      sliced <- lineSlice from to (visible (reportBody comment))
-      pure
-        ( verified
-            input
-            Grantee
-            Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of comment " <> T.pack (show commentId))
-            (quoteText sliced)
-            [reportUrl comment]
-        )
+      (summary, quote) <- quotedLines from to (commentName context comment) (visible (reportBody comment))
+      pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
-    Context{contextDelivery = delivery, contextLater = later} = factsContext facts
+    context = factsContext facts
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifySpecText _ facts input doc from to = case doc of
-  IssueBody -> do
-    let issue = contextIssue (factsContext facts)
-    pure $ do
-      sliced <- lineSlice from to (visible (issueRefBody issue))
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the issue body")
-            (quoteText sliced)
-            [issueRefUrl issue]
-        )
+  IssueBody -> claimOn "the issue body" (issueRefBody issue) (issueRefUrl issue)
   ProposalText -> case specProposal (contextSpec (factsContext facts)) of
     Nothing -> pure (Left "the proposal text is not available in this review")
-    Just proposal -> pure $ do
-      sliced <- lineSlice from to (visible (proposalText proposal))
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the proposal")
-            (quoteText sliced)
-            [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) Nothing]
-        )
+    Just proposal ->
+      claimOn "the proposal" (proposalText proposal) (blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) (Just (from, to)))
+  where
+    issue = contextIssue (factsContext facts)
+    claimOn name text address = pure $ do
+      (summary, quote) <- quotedLines from to name (visible text)
+      pure (verified input Independent Stated summary quote [address])
 
 -- | The claim that something cannot be verified, with the reason and the
 -- searches made. A search that found nothing names at least one search.
@@ -110,7 +91,7 @@ verifyNotVerifiable _ _ input reason searched
                 input
                 Independent
                 Unverifiable
-                (reasonWords reason <> searchedWords)
+                (notVerifiable (reasonCode reason <> searchedWords))
                 Nothing
                 []
             )
@@ -136,6 +117,3 @@ isSearchId ident = case T.stripPrefix "s" ident of
 
 searchIdsOnly :: Text
 searchIdsOnly = "searched holds only the search_id values that search_code returned"
-
-reasonWords :: Reason -> Text
-reasonWords reason = "not verifiable: " <> reasonCode reason

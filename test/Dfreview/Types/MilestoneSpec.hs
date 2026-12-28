@@ -1,0 +1,69 @@
+-- | "Dfreview.Types.Milestone": the context, as later jobs read it back
+-- from @checks.json@, and how the review finds a comment in it and names it.
+module Dfreview.Types.MilestoneSpec (spec) where
+
+import Data.Aeson (Key, ToJSON (..), Value (..), eitherDecode, encode)
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString.Lazy (ByteString)
+import Data.Text (Text)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), ReportComment (..), SpecSource (..), commentName, commentWithId)
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.TestMilestone (openProposal)
+import Test.Hspec
+
+spec :: Spec
+spec = describe "Dfreview.Types.Milestone" $ do
+  it "reads back a context as a job writes it" $
+    eitherDecode (encode aContext) `shouldBe` Right aContext
+
+  it "reads back a target with the other versions that the report names, and one an older build wrote, with no alsoNamed, as one with none" $ do
+    let target = M.Target{M.targetRepo = "acme/sdk", M.targetSha = "abc124", M.targetHow = "tag v1.1.0", M.targetGuessed = False, M.targetBeforeReport = True, M.targetAlsoNamed = [M.NamedCommit{M.namedSha = "abc123", M.namedHow = "tag v1.0.0"}]}
+    eitherDecode (encode target) `shouldBe` Right target
+    eitherDecode "{\"repo\": \"acme/sdk\", \"sha\": \"abc124\", \"how\": \"tag v1.1.0\", \"guessed\": false, \"beforeReport\": true}"
+      `shouldBe` Right target{M.targetAlsoNamed = []}
+
+  it "reads a context an older build wrote, with no others, as one with none" $
+    eitherDecode (withoutField "others" aContext) `shouldBe` Right aContext{contextOthers = []}
+
+  it "reads a proposal an older build wrote, with no grant, as one with none" $
+    eitherDecode (withoutField "grant" openProposal) `shouldBe` Right openProposal
+
+  it "reads a criterion an older build wrote, with no raw, as one with none" $
+    eitherDecode "{\"id\": \"A1\", \"kind\": \"acceptance\", \"line\": 1, \"text\": \"The tool runs.\"}"
+      `shouldBe` Right M.Criterion{M.criterionId = "A1", M.criterionKind = M.Acceptance, M.criterionText = "The tool runs.", M.criterionRaw = Nothing, M.criterionLine = 1}
+
+  describe "commentWithId" $
+    it "finds a comment of the report or a later one by its id, and none for an id that neither has" $
+      map (fmap reportBody . commentWithId aContext) [1, 2, 3]
+        `shouldBe` [Just "The SDK is delivered.", Just "It is tagged v1.0.0.", Nothing]
+
+  describe "commentName" $
+    it "names the only comment of a report as the delivery report, each of two by its place, and a later comment by its day" $ do
+      let names ctx = map (commentName ctx) (contextDelivery ctx <> contextLater ctx)
+      names aContext `shouldBe` ["the delivery report", "the grantee's later comment of 1970-01-01"]
+      names aContext{contextDelivery = [aComment 1 "The SDK is delivered.", aComment 3 "The guide is delivered."]}
+        `shouldBe` ["delivery comment 1", "delivery comment 2", "the grantee's later comment of 1970-01-01"]
+
+-- | A record as a build older than this field wrote it.
+withoutField :: ToJSON a => Key -> a -> ByteString
+withoutField field record = encode $ case toJSON record of
+  Object written -> Object (KeyMap.delete field written)
+  other -> other
+
+-- | A context with a report, a later comment and one comment by another
+-- account, and no criteria or targets.
+aContext :: Context
+aContext =
+  Context
+    { contextIssue = IssueRef{issueRefNumber = 1, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
+    , contextSpec = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
+    , contextDelivery = [aComment 1 "The SDK is delivered."]
+    , contextLater = [aComment 2 "It is tagged v1.0.0."]
+    , contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]
+    , contextTargets = []
+    }
+
+-- | A comment of the grantee's, with its id and text.
+aComment :: Int -> Text -> ReportComment
+aComment ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}

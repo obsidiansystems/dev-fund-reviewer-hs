@@ -5,7 +5,6 @@
 module Dfreview.Evidence.Checklist.Words
   ( -- * What the milestone delivers
     Kind (..)
-  , kindsOf
   , kindWord
   , kindOfName
 
@@ -16,8 +15,6 @@ module Dfreview.Evidence.Checklist.Words
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericToJSON, withText)
 import Data.List (find)
-import Data.Set (Set)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Json (enumOptions)
@@ -65,10 +62,6 @@ lookupByName toName label name =
 -- stops the load.
 kindOfName :: Text -> Either Text Kind
 kindOfName = lookupByName kindWord "milestone kind"
-
--- | The kinds an item's @applies_to@ names.
-kindsOf :: [Kind] -> Set Kind
-kindsOf = Set.fromList
 
 -- | What the delivery report must give, or what is missing.
 data Signal

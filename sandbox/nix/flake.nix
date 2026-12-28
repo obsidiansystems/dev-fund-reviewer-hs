@@ -46,6 +46,16 @@
         "3.6.3" = damlSdk { version = "3.6.3"; hash = "sha256-zaTyBs57TigcHWlW7mPxDNMdIuAljh6kKuMbxoQfKlQ="; };
       };
 
+      # nixpkgs' coreutils is one program that acts by the name it is started under, so a test that
+      # starts `true` as `docker` fails. coreutils-prefixed has a program for each tool, with a g in
+      # front of its name, and comes from cache.nixos.org. An override of our own would be compiled.
+      separateCoreutils = pkgs.runCommand "dfr-coreutils" { } ''
+        mkdir -p $out/bin
+        for tool in ${pkgs.coreutils-prefixed}/bin/g*; do
+          ln -s "$tool" "$out/bin/''${tool##*/g}"
+        done
+      '';
+
       py = p: p.withPackages (ps: [ ps.pip ps.setuptools ps.wheel ]);
 
       # Alternate toolchains. The planner puts /opt/toolchains/<name>/bin first on PATH.
@@ -81,7 +91,7 @@
         maxLayers = 120;
         contents = with pkgs; [
           user dockerTools.caCertificates dockerTools.usrBinEnv dockerTools.binSh toolchains
-          bashInteractive coreutils findutils gnugrep gnused gawk diffutils gnutar gzip xz zstd unzip zip which file procps
+          bashInteractive separateCoreutils findutils gnugrep gnused gawk diffutils gnutar gzip xz zstd unzip zip which file procps
           git curl jq socat tini cacert gcc gnumake pkg-config cmake protobuf openssl.dev zlib.dev
           nodejs_22 corepack_22 (py python313) uv poetry cargo rustc clippy rustfmt go_1_26 jdk21 maven gradle_9 sbt nix-ld
         ];

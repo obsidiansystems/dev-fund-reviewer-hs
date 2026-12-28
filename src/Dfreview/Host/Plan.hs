@@ -6,8 +6,7 @@ module Dfreview.Host.Plan
     ArtifactText (..)
   , PlanBody (..)
   , parseBody
-  , planIdOf
-  , digestOf
+  , isHex
 
     -- * The commit of the bot that made a plan
   , planCommit
@@ -52,19 +51,19 @@ artifactMember name maxBytes = withObject (name <> " as its sha256 and its text"
 -- be, and the text has the digest its job gave.
 checkArtifact :: String -> Int -> ArtifactText -> Parser ArtifactText
 checkArtifact name maxBytes artifact
-  | not (isHex64 (artifactSha256 artifact)) = fail (name <> " is not given as a 64-hex sha256 and its text")
+  | not (isHex 64 (artifactSha256 artifact)) = fail (name <> " is not given as a 64-hex sha256 and its text")
   | T.length (artifactText artifact) > maxBytes =
       fail (name <> " is longer than the " <> show maxBytes <> " characters a plan carries")
   | sha256Hex (TE.encodeUtf8 (artifactText artifact)) /= artifactSha256 artifact =
       fail (name <> " does not have the digest its job gave")
   | otherwise = pure artifact
 
-isHex64 :: Text -> Bool
-isHex64 text =
-  T.length text == 64 && T.all (`elem` ("0123456789abcdef" :: String)) text
+-- | Whether a text is this many hex characters, in lower case.
+isHex :: Int -> Text -> Bool
+isHex count text = T.length text == count && T.all (`elem` ("0123456789abcdef" :: String)) text
 
--- | The body of a plan, as the sandbox job sends it. The host reads the
--- three artifacts only from a caller whose token passed, and each text
+-- | The body of a plan, as the sandbox job sends it. The host stores and
+-- runs the three artifacts only once the token has passed, and each text
 -- carries the digest the job that wrote it published.
 data PlanBody = PlanBody
   { bodyIssue :: Int
@@ -91,16 +90,6 @@ instance FromJSON PlanBody where
 parseBody :: ByteString -> Either Text PlanBody
 parseBody bytes =
   either (Left . T.pack) Right (eitherDecodeStrict' bytes)
-
--- | The id of a plan: the first 32 hex characters of the sha256 of its
--- body's bytes. The same bytes give the same plan the same id, so a retry
--- of one request finds the plan the host took for the first.
-planIdOf :: ByteString -> Text
-planIdOf = T.take 32 . sha256Hex
-
--- | The digest of one artifact, for a test that builds a plan.
-digestOf :: ArtifactText -> Text
-digestOf = artifactSha256
 
 -- | The commit of the bot that made a plan, as its @start.json@ names it.
 -- Nothing when it names none.
@@ -129,4 +118,4 @@ commitRefusal own planned = case (own, planned) of
 
 -- | Whether a text is a full commit id: 40 hex characters.
 isCommit :: Text -> Bool
-isCommit text = T.length text == 40 && T.all (`elem` ("0123456789abcdef" :: String)) text
+isCommit = isHex 40

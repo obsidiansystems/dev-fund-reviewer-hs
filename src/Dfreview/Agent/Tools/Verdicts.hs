@@ -2,24 +2,27 @@
 -- the pass that tries to disprove it confirms or revises it. Code refuses
 -- a verdict that the rules do not allow, and says why.
 module Dfreview.Agent.Tools.Verdicts
-  ( runsRefusal
+  ( criteriaOf
+  , runsRefusal
   , setVerdictTool
   , verdictForms
   , confirmVerdictTool
   , reviseVerdictTool
   ) where
 
+import Data.Aeson (Value, object, (.=))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isNothing, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool)
 import Dfreview.Agent.State (AgentState (..), confirmVerdict, reviseVerdict, setVerdict)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
 import Dfreview.Agent.Wire (failure, refusal)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), findingId)
-import Dfreview.Types.Claim (ClaimInput (..), Reason (RunNotAvailable), VerifiedClaim (claimInput))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (RunNotAvailable), VerifiedClaim (claimInput), reasonOf)
 import Dfreview.Types.Milestone (Context (contextSpec), Criterion, Spec (specCriteria))
 import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Sources (Facts (..))
@@ -35,7 +38,7 @@ runsRefusal checks claims standing now
       Just
         ( "this pass sets again only a verdict that the runs change, and "
             <> verdictItem now
-            <> " stands as the earlier pass left it: cite the RUN_RESULT, RUN_LINES or MS-RUN code check the change rests on, or leave it as it is"
+            <> " has a verdict: cite the RUN_RESULT or RUN_LINES claim the change rests on, or for cannot_verify a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE, or leave it as it is"
         )
   where
     ofRun claim = case claimInput claim of
@@ -73,11 +76,16 @@ setVerdictTool inRunsPass =
         Right verdict ->
           case runsRefusal (factsChecks (agentFacts state)) (agentClaims state) (agentVerdicts state) verdict of
             Just why | inRunsPass -> (state, refusal why)
-            _ -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
+            _ -> case checkInPass state verdict of
               Left why -> (state, refusal why)
               Right () -> (setVerdict verdict{verdictRefutation = Nothing} state, accepted)
     )
 
+-- | The verdict rules, on the criteria, the runs and the claims of a pass.
+checkInPass :: AgentState -> ItemVerdict -> Either Text ()
+checkInPass state = checkVerdict (criteriaOf state) (factsRuns (agentFacts state)) (agentClaims state)
+
+-- | The criteria of the milestone that a pass reviews.
 criteriaOf :: AgentState -> [Criterion]
 criteriaOf state = specCriteria (contextSpec (factsContext (agentFacts state)))
 
@@ -97,6 +105,26 @@ confirmVerdictTool =
                 else (state, failure ("no verdict for " <> item))
     )
 
+-- | The answer to a revised verdict, given the old one and the new one. When
+-- the verdict's word changed, it also names the other items that cite a claim
+-- of either, since what broke the old one may count under them too. A claim
+-- that only says why something could not be verified ties no two items
+-- together.
+revised :: AgentState -> ItemVerdict -> ItemVerdict -> Value
+revised state old new
+  | verdictVerdict old == verdictVerdict new || null items = accepted
+  | otherwise = object ["ok" .= True, "also" .= also]
+  where
+    item = verdictItem new
+    cited = [claim | claim <- verdictClaims old <> verdictClaims new, isNothing (reasonOf =<< Map.lookup claim (agentClaims state))]
+    items = [other | (other, verdict) <- Map.toList (agentVerdicts state), other /= item, any (`elem` cited) (verdictClaims verdict)]
+    also =
+      "other items that cite a claim of "
+        <> item
+        <> ": "
+        <> sentenceList items
+        <> ". Revise each that this fact counts under, also one that you confirmed"
+
 -- | Replace a verdict or heads-up the model broke, with what broke the old one.
 reviseVerdictTool :: Tool AgentState
 reviseVerdictTool =
@@ -107,10 +135,9 @@ reviseVerdictTool =
     True
     ( \state input -> pure $ case jsonField input "verdict" of
         Left why -> (state, failure ("not a verdict: " <> why))
-        Right verdict
-          | not (Map.member (verdictItem verdict) (agentVerdicts state)) ->
-              (state, failure ("no verdict for " <> verdictItem verdict <> " to revise"))
-          | otherwise -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
-              Left refused -> (state, refusal refused)
-              Right () -> (reviseVerdict (verdictItem verdict) (textField input "why") verdict state, accepted)
+        Right verdict@ItemVerdict{verdictItem = item} -> case Map.lookup item (agentVerdicts state) of
+          Nothing -> (state, failure ("no verdict for " <> item <> " to revise"))
+          Just old -> case checkInPass state verdict of
+            Left refused -> (state, refusal refused)
+            Right () -> (reviseVerdict item (textField input "why") verdict state, revised state old verdict)
     )

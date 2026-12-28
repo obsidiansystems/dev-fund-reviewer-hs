@@ -86,7 +86,7 @@ Parse-time errors — a misspelled signal name, a duplicate item id — are caug
 
 **`criteria/dev-fund.json` → `Dfreview.Config.Rules`**
 
-Every named check in the system — MS-DELIVERY, MS-EVIDENCE, AT-ATTEST, MS-FILES, and so on — is registered here. A rule carries its id, severity, and title. `loadRules` reads the file and indexes rules by id; `check` builds a `Check` from that index, filling in severity from the rule so no call site hardcodes policy. When a rule id is not in the index, `check` falls back to `Minor` severity rather than failing the run, so a check that references an unregistered rule produces a result rather than stopping the pipeline.
+Every named check in the system — MS-DELIVERY, MS-EVIDENCE, AT-ATTEST, MS-FILES, and so on — is registered here. A rule carries its id, severity, and title. `loadRules` reads the file and indexes rules by id; `check` builds a `Check` from that index, filling in severity from the rule. A check may give a lesser fault a lower one, as `Checks.Unfinished` does. When a rule id is not in the index, `check` falls back to `Minor` severity rather than failing the run, so a check that references an unregistered rule produces a result rather than stopping the pipeline.
 
 `loadRules` is called by `Dfreview.Job.Checks.collectChecks` at the start of each code-checks run, so only the step that uses rules pays the cost of reading the file.
 
@@ -114,9 +114,9 @@ Gates run in step 1, before any model call. They never stop the review — each 
 
 Measurements with a cutoff skip the gates entirely. The gates read the issue in its live state, so they have no meaningful answer for a past-dated review. `collectGates` in `Dfreview.Job.Gates` returns an empty list with an explanatory note when `startAsOf` is set.
 
-The gate results feed the pipeline's change-detection cycle. `checksReportHash` captures a hash of the issue state; `checksUnchanged` signals when a daily run finds no change. When only the procedural state has shifted, the pipeline can run a gates-only refresh without a model call.
+The gate results play no part in how a daily run finds a change. `checksReportHash` is a hash of the issue's body and its delivery comments, and `checksUnchanged` says that a daily run found it as the posted review left it. When only the gates have changed, the daily pass starts no review.
 
-The raw data gates consume — the issue, all pre-cutoff comments, and the loaded spec — is gathered by `collectForGates` inside `RequirementsCollection`. `StaticAnalysis` extracts those fields from `CollectedRequirements` and passes them to `collectGates`.
+The raw data gates consume — the issue, all pre-cutoff comments, and the loaded spec — is gathered by `collectForGates` inside `RequirementsCollection`. `StaticAnalysis` extracts those fields from `CollectedRequirements` and passes them to `collectGates`, together with the board from `board.json` when the writer has read it.
 
 ---
 
@@ -134,9 +134,10 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 
 - **`readingItems`** — the section's own criteria, plus proposal-wide entries that explicitly name this milestone.
 - **`readingGeneral`** — criteria the proposal declares hold for every milestone.
-- **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone.
-- **`readingNotJudged`** — proposal-wide criteria scoped to other milestones, listed but not checked.
+- **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone, where the comment names them.
+- **`readingNotJudged`** — proposal-wide criteria scoped to other milestones, listed but not checked. The comment shows each point of one on a line of its own.
 - **`readingProcess`** — sentences about how the Fund decides, numbered P1, P2, … and never judged.
+- **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged.
 
 `readingCriteria` assembles the first three into a flat list of `Criterion` values: deliverables numbered D1, D2, … and acceptance criteria numbered A1, A2, … The numbering is computed by `numbered` in `Dfreview.Spec.Draft`, which calls `kept` first to drop items shorter than eight characters or that only restate the milestone title.
 
@@ -144,7 +145,7 @@ Criteria are extracted from a section by one of three strategies in `sectionDraf
 
 - **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list).
 - **`Dfreview.Spec.Bare`** — the plain-list fallback, used when `Walk` finds nothing.
-- **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table.
+- **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table. The row's description, scope or details join its deliverable.
 
 One important boundary: sentences that describe how the Fund decides ("The committee accepts…", "Payment is released when…") are identified by `isProcess` and separated as process criteria. They are not checked — they describe a governance process, not a deliverable fact that can be verified.
 
@@ -162,7 +163,7 @@ Any criterion exceeding `maxCriterion` (8,000 characters) causes the entire mile
 
 The proposal criteria say *what* was promised. The evidence checklist asks a prior question: is there enough in the report to even begin verifying it?
 
-The checklist has ~20 items, each covering a structural property of the delivery report — not "is the milestone met" but "is there something here to look at": a link to the delivered code, a package version, a test command, an update ID. Items are tagged by milestone type (`appliesTo`) and filtered to the applicable ones by detecting the milestone's type from keywords in the criteria text and the report.
+The checklist has 25 items, each covering a structural property of the delivery report — not "is the milestone met" but "is there something here to look at": a link to the delivered code, a package version, a test command, an update ID. Items are tagged by milestone type (`appliesTo`) and filtered to the applicable ones by detecting the milestone's type from keywords in the criteria text and the report.
 
 ### Loading (step 1 — requirements collection)
 
@@ -174,7 +175,7 @@ The parsed `Checklist` is carried in `CollectedRequirements.reqsChecklist`, plac
 
 ### Applying (step 2 — evidence)
 
-`Job.Evidence` reads the `Checklist` from `checksChecklist checks` — the deserialized `StaticAnalysisArtifact` read from `checks.json`. It calls `decideWith checklist facts` and writes the completeness result to `evidence.json`.
+`Job.Evidence` reads the `Checklist` from `checksChecklist checks` — the deserialized `StaticAnalysisArtifact` read from `checks.json`. It calls `decideWith checklist facts` twice, first without the model's map to find the asks that the evidence pass looks at once more, then with the map, and writes the second result to `evidence.json`.
 
 ### Milestone type detection
 
@@ -191,7 +192,7 @@ The intuition: a full AI review is expensive, and some submissions arrive withou
 
 ## How the layers interact
 
-The check rules underpin everything: every static check in the system calls `check` from `Dfreview.Config.Rules`, which fills in severity from the rule so no call site hardcodes policy.
+The check rules underpin everything: every static check in the system calls `check` from `Dfreview.Config.Rules`, which fills in severity from the rule.
 
 The proposal criteria feed the evidence checklist: `milestoneKinds` reads both the criteria text and the report to classify the milestone, and that classification filters which checklist items apply. A milestone's promises shape which evidence is required.
 
@@ -237,6 +238,7 @@ A delivery that clears all four layers has met its procedural requirements, is c
 | `src/Dfreview/Checks/OnChain.hs` | On-chain references |
 | `src/Dfreview/Checks/Attestations.hs` | Attestation comments |
 | `src/Dfreview/Checks/Hidden.hs` | Hidden or obfuscated content |
+| `src/Dfreview/Checks/Unfinished.hs` | Lines of the report still to be filled in |
 | `src/Dfreview/Checks/Usage.hs` | Usage evidence |
 | `src/Dfreview/Checks/Input.hs` | `CheckInput` — the per-check input record |
 

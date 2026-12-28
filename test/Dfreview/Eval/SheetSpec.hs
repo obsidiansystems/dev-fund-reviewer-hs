@@ -1,8 +1,11 @@
 module Dfreview.Eval.SheetSpec (spec) where
 
+import Data.Aeson.Text (encodeToLazyText)
 import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import Data.Text.Lazy qualified as TL
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Outcome (Outcome (..))
 import Dfreview.Eval.Run (EvalRecord (..), readRecord)
@@ -11,10 +14,11 @@ import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication
 import Dfreview.Eval.Sheet.Reveal
 import Dfreview.GitHub (Comment (..))
+import Dfreview.Post.Recheck (notRefuted)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), noSpend)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Test.Hspec
@@ -59,11 +63,17 @@ record =
   EvalRecord
     { recordIssue = 7
     , recordCutoff = Just "2026-06-30T13:03:42Z"
+    , recordStarter = Nothing
+    , recordTeamStaff = False
     , recordChecks = Nothing
     , recordEvidence = Nothing
     , recordAssessment = Nothing
     , recordError = Nothing
     }
+
+-- | The record of the run folder in the fixtures.
+fixtureRecord :: IO EvalRecord
+fixtureRecord = readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
 
 -- | Where the grader published step 1's hash, the day before the reveals
 -- below.
@@ -87,6 +97,7 @@ shown =
                   , completenessChecklist = "1"
                   }
             , evidenceMap = Nothing
+            , evidenceModel = Nothing
             , evidenceStop = False
             , evidenceAiSkipped = Nothing
             , evidenceSpend = noSpend
@@ -121,6 +132,24 @@ shown =
         , checkedAsk = "Add a link to the release."
         }
 
+-- | The record with one evidence item alone, which code could not decide.
+withUndecided :: EvalRecord -> EvalRecord
+withUndecided rec = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [version]}}) <$> recordEvidence rec}
+  where
+    version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Just "The report links acme/widget at what may be a branch, and a branch can change.", checkedAsk = "Name a release."}
+
+-- | The record with one more evidence item, before the others in the
+-- checklist, which the evidence check dropped for the one claim of 'shown'.
+withDropped :: EvalRecord -> EvalRecord
+withDropped rec = rec{recordEvidence = dropping <$> recordEvidence rec}
+  where
+    dropping e =
+      e
+        { evidenceCompleteness = (evidenceCompleteness e){completenessItems = docs : completenessItems (evidenceCompleteness e)}
+        , evidenceMap = Just EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [], evidenceMapClaims = foldMap assessmentClaims (recordAssessment shown), evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedClaims = ["abc123"]}]}
+        }
+    docs = CheckedItem{checkedId = "EC-12", checkedTitle = "One hosted docs entry point", checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Give one docs URL."}
+
 -- | A verdict of the bot that cites the one claim of 'shown'.
 botVerdict :: Text -> Verdict -> Text -> ItemVerdict
 botVerdict ident kind reason =
@@ -148,7 +177,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
 
   describe "blindSheet" $
     it "lists the criteria the run read, so that each pairs with the run's verdict on it" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       input <- either (fail . T.unpack) pure (blindInputOf rec)
       let blank = blindSheet "00" input (Just Accepted) []
       [(criterionScoreId c, criterionScoreBot c) | c <- milestoneScoreCriteria (scoreMilestone blank rec)] `shouldBe` [("A1", OutcomeCannotVerify)]
@@ -209,16 +238,21 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           unsourced = [(botVerdict "A1" NotMet long){verdictClaims = []}, (botVerdict "A2" HeadsUp "The guide is short."){verdictChecked = Just long, verdictClaims = []}]
           rec = shown{recordAssessment = (\a -> a{assessmentVerdicts = unsourced}) <$> recordAssessment shown}
       [botLineText l | l <- botLines rec, botLineKind l == VerdictLine]
-        `shouldBe` ["Not met. " <> cut <> " Sources: .", "Heads-up. Checked: " <> cut <> " Found: The guide is short. Sources: ."]
+        `shouldBe` ["Not met. " <> cut, "Heads-up. Checked: " <> cut <> " Found: The guide is short."]
 
     it "shows the evidence items the comment lists: those missing, and apart, after the title of their fold, those that do not stop a review" $
       [(botLineId l, botLineText l) | l <- botLines shown, botLineKind l == EvidenceLine]
         `shouldBe` [ ("evidence:EC-01", "Release link: missing. The report does not link the release. Add a link to the release.")
-                   , ("evidence:EC-04", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. The report does not link the release.")
+                   , ("evidence:EC-04", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. The report does not link the release. Add a link to the release.")
                    ]
 
+    it "cuts why an evidence item is missing where the comment cuts it, in the fold too, and leaves it out where there is none" $ do
+      let because why = [botLineText l | l <- botLines shown{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [item{checkedWhy = why} | item <- completenessItems (evidenceCompleteness e)]}}) <$> recordEvidence shown}, botLineKind l == EvidenceLine]
+      map (T.isInfixOf (T.replicate 399 "a" <> "….")) (because (Just (T.replicate 401 "a"))) `shouldBe` [True, True]
+      because Nothing `shouldBe` ["Release link: missing. Add a link to the release.", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. Add a link to the release."]
+
     it "shows under EC-G2 each criterion with no evidence, and an item asked only for criteria whose evidence went to the committee as Can't verify" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let checked ident state = CheckedItem{checkedId = ident, checkedTitle = "Evidence", checkedState = state, checkedBlocks = True, checkedWhy = Just "None is given", checkedAsk = "Give it."}
           none = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it"}
           gaps = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [checked "EC-G2" Missing, checked "EC-08" CantVerify], completenessCriteria = [none]}}) <$> recordEvidence rec}
@@ -228,8 +262,17 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    , ("evidence:EC-08", "Evidence: can't verify. None is given.")
                    ]
 
+    it "shows an item that code could not decide after the title of its fold, with what is unclear and what to add" $ do
+      rec <- fixtureRecord
+      [(botLineId l, botLineText l) | l <- botLines (withUndecided rec), botLineKind l == EvidenceLine]
+        `shouldBe` [("evidence:EC-G1", "The evidence check did not decide these. The delivered version: not decided. The report links acme/widget at what may be a branch, and a branch can change. Name a release.")]
+
+    it "shows an item that the evidence check dropped after those that code could not decide, with the title of its fold and the sources cited for it" $
+      drop 1 [(botLineId l, botLineText l) | l <- botLines (withDropped (withUndecided shown)), botLineKind l == EvidenceLine]
+        `shouldBe` [("evidence:EC-12", "The evidence check found that the report need not add these. One hosted docs entry point: need not be added. Sources: [README.md says it runs](<https://example.test/readme>).")]
+
     it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence *each*", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "It names a_b <here>.", checkedAsk = "Give it."}
           none = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "only <b>"}
           marked = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [item], completenessCriteria = [none]}}) <$> recordEvidence rec}
@@ -241,16 +284,33 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       [botLineId l | l <- botLines noReport, botLineKind l == EvidenceLine] `shouldBe` []
 
     it "shows a gate and a check in the words of the comment's line after its id, escaped as the comment shows them, and a check after the headings it stands under" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let vote = GateResult{gateId = "open-vote", gateTitle = "Vote", gateLevel = GatePass, gateSummary = "The vote passed (60.00% in favor).", gateLinks = [GateLink{gateLinkUrl = "https://example.test/vote", gateLinkLabel = "vote result"}]}
-          check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [vote], checksChecks = [check Fail "acme/tool", check Unverified "acme/app", check Pass "acme/lib"]}) <$> recordChecks rec}
       [botLineText l | l <- botLines gated, botLineKind l `elem` [GateLine, CheckLine]]
-        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: vote result `https://example.test/vote`."
+        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: [vote result](<https://example.test/vote>)."
                    , "Findings from the code checks, Minor. tag v1 is at a\\_b. MS-REF, a tool rule"
-                   , "Checks that could not finish. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
+                   , "Checks that neither passed nor failed. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    ]
+
+    it "writes for the tests' data the line of each kind that eval/GRADER.md shows" $ do
+      page <- TIO.readFile "eval/GRADER.md"
+      rec <- fixtureRecord
+      let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
+          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
+          gated = shown{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
+          -- the verdict, the heads-up and the first evidence item of 'shown',
+          -- an item that code could not decide, one that the evidence check
+          -- dropped, a gate and a code check; of a Can't verify the page gives
+          -- only a reason
+          written = take 3 (botLines shown) <> filter ((/= VerdictLine) . botLineKind) (botLines (withDropped (withUndecided gated)))
+          onPage field value = ("\"" <> field <> "\": " <> TL.toStrict (encodeToLazyText value)) `T.isInfixOf` page
+      [l | l <- written, not (onPage "text" (botLineText l))] `shouldBe` []
+      (("`" <> notRefuted <> "`") `T.isInfixOf` page) `shouldBe` True
+      -- the page gives the heads-up without its id
+      [botLineId l | l <- written, not (onPage "id" (botLineId l))] `shouldBe` ["verdict:A2"]
 
   describe "orderProblem" $ do
     it "refuses a step 1 changed after the reveal" $ do

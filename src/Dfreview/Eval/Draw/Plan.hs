@@ -49,7 +49,8 @@ data Plan = Plan
   -- ^ The draw stops below this many eligible sent-back issues: without
   -- them the eval has no catch share.
   , planMinConfidence :: PerStratum Confidence
-  -- ^ The lowest confidence each stratum draws.
+  -- ^ The lowest confidence each stratum draws. A label below it keeps
+  -- the issue out of the pool (eval/METHOD.md section 1, reason 5).
   , planInScope :: [Kind]
   }
   deriving stock (Eq, Show)

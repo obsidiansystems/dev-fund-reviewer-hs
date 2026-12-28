@@ -21,6 +21,7 @@ module Dfreview.Sandbox.Localnet.Tree
   , treeFiles
   , treeSums
   , treeProblem
+  , notPinned
 
     -- * Images
   , imageRefs
@@ -113,7 +114,7 @@ treeProblem pins bundles version
       pinned <- and <$> mapM doesFileExist [sumsFile pins version, imagesFile pins version]
       pulled <- doesDirectoryExist (treeDir bundles version)
       if not pinned
-        then pure (Just ("the bot pins no images and compose tree for LocalNet " <> version))
+        then pure (Just (notPinned version))
         else
           if not pulled
             then pure (Just ("LocalNet " <> version <> " has not been pulled to this host"))
@@ -124,6 +125,10 @@ treeProblem pins bundles version
                 if T.strip wanted == T.strip found
                   then Nothing
                   else Just ("the compose tree of LocalNet " <> version <> " on this host is not the pinned one")
+
+-- | Why a version that the bot's repository does not pin cannot run.
+notPinned :: Text -> Text
+notPinned version = "the bot pins no images and compose tree for LocalNet " <> version
 
 -- | The image references an @images.yaml@ names, each once, in order.
 imageRefs :: Text -> [Text]

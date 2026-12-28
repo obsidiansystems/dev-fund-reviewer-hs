@@ -17,6 +17,7 @@ import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Verdict (Assessment)
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
@@ -28,6 +29,11 @@ data EvalRecord = EvalRecord
   { recordIssue :: Int
   , recordCutoff :: Maybe Text
   -- ^ The time the run saw the issue up to, as the start artifact holds it.
+  , recordStarter :: Maybe Text
+  -- ^ Who started the run, as the start artifact holds it.
+  , recordTeamStaff :: Bool
+  -- ^ The start found the starter to be staff of either team, or did not
+  -- record whether they are.
   , recordChecks :: Maybe StaticAnalysisArtifact
   , recordEvidence :: Maybe EvidenceArtifact
   , recordAssessment :: Maybe Assessment
@@ -79,6 +85,8 @@ readRecord dir = do
         EvalRecord
           { recordIssue = startIssue s
           , recordCutoff = fmap (T.pack . iso8601Show) (startAsOf s)
+          , recordStarter = runStarter (startRun s)
+          , recordTeamStaff = runTeamStaff (startRun s) /= Just False
           , recordChecks = Just c
           , recordEvidence = Just e
           , recordAssessment = Just v

@@ -2,7 +2,7 @@
 -- or run the bot on, with its reason and source. It is
 -- @eval/exclusions.json@. An issue in any category is never drawn, and the
 -- ledger only grows: what was learned from an issue stays in the bot
--- (eval/METHOD.md section 3).
+-- (eval/METHOD.md section 2).
 module Dfreview.Eval.Ledger
   ( -- * The ledger and its categories
     LedgerEntry (..)
@@ -150,6 +150,11 @@ outOfScopeCategory = "outOfScope"
 teamCategory :: Text
 teamCategory = "team"
 
+-- | The category of the milestones a team member is named on or gave user
+-- feedback on.
+teamAffiliatedCategory :: Text
+teamAffiliatedCategory = "teamAffiliated"
+
 -- | This grant's own proposal pull request.
 thisGrantPr :: Int
 thisGrantPr = 912
@@ -186,7 +191,9 @@ ownGrantIssues ledger =
     , n <- grantIssues g
     ]
 
--- | The milestones of FTP's and Obsidian's grants ('teamCategory'). Apart
--- from this grant's own, they count toward no measurement.
+-- | The two teams' own milestones: those of FTP's and Obsidian's grants
+-- ('teamCategory') and those a team member is named on or gave user
+-- feedback on ('teamAffiliatedCategory'). Apart from this grant's own, they
+-- count toward no measurement.
 teamIssues :: Ledger -> Set Int
-teamIssues = Map.keysSet . Map.filter (elem teamCategory) . exclusionReasons
+teamIssues = Map.keysSet . Map.filter (any (`elem` [teamCategory, teamAffiliatedCategory])) . exclusionReasons

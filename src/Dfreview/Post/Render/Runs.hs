@@ -1,41 +1,49 @@
--- | The @### Runs@ section: one line per run of the test host's accepted
--- result, with its command, its commit, the network it had, how it ended
--- and where its log is.
-module Dfreview.Post.Render.Runs (runsSection) where
+-- | The @### Runs@ section: whose runs these are, then one line per run of
+-- the test host's accepted result, with its command, its commit, the line
+-- of the team's it follows, the network it had, how it ended and where its
+-- log is.
+module Dfreview.Post.Render.Runs (runsSection, runArtifact) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Types.Check (TestCounts (..), countedTests)
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords)
+import Dfreview.Sandbox.Output.Counts (clean)
+import Dfreview.Types.Artifacts (InvestigateArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Check (Status (..), statusWords)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..))
+import Dfreview.Types.Milestone (commentName, commentWithId)
+import Dfreview.Types.Run (RunInfo, runLink)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The section, as lines. A review with no runs has no section.
 runsSection :: Int -> ReviewData -> [Text]
 runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   [] -> []
-  runs -> ["### Runs", ""] <> map (runLine issue) runs <> [""]
+  runs -> ["### Runs", "", lead, ""] <> map (runLine issue review) runs <> [""]
+  where
+    lead = "The review's own runs in its test environment, which does not provide Docker. The exit is that of the last command that ran, and 0 means that it reported no error."
 
 -- | One run's line: its id, its command and its commit when it has them,
--- the network it had, how it ended, its counts, and the log by its name
--- and digest. A run that never started says why in place of the network
--- and the rest.
-runLine :: Int -> RunRecord -> Text
-runLine issue record =
+-- the line its step cites, the network it had, how it ended, its counts,
+-- and where its log is. A run with no log says why in place of the
+-- network and the rest.
+runLine :: Int -> ReviewData -> RunRecord -> Text
+runLine issue review record =
   "- `"
     <> lineId issue "run" (recordId record)
     <> "` Run "
     <> plain 64 (recordId record)
     <> (if T.null (recordCommand record) then "" else ", " <> codeOf (recordCommand record))
     <> " on "
-    <> codeOf repo
-    <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
+    <> repoOf record
+    <> stepWords review record
     <> ended
   where
-    -- a run the host refused names its repository as the model wrote it, line breaks included
-    repo = oneLine (recordRepo record)
     ended = case recordLog record of
       -- the host's own words, which can quote names the team chose
       Nothing -> ": " <> sentence (plain 400 (recordDetail record))
@@ -43,39 +51,64 @@ runLine issue record =
         ", "
           <> networkWords (recordNetwork record)
           <> ": "
-          <> sentence (runText record)
-          <> logWords logFile
+          <> sentence (runText record <> whyText record)
+          <> logWords review logFile
 
--- | How a run ended, in the comment's words: its exit and its test counts.
-runText :: RunRecord -> Text
-runText record = end <> counts
+-- | The repository of a run and its commit, cut short, for the run's line.
+-- A record names the repository as the plan does, @owner\/name at sha@,
+-- with a label such as @(Daml)@ after some, so the commit is left out of
+-- that name. A run the host refused has no commit, and its name is the one
+-- the model wrote, line breaks included. A run that installs the claimed
+-- package versions has no commit either, and its name is their registry
+-- and the versions.
+repoOf :: RunRecord -> Text
+repoOf record
+  | T.null sha = codeOf named
+  | otherwise = codeOf (T.replace (" at " <> sha) "" named) <> " at `" <> T.take 12 sha <> "`"
   where
-    end = case recordExit record of
-      Just n -> "exit " <> T.pack (show n)
-      Nothing -> "no exit code"
-    counts = case recordTests record of
+    named = oneLine (recordRepo record)
+    sha = recordSha record
+
+-- | The line of the team's that a run follows, after its commit, or nothing
+-- for a run that cites none: the bot's own, and one without arguments.
+stepWords :: ReviewData -> RunRecord -> Text
+stepWords review record = maybe "" (", citing " <>) (named =<< step)
+  where
+    step = Map.lookup (recordId record) . investigateSteps =<< reviewInvestigate review
+    context = checksContext (reviewChecks review)
+    named = \case
+      TextAtRef _ path line _ -> Just (codeOf (oneLine (T.pack path)) <> " line " <> T.pack (show line))
+      ReportText ident _ _ -> commentName context <$> commentWithId context ident
+      SpecText ProposalText _ _ -> Just "the proposal"
+      _ -> Nothing
+
+-- | Why a run did not pass, after how it ended, in the host's words, which
+-- can quote names the team chose. A build before the tests can fail a run
+-- whose own command exited 0. A run that passed has no such words. The host
+-- quotes a line of the log, whose colour codes would show as text such as
+-- [31m, so they go first. 600 characters hold a quoted line and the names of
+-- three packages that count as failed tests.
+whyText :: RunRecord -> Text
+whyText record = case recordStatus record of
+  Pass -> ""
+  status -> "; " <> statusWords status <> ": " <> plain 600 (clean (recordDetail record))
+
+-- | Where a run's log is: by name and digest, and whether the artifact
+-- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
+-- it. 'reviewLogs' names the logs the run folder holds, which it has from
+-- that artifact; the sandbox job leaves out a log it could not fetch with
+-- the sha256 the host signed. A review run outside GitHub Actions has no
+-- such page, so only the log is named.
+logWords :: ReviewData -> LogFile -> Text
+logWords review logFile =
+  " Log: `" <> name <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`" <> artifactWords <> "."
+  where
+    name = logName logFile
+    artifactWords = case runArtifact (startRun (reviewStart review)) "dfreview-sandbox" of
       Nothing -> ""
-      Just tests -> ", " <> testWords tests
+      Just artifact -> ", " <> (if name `elem` reviewLogs review then "in " else "not in ") <> artifact
 
--- | What a test runner counted, each count that is not zero.
-testWords :: TestCounts -> Text
-testWords tests
-  | null parts = "no tests"
-  | otherwise = T.intercalate ", " parts
-  where
-    parts =
-      filter
-        (not . T.null)
-        [ count (countedTests tests) "passed"
-        , count (testsFailed tests) "failed"
-        , count (testsSkipped tests) "skipped"
-        , count (testsPrintedSkip tests) "printed a skip"
-        ]
-    count n word
-      | n > 0 = T.pack (show n) <> " " <> word
-      | otherwise = ""
-
--- | Where a run's log is, by name and digest.
-logWords :: LogFile -> Text
-logWords logFile =
-  " Log: `" <> logName logFile <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`."
+-- | An artifact of the review's own run, by its name, with the page of that
+-- run linked; a run outside GitHub Actions has no artifacts.
+runArtifact :: RunInfo -> Text -> Maybe Text
+runArtifact run name = (("the artifact `" <> name <> "` of ") <>) <$> runLink run

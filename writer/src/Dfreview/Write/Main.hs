@@ -1,35 +1,38 @@
 -- | The writer: the only program that runs where the GitHub App's token is.
--- It calls no model. Each command reads an artifact by the digest its job
--- gave, re-checks what it is about to post, and only then makes its fixed
--- calls. What it read of the bot comment decides whether a later run has
--- written there since.
+-- It calls no model. A command that writes from an artifact reads it by the
+-- digest its job gave; every command re-checks what it is about to write,
+-- and only then makes its fixed calls. What it read of the bot comment
+-- decides whether a later run has written there since.
 module Dfreview.Write.Main
   ( writeStart
   , writePublish
   , writeAck
+  , UnlinkedReport (..)
+  , writeUnlinked
+  , unlinkedWrite
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
-import Control.Monad (unless, when)
+import Control.Monad (guard, mfilter, unless, when)
 import Data.Aeson (FromJSON)
+import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime)
 import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
-import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
-import Dfreview.Board.GitHub (readBoard, setStatus)
+import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), decideStatus, describeReason)
+import Dfreview.Board.GitHub (readBoard, readForGates, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GitHub, describeError, gitHubWithToken)
-import Dfreview.Marks.Command (parseMark)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub (..), describeError)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
+import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
-import Dfreview.Types.State (BotState)
-import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..))
-import Dfreview.Write.Check (checkCc, checkComment, firstLine, markerFirst, movedOn)
+import Dfreview.Types.State (BotState, emptyState)
+import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
+import Dfreview.Write.Check (ackReaction, checkCc, checkComment, checkLogin, failureTextDue, markerFirst, maxChars, movedOn, postedSince)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -70,21 +73,26 @@ readByDigest digests dir name = case Map.lookup name digests of
   Just digest | matches sha256Pattern digest -> readArtifact digests dir name
   _ -> fail ("no sha256 was given for " <> fileName name <> ": pass the producing job's output")
 
+-- | The issue's comments; the writer stops when GitHub does not give them.
+readComments :: GitHub -> Int -> IO [Comment]
+readComments gh issue = do
+  answer <- comments gh issue
+  either (fail . T.unpack . describeError) pure answer
+
 -- | The bot comment to write: a given id is used only when it is the App's
--- comment with the marker on this issue; without one, the oldest such
--- comment; 'Nothing' when the issue has none, so a comment is posted.
+-- comment with the marker on this issue; without one, or when that comment
+-- was deleted since the run started, the oldest such comment; 'Nothing' when
+-- the issue has none, so a comment is posted.
 resolveBotComment :: GitHub -> Text -> Int -> Maybe Int -> IO (Maybe Comment)
-resolveBotComment gh bot issue given = case given of
-  Just ident -> do
-    answer <- comment gh ident
-    found <- either (fail . T.unpack . describeError) pure answer
-    unless (botOwns bot found && commentIsOn issue found) $
-      fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
-    pure (Just found)
-  Nothing -> do
-    answer <- comments gh issue
-    found <- either (fail . T.unpack . describeError) pure answer
-    pure (findBotComment bot found)
+resolveBotComment gh bot issue = \case
+  Nothing -> findBotComment bot <$> readComments gh issue
+  Just ident ->
+    comment gh ident >>= \case
+      Left GhNotFound -> resolveBotComment gh bot issue Nothing
+      Left err -> fail (T.unpack (describeError err))
+      Right found
+        | botOwns bot found && commentIsOn issue found -> pure (Just found)
+        | otherwise -> fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
 
 botOwns :: Text -> Comment -> Bool
 botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFirst (commentBody found)
@@ -92,9 +100,13 @@ botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFi
 commentIsOn :: Int -> Comment -> Bool
 commentIsOn issue found = ("/issues/" <> T.pack (show issue) <> "#issuecomment-") `T.isInfixOf` commentUrl found
 
+-- | The state the bot comment holds, when there is a comment and its state can be read.
+liveState :: Int -> Maybe Comment -> Maybe BotState
+liveState issue target = target >>= readState issue . commentBody
+
 -- | Refuse when a later run has written to the bot comment since this run started.
 stillOurs :: Int -> StartArtifact -> Maybe Comment -> IO ()
-stillOurs issue start target = case target >>= readState issue . commentBody of
+stillOurs issue start target = case liveState issue target of
   Nothing -> pure ()
   Just (live :: BotState) ->
     when (movedOn live start) $
@@ -111,8 +123,9 @@ ensureStart bot start = do
     unless (run == Just (show (runId (startRun start)))) $
       fail ("start.json is of run " <> show (runId (startRun start)) <> ", not of this run")
 
--- | Post or edit the start's status comment and add the reaction to the
--- comment that started the run. Returns one line per write.
+-- | Post or edit the start's status comment, add the reaction to the
+-- comment that started the run, and read the board for the gates. Returns
+-- one line for each.
 writeStart :: GitHub -> FilePath -> IO [Text]
 writeStart gh dir = do
   config <- writerConfig
@@ -129,17 +142,37 @@ writeStart gh dir = do
       checkOrFail "start.json" (checkComment (commentWriteBody body))
       target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
       stillOurs (startIssue start) start target
-      written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment with the status line"
+      written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) statusComment
       pure [written]
   reactionWrites <- case startReaction start of
     Nothing -> pure []
     Just reaction -> do
       ensureReaction start reaction
       addReaction gh (startIssue start) reaction "the comment that started the run"
-  pure (commentWrites <> reactionWrites)
+  boardLines <- maybe (pure []) (boardForGates config (startIssue start) dir) =<< withBoardToken gh
+  pure (commentWrites <> reactionWrites <> boardLines)
+
+-- | Read the board and write @board.json@ for the gates, whose job has no
+-- token that reads it. A read that fails stops nothing: the file then says
+-- why, and so does the gate on the champion's endorsement.
+boardForGates :: BoardConfig -> Int -> FilePath -> GitHub -> IO [Text]
+boardForGates config issue dir boardGh = do
+  board <- readForGates boardGh config issue
+  _ <- writeArtifact dir Board board
+  pure [either ("the board for the gates was not read: " <>) (const "the board was read for the gates") board]
+
+-- | This GitHub with the board's own token, when the job has one.
+withBoardToken :: GitHub -> IO (Maybe GitHub)
+withBoardToken gh = do
+  token <- mfilter (not . null) <$> lookupEnv "DFREVIEW_BOARD_TOKEN"
+  pure ((\value -> gh{gitHubToken = Just (T.pack value)}) <$> token)
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
--- when verify did not finish. Always writes @publish.json@.
+-- when GitHub refuses the review's comment (and the job then fails) or
+-- when verify did not finish. After an error of the cc comment the job goes
+-- on to the reaction and the Status, and then fails. It also fails, after
+-- every other write, when it could not set the Status. Always writes
+-- @publish.json@.
 writePublish :: GitHub -> FilePath -> IO PublishRecord
 writePublish gh dir = do
   config <- writerConfig
@@ -196,65 +229,76 @@ publishFinal gh config bot start dir digests record = do
       case ccToWrite of
         Nothing -> pure ()
         Just cc -> checkOrFail "the cc comment" (checkCc (finalAllowTags final) cc)
-      case finalBoard final of
-        Nothing -> pure ()
-        Just _ -> do
-          token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
-          when (maybe True null token) $
-            fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
+      mapM_ (ensureReaction start) (finalReaction final)
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
-      bodyWrite <- putComment gh (finalIssue final) (commentId <$> target) (commentWriteBody (finalComment final)) "the bot comment"
+      answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} reviewWrite
+      bodyWrite <- case answer of
+        Right write -> pure write
+        Left err -> case failureTextDue err (liveState (finalIssue final) target) start of
+          Right () -> publishRefused err (publishFailure gh bot start record)
+          Left why -> fail (T.unpack ("the write of the review's comment failed: " <> describeError err <> "; " <> why))
       record bodyWrite
-      ccWrites <- case ccToWrite of
-        Nothing -> pure []
-        Just cc -> do
-          present <- ccAlreadyPresent gh bot (finalIssue final) cc
-          if present then pure [] else (: []) <$> putComment gh (finalIssue final) Nothing cc "the cc comment"
+      ccAnswer <- maybe (pure (Right [])) (writeCc gh bot (finalIssue final)) ccToWrite
+      -- an error is listed with the writes too, so that a later one does not hide it
+      let ccWrites = either (\err -> ["the write of the cc comment failed: " <> describeError err]) id ccAnswer
       mapM_ record ccWrites
       reactionWrites <- case finalReaction final of
         Nothing -> pure []
-        Just reaction -> do
-          ensureReaction start reaction
-          addReaction gh (finalIssue final) reaction "the comment that started the run"
+        Just reaction -> addReaction gh (finalIssue final) reaction "the comment that started the run"
       mapM_ record reactionWrites
-      boardText <- writeBoard config (finalIssue final) (finalReportChangedAt final) (finalBoard final)
+      boardText <- writeBoard gh config final
+      when (isLeft ccAnswer) $ fail (T.unpack (T.intercalate "; " (ccWrites <> [boardText])))
       pure (bodyWrite : ccWrites <> reactionWrites, boardText)
 
 publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Text], Text)
 publishFailure gh bot start record = case startOnFailure start of
   Nothing -> pure ([], "The run did not finish, so the board is left as it is.")
   Just body -> do
+    let issue = startIssue start
     when (runMode (startRun start) == Measure) $
       fail "start.json's onFailure is of a measurement, and a measurement writes nothing"
     checkOrFail "start.json's onFailure" (checkComment (commentWriteBody body))
-    target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
-    stillOurs (startIssue start) start target
-    written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
-    record written
-    pure ([written], "The run did not finish, so the board is left as it is.")
+    target <- resolveBotComment gh bot issue (commentWriteId body)
+    stillOurs issue start target
+    line <- case postedSince (liveState issue target) start of
+      Just why -> pure ("the text of a run that could not finish was not written: " <> why)
+      Nothing -> putComment gh issue (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
+    record line
+    pure ([line], "The run did not finish, so the board is left as it is.")
+
+-- | Stop the job after GitHub refused the review's comment, once the text
+-- for a run that could not finish is written there instead. The error says
+-- what was refused, and what was written or why that write failed too.
+publishRefused :: GhError -> IO ([Text], Text) -> IO a
+publishRefused err writeFailure = do
+  outcome <- try writeFailure
+  let instead = case outcome of
+        Left (why :: SomeException) -> ["writing that the run could not finish failed too: " <> T.pack (displayException why)]
+        Right (written, _) -> written
+  fail (T.unpack (T.intercalate "; " (("the review's comment was refused: " <> describeError err) : instead)))
 
 -- | The board write, with its own token. What it answered is recorded in words.
-writeBoard :: BoardConfig -> Int -> Maybe UTCTime -> Maybe BoardOutcome -> IO Text
-writeBoard config issue reportChangedAt outcome = case outcome of
+-- It comes last, so that a run that stops here has its review on the issue. A
+-- run that asks for a Status stops when that token is missing, the board cannot
+-- be read, the issue has no item on it or the write is not confirmed. A Status
+-- left as it is for another reason, such as a person's move, stops nothing.
+writeBoard :: GitHub -> BoardConfig -> FinalArtifact -> IO Text
+writeBoard gh config final = case finalBoard final of
   Nothing -> pure "The run leaves the Status as it is."
   Just wanted -> do
-    token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
-    case token of
+    given <- withBoardToken gh
+    case given of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
-      Just value -> do
-        boardGh <- gitHubWithToken (T.pack value)
-        answer <- readBoard boardGh config issue
-        case answer of
-          Left why -> pure ("The board was not written: " <> why <> ".")
-          -- a person's move of the Status stands until the report changes after it
-          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = reportChangedAt} (Just wanted) of
-            Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
-            SetStatus target -> do
-              result <- setStatus boardGh config ids target
-              pure $ case result of
-                Right () -> "The Status was set to \"" <> target <> "\"."
-                Left why -> "The Status was not confirmed: " <> why <> "."
+      Just boardGh -> do
+        (ids, seen) <- readBoard boardGh config (finalIssue final) >>= checkOrFail "the board was not written"
+        -- a person's move of the Status stands until the report changes after it
+        case decideStatus config seen{viewReportChangedAt = finalReportChangedAt final} (Just wanted) of
+          Leave NotOnBoard -> fail (T.unpack ("the Status was not set: " <> describeReason NotOnBoard))
+          Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
+          SetStatus target -> do
+            setStatus boardGh config ids target >>= checkOrFail "the Status was not confirmed"
+            pure ("The Status was set to \"" <> target <> "\".")
 
 -- | Refuse unless the reaction's comment is the one that started the run.
 ensureReaction :: StartArtifact -> Reaction -> IO ()
@@ -262,14 +306,24 @@ ensureReaction start reaction =
   unless (runCommentId (startRun start) == Just (reactionComment reaction)) $
     fail ("comment " <> show (reactionComment reaction) <> " is not the comment that started the run; nothing was written")
 
+-- | What the line for the record calls the bot comment when its status line
+-- is written.
+statusComment :: Text
+statusComment = "the bot comment with the status line"
+
 -- | Post (no id) or edit (an id) the bot comment. Returns the line for the record.
 putComment :: GitHub -> Int -> Maybe Int -> Text -> Text -> IO Text
 putComment gh issue given body what = do
-  answer <- case given of
-    Just ident -> editComment gh ident body
-    Nothing -> createComment gh issue body
-  found <- either (fail . T.unpack . describeError) pure answer
-  pure (what <> ": " <> (if isNothing given then "posted" else "edited") <> " comment " <> T.pack (show (commentId found)))
+  answer <- tryComment gh issue CommentWrite{commentWriteId = given, commentWriteBody = body} what
+  either (fail . T.unpack . describeError) pure answer
+
+-- | As 'putComment', but GitHub's error is the answer and does not stop the job.
+tryComment :: GitHub -> Int -> CommentWrite -> Text -> IO (Either GhError Text)
+tryComment gh issue write what = case commentWriteId write of
+  Just ident -> fmap (line "edited") <$> editComment gh ident (commentWriteBody write)
+  Nothing -> fmap (line "posted") <$> createComment gh issue (commentWriteBody write)
+  where
+    line done found = writeLine what (done <> " comment " <> T.pack (show (commentId found)))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.
@@ -287,14 +341,20 @@ addReaction gh issue reaction what = do
 reactionWords :: Reaction -> Text -> Text
 reactionWords reaction what = "a " <> reactionContent reaction <> " reaction on " <> what
 
--- | Whether the cc comment is already on the issue, posted by an earlier attempt.
-ccAlreadyPresent :: GitHub -> Text -> Int -> Text -> IO Bool
-ccAlreadyPresent gh bot issue cc = do
+-- | Post the cc comment, unless it is already on the issue, posted by an
+-- earlier attempt. The answer is the line for the record when it was posted
+-- now, or GitHub's error, which does not stop the job.
+writeCc :: GitHub -> Text -> Int -> Text -> IO (Either GhError [Text])
+writeCc gh bot issue cc = do
   answer <- comments gh issue
-  found <- either (fail . T.unpack . describeError) pure answer
-  pure (any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found)
+  case answer of
+    Left err -> pure (Left err)
+    Right found
+      | any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found -> pure (Right [])
+      | otherwise -> fmap (: []) <$> tryComment gh issue CommentWrite{commentWriteId = Nothing, commentWriteBody = cc} "the cc comment"
 
-checkOrFail :: Text -> Either Text () -> IO ()
+-- | The value, or an error that gives this label and the reason.
+checkOrFail :: Text -> Either Text a -> IO a
 checkOrFail label result = either (fail . T.unpack . ((label <> ": ") <>)) pure result
 
 -- | A +1 on a comment whose first line is a @\/wrong@ mark, a confused
@@ -303,16 +363,64 @@ writeAck :: GitHub -> Int -> IO Text
 writeAck gh ident = do
   answer <- comment gh ident
   found <- either (fail . T.unpack . describeError) pure answer
-  content <-
-    if isJust (parseMark (commentBody found))
-      then pure "+1"
-      else
-        if matches verifyPattern (firstLine (commentBody found))
-          then pure "confused"
-          else fail ("comment " <> show ident <> " is neither a \"/wrong\" mark nor a \"/verify\" command")
+  content <- case ackReaction (commentBody found) of
+    Just reaction -> pure reaction
+    Nothing -> fail ("comment " <> show ident <> " is neither a \"/wrong\" mark nor a \"/verify\" command")
   result <- react gh ident content
   either (fail . T.unpack . describeError) pure result
   pure ("added a " <> content <> " reaction to comment " <> T.pack (show ident))
 
-verifyPattern :: Regex
-verifyPattern = regex "^/verify(?:[ \\t,]+@[A-Za-z0-9][A-Za-z0-9-]{0,38})*[ \\t,]*$"
+-- | A delivery report by an account not linked to the grant, as the events
+-- workflow gives it: the issue and the account of its own event, and
+-- whether a listed reviewer's @\/verify@ would link the account.
+data UnlinkedReport = UnlinkedReport
+  { unlinkedIssue :: Int
+  , unlinkedLogin :: Text
+  , unlinkedLinkable :: Bool
+  }
+
+-- | The status line for a delivery report by an account not linked to the
+-- grant, written into the bot comment on the issue, or posted with a new
+-- bot comment when the issue has none. Of GitHub, the writer reads only the
+-- issue's comments.
+writeUnlinked :: GitHub -> UnlinkedReport -> IO Text
+writeUnlinked gh report = do
+  writerConfig >>= ensureRepository
+  bot <- botFromEnvironment
+  check (checkLogin (unlinkedLogin report))
+  found <- readComments gh issue
+  case unlinkedWrite bot report found of
+    Left why -> pure (why <> ", so nothing was written")
+    Right CommentWrite{commentWriteId, commentWriteBody} -> do
+      check (checkComment commentWriteBody)
+      putComment gh issue commentWriteId commentWriteBody statusComment
+  where
+    issue = unlinkedIssue report
+    check = checkOrFail "the status line"
+
+-- | What the status line for a report by an account not linked to the
+-- grant writes, given the issue's comments: the bot comment with the line
+-- in place of its status line, or a new bot comment with the issue's empty
+-- state and the line. It writes nothing, and says why for the job log,
+-- when the bot comment
+--
+-- * shows the line already, so a second report or an edit by the account
+--   writes nothing new;
+-- * shows a review running. That review writes the whole comment when it
+--   ends, and this write waits for no review, so it could put the comment
+--   back as it was read;
+-- * has no room for the line, as can be with a posted review, which has no
+--   status line to replace. The line never cuts a review.
+unlinkedWrite :: Text -> UnlinkedReport -> [Comment] -> Either Text CommentWrite
+unlinkedWrite bot report found = case findBotComment bot found of
+  Nothing -> Right (CommentWrite Nothing (withStatusAndState (emptyState (unlinkedIssue report)) line ""))
+  Just existing -> CommentWrite (Just (commentId existing)) <$> withLine (commentBody existing)
+  where
+    line = unlinkedLine (unlinkedLogin report) (reviewerOrChampion <$ guard (unlinkedLinkable report))
+    withLine body
+      | statusLineOf body == line = Left "the bot comment already shows the status line"
+      | reviewRunning body = Left "the bot comment shows a review running"
+      | T.length written > maxChars = Left "the bot comment has no room for the status line"
+      | otherwise = Right written
+      where
+        written = withStatusLine line body

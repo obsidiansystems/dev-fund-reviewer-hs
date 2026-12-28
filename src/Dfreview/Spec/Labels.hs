@@ -25,10 +25,11 @@ module Dfreview.Spec.Labels
   , closing
   , isPrior
   , columnKind
+  , describesRow
   ) where
 
 import Control.Applicative ((<|>))
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
@@ -130,6 +131,14 @@ columnKind header
   | matches deliverableColumn header = Just Deliverable
   | otherwise = Nothing
 
+-- | Whether a table column says more of what its row delivers, by its
+-- header: a description, the scope or details, and not of a payment, an
+-- amount or a date. It has no kind in 'columnKind', so that a table with a
+-- description and no deliverable, such as one of payments, holds no
+-- criteria.
+describesRow :: Text -> Bool
+describesRow header = matches descriptionColumn header && not (matches notCriteria header) && isNothing (columnKind header)
+
 -- Patterns ---------------------------------------------------------------
 
 deliverableLabel :: Regex
@@ -168,6 +177,9 @@ acceptanceColumn =
 
 deliverableColumn :: Regex
 deliverableColumn = regexI "\\bdeliverables?\\b(?! ?(?:type|format|category))"
+
+descriptionColumn :: Regex
+descriptionColumn = regexI "^(?:descriptions?|scope|details?)\\b"
 
 -- | Bold words at the start: the words, a colon inside the marks, a colon
 -- after them, and the rest of the line.

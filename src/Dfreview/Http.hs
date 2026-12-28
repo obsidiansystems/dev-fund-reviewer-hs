@@ -7,6 +7,8 @@ module Dfreview.Http
   , Response (..)
   , httpGet
   , httpGetWith
+  , redirectTarget
+  , escapedPart
   , isPublicAddress
   ) where
 
@@ -19,22 +21,34 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
+import Dfreview.GitHub (logResent, retryStatuses, retrying, statusIn)
+import Dfreview.Text (failureLine)
+import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
+import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
+import Network.URI (escapeURIString, isAllowedInURI, parseURIReference, relativeTo, uriToString)
+import System.Timeout (timeout)
 
 data Http = Http
   { httpManager :: Client.Manager
+  , httpAddresses :: Text -> IO [SockAddr]
+  -- ^ The addresses that a host name resolves to.
   , httpMaxBytes :: Int
   -- ^ Bytes read of one answer; the rest is dropped and 'responseCut' is set.
+  , httpSeconds :: Int
+  -- ^ The longest one read takes, from its first request to the last byte
+  -- of the answer, every redirect and every wait for a new try included. A
+  -- slow name lookup is not cut.
   }
 
--- | A client with a 20-second timeout per answer.
+-- | A client whose every read ends after 20 seconds.
 newHttp :: Int -> IO Http
 newHttp maxBytes = do
   manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 20_000_000}
-  pure Http{httpManager = manager, httpMaxBytes = maxBytes}
+  pure Http{httpManager = manager, httpAddresses = addressesOf, httpMaxBytes = maxBytes, httpSeconds = 20}
 
 data Response = Response
   { responseStatus :: Int
@@ -50,32 +64,51 @@ data Response = Response
 httpGet :: Http -> Text -> IO (Either Text Response)
 httpGet http = httpGetWith http []
 
--- | GET with extra request headers. Redirects are followed by hand, at
--- most five, so that every hop is held to a public address.
-httpGetWith :: Http -> [Header] -> Text -> IO (Either Text Response)
-httpGetWith http headers = go (5 :: Int)
+-- | The statuses after which a download from GitHub is sent again: those of
+-- a read of its API, and 429, by which it says that it was asked too often.
+downloadRetryStatuses :: [Int]
+downloadRetryStatuses = 429 : retryStatuses
+
+-- | GET an address. Redirects are followed by hand, at most five, so that
+-- every hop is held to a public address. Each hop is sent again after each
+-- of the waits, in seconds, as 'retrying' says; only a download from GitHub
+-- is given any. One deadline, 'httpSeconds' after the first request, ends
+-- every hop, every wait and the body.
+httpGetWith :: Http -> [Int] -> Text -> IO (Either Text Response)
+httpGetWith http waits address = do
+  started <- getMonotonicTime
+  go (started + fromIntegral (httpSeconds http)) (5 :: Int) address
   where
-    go hops url = case Client.parseRequest (T.unpack url) of
+    go deadline hops url = case Client.parseRequest (T.unpack url) of
       Nothing -> pure (Left ("not an address: " <> url))
       Just request -> do
-        public <- isPublicHost (TE.decodeUtf8 (Client.host request))
+        public <- isPublicHost http (TE.decodeUtf8 (Client.host request))
         if not public
           then pure (Left ("the address is not a public one: " <> url))
           else do
             let request' =
                   request
                     { Client.redirectCount = 0
-                    , Client.requestHeaders = ("User-Agent", "dev-fund-reviewer") : headers
+                    , Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]
                     }
-            outcome <- try (Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http)))
+                send =
+                  retrying (logResent request') waits mayPass $
+                    Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http))
+            now <- getMonotonicTime
+            -- each hop gets what is left of the one deadline: a timeout around
+            -- the whole loop would end inside this try, as a failed read
+            outcome <- try (timeout (max 0 (round ((deadline - now) * 1_000_000))) send)
             case outcome of
-              Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> T.pack (takeWhile (/= '\n') (show err))))
-              Right (status, responseHeaders, body, cut)
+              Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> failureLine err))
+              Right Nothing -> pure (Left ("could not read " <> url <> " within " <> T.pack (show (httpSeconds http)) <> " seconds"))
+              Right (Just (status, responseHeaders, body, cut))
                 | status `elem` [301, 302, 303, 307, 308]
                 , Just location <- lookup hLocation responseHeaders ->
                     if hops == 0
                       then pure (Left ("too many redirects from " <> url))
-                      else go (hops - 1) (resolveLocation request (TE.decodeUtf8 location))
+                      else case redirectTarget request location of
+                        Nothing -> pure (Left ("the redirect from " <> url <> " gives no valid address"))
+                        Just next -> go deadline (hops - 1) next
                 | otherwise ->
                     pure . Right $
                       Response
@@ -83,8 +116,9 @@ httpGetWith http headers = go (5 :: Int)
                         , responseBody = body
                         , responseCut = cut
                         , responseUrl = url
-                        , responseContentType = maybe "" TE.decodeUtf8 (lookup "Content-Type" responseHeaders)
+                        , responseContentType = maybe "" TE.decodeUtf8Lenient (lookup "Content-Type" responseHeaders)
                         }
+    mayPass (status, _, _, _) = statusIn downloadRetryStatuses status
 
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
 readCapped limit response = do
@@ -97,22 +131,31 @@ readCapped limit response = do
     , BS.length bytes > limit
     )
 
-resolveLocation :: Client.Request -> Text -> Text
-resolveLocation request location
-  | "http://" `T.isPrefixOf` location || "https://" `T.isPrefixOf` location = location
-  | otherwise =
-      let scheme = if Client.secure request then "https://" else "http://"
-          origin = scheme <> TE.decodeUtf8 (Client.host request)
-       in if "/" `T.isPrefixOf` location then origin <> location else origin <> "/" <> location
+-- | Where a redirect leads, from the request it answers and its @Location@,
+-- which may be relative to the address of that request; 'Nothing' when it is
+-- no address, so that the one read fails and no other.
+redirectTarget :: Client.Request -> ByteString -> Maybe Text
+redirectTarget request bytes = do
+  location <- either (const Nothing) Just (TE.decodeUtf8' bytes)
+  reference <- parseURIReference (escapeURIString isAllowedInURI (T.unpack location))
+  pure (T.pack (uriToString id (reference `relativeTo` Client.getUri request) ""))
+
+-- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
+escapedPart :: Text -> Text
+escapedPart = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
+
+-- | The addresses of a host, by a name lookup.
+addressesOf :: Text -> IO [SockAddr]
+addressesOf host = map addrAddress <$> getAddrInfo (Just defaultHints) (Just (T.unpack host)) Nothing
 
 -- | Whether every address a host name resolves to is a public one.
-isPublicHost :: Text -> IO Bool
-isPublicHost host = do
-  resolved <- try (getAddrInfo (Just defaultHints) (Just (T.unpack host)) Nothing)
+isPublicHost :: Http -> Text -> IO Bool
+isPublicHost http host = do
+  resolved <- try (httpAddresses http host)
   pure $ case resolved of
     Left (_ :: SomeException) -> False
     Right [] -> False
-    Right infos -> all (isPublicAddress . addrAddress) infos
+    Right addresses -> all isPublicAddress addresses
 
 -- | False for loopback, link-local, private, carrier-grade NAT, multicast
 -- and unspecified addresses, in IPv4 and IPv6.

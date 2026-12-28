@@ -3,7 +3,7 @@
 -- @config@ and @calibration@). The pure part finds every reference form
 -- the scanner knows, and every bare number equal to a held-out one, so a
 -- data file keyed some other way still fails the guard; the IO part walks
--- the guarded folders and reads every file (eval/METHOD.md section 8).
+-- the guarded folders and reads every file (eval/METHOD.md section 9).
 module Dfreview.Eval.Guard
   ( -- * Finding references
     refsIn

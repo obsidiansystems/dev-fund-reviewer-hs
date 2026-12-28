@@ -1,15 +1,18 @@
 -- | What a language planner decides, and the toolchains of the run image.
 --
--- A planner reads a repository's build files and answers with a
--- 'LangPlan'. It does not write whole shell command lines.
--- "Dfreview.Sandbox.Plan" puts the pieces together in one place, so every
--- run starts in the cloned repository with its toolchain on the @PATH@,
--- whichever language it is.
+-- A planner reads a repository's build files, or the package versions that
+-- the delivery report claims, and answers with a 'LangPlan'. It does not
+-- write whole shell command lines. "Dfreview.Sandbox.Plan" puts the pieces
+-- together in one place, so every run starts in the cloned repository, or
+-- in the empty project of the claimed package versions, with its toolchain
+-- on the @PATH@, whichever language it is.
 module Dfreview.Sandbox.Plan.Common
   ( LangPlan (..)
   , emptyPlan
   , chain
   , exports
+  , buildThen
+  , afterBuild
   , setupDone
   , nodeToolchain
   , goToolchain
@@ -20,8 +23,10 @@ module Dfreview.Sandbox.Plan.Common
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Sandbox.Output.Counts (buildBeforeScript)
 
--- | One language's plan for a repository.
+-- | One language's plan for a repository, or for the package versions that
+-- the delivery report claims on its registry.
 data LangPlan = LangPlan
   { langEnv :: [(Text, Text)]
   -- ^ Variables exported in both phases. A value is written into the shell
@@ -31,11 +36,15 @@ data LangPlan = LangPlan
   -- ^ The groups of approved hosts that phase 1 needs, besides the source
   -- host that every clone needs.
   , langFetch :: [Text]
-  -- ^ Phase 1, after the clone, in the repository's folder and through the
-  -- proxy: the commands that download dependencies.
+  -- ^ Phase 1, in the cloned repository or the empty project, and through
+  -- the proxy: the commands that download dependencies.
   , langSetup :: [Text]
   -- ^ Phase 2, offline, before the project's own commands: for example the
   -- install of what phase 1 downloaded.
+  , langBuild :: Text
+  -- ^ The project's own build, which a script of the repository may need to
+  -- find done. Empty when the project has none, or when its tools build what
+  -- they run by themselves.
   , langTest :: [Text]
   -- ^ The project's own build and test commands. Empty when the project
   -- has none that the review runs.
@@ -49,11 +58,27 @@ data LangPlan = LangPlan
 
 -- | A plan that does nothing, to be filled in field by field.
 emptyPlan :: LangPlan
-emptyPlan = LangPlan{langEnv = [], langSources = [], langFetch = [], langSetup = [], langTest = [], langCommand = "", langSkip = Nothing}
+emptyPlan = LangPlan{langEnv = [], langSources = [], langFetch = [], langSetup = [], langBuild = "", langTest = [], langCommand = "", langSkip = Nothing}
 
 -- | Join commands so that each runs only if the one before it succeeded.
 chain :: [Text] -> Text
 chain = T.intercalate " && " . filter (not . T.null)
+
+-- | Run the build, print its exit code under the given name, and run the
+-- tests, or a script, whatever the build did. A project's tests often read
+-- what its build writes, and a failed build then shows in both.
+-- "Dfreview.Sandbox.Output" reads the code.
+buildThen :: Text -> Text -> Text -> Text
+buildThen name build next = "{ " <> build <> "; echo '[dfreview] " <> name <> " exited' $?; } && " <> next
+
+-- | A script or a make target of the repository, after the project's build
+-- when it has one, since a test, a check or a demo can read what the build
+-- writes. The script alone decides the run, so its build has another name in
+-- the log than the one of the repository's own run.
+afterBuild :: LangPlan -> Text -> Text
+afterBuild plan script
+  | T.null (langBuild plan) = script
+  | otherwise = buildThen buildBeforeScript (langBuild plan) script
 
 -- | The @export@ command for a list of variables, or nothing for none.
 exports :: [(Text, Text)] -> [Text]

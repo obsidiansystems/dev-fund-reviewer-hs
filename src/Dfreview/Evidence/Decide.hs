@@ -6,7 +6,8 @@
 -- Each item of the checklist is then answered by its signals
 -- ("Dfreview.Evidence.Signals"). A missing item whose condition says it
 -- blocks stops the review until the report changes or a listed reviewer
--- reruns it.
+-- reruns it. One that does not block is an ask to the team, which the
+-- model may drop.
 module Dfreview.Evidence.Decide
   ( -- * The checklist
     Checklist (..)
@@ -16,35 +17,46 @@ module Dfreview.Evidence.Decide
     -- * The decision
   , decide
   , decideWith
+  , Ask (..)
+  , asksOf
   , stopsReview
   ) where
 
 import Data.List (find)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
 import Dfreview.Evidence.Checklist
   ( Checklist (..)
   , ChecklistItem (..)
   , loadChecklist
   , scopeHolds
   )
-import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Facts (allText, mappingsOf)
-import Dfreview.Spec.Process (isProcess)
+import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaOf, criteriaTexts, mappingsOf)
+import Dfreview.Spec.Process (isProcess, restatesDeliverables)
+import Dfreview.Text (isAre, upTo)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence
   ( CheckedItem (..)
   , Completeness (..)
   , CriterionEvidence (..)
   , CriterionState (..)
+  , DroppedAsk (..)
   , EvidenceMap (..)
   , ItemState (..)
   , MapStatus (..)
   , Mapping (..)
+  , alsoAskedItems
   , missingItems
+  , needsEvidence
+  , noReportFound
   )
-import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), contextRepos)
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 
 -- | The decision, from the context, the code checks and the model's map.
@@ -67,10 +79,34 @@ decideWith checklist facts
         , completenessChecklist = checklistVersion checklist
         }
   where
-    criteriaTexts = map criterionText (specCriteria (contextSpec (factsContext facts)))
-    kinds = milestoneKinds criteriaTexts (allText facts) (map targetRepo (contextTargets (factsContext facts)))
+    kinds = milestoneKinds (criteriaTexts facts) (allText facts) (contextRepos (factsContext facts))
     criteria = criterionStates facts
     decided = facts{factsKinds = kinds, factsCriteria = criteria}
+
+-- | What a review asks the team to add though it does not stop for it: the
+-- checklist's item, and why code found it missing.
+data Ask = Ask
+  { askItem :: ChecklistItem
+  , askWhy :: Maybe Text
+  }
+  deriving stock (Eq, Show)
+
+-- | The asks of a decision, for the model to look at once more. One that a
+-- code check settled is not among them.
+asksOf :: Checklist -> Completeness -> [Ask]
+asksOf checklist complete =
+  [ Ask{askItem = item, askWhy = checkedWhy asked}
+  | asked <- alsoAskedItems complete
+  , item <- checklistItems checklist
+  , itemId item == checkedId asked
+  , not (any (`elem` settledByChecks) (itemPresentIf item))
+  ]
+
+-- | What the code checks settle: whether the links open, whether the files
+-- and packages that the report names exist, and whether the documents agree
+-- with the code. The model has no say in these.
+settledByChecks :: [Signal]
+settledByChecks = [SignalLinksOpen, SignalNamedFiles, SignalPackagePublished, SignalDocsMatch]
 
 -- | Whether the review stops at the evidence check: an item that blocks
 -- is missing, and the run is a review that was not forced. A forced run
@@ -90,7 +126,7 @@ missingReport checklist =
             , checkedTitle = maybe "Evidence for each acceptance criterion" itemTitle g2
             , checkedState = Missing
             , checkedBlocks = True
-            , checkedWhy = Just "No delivery report was found on this issue, so there is no evidence to check yet."
+            , checkedWhy = Just noReportFound
             , checkedAsk = maybe "Post a delivery report on this issue." itemAsk g2
             }
         ]
@@ -102,13 +138,21 @@ missingReport checklist =
 
 -- | The evidence state of each criterion, from the model's map. A
 -- criterion that only says how the Fund decides needs no evidence,
--- whatever the map says; without a finished map every other criterion is
--- undecided.
+-- whatever the map says, nor does one that only asks for the deliverables
+-- when the milestone lists them; without a finished map every other
+-- criterion is undecided. A criterion has no evidence when the code checks
+-- show that all it cites is gone, and its reason names the first link or
+-- path that is gone and counts the rest.
 criterionStates :: Facts -> [CriterionEvidence]
-criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext facts)))
+criterionStates facts = map stateOf criteria
   where
+    criteria = criteriaOf facts
+    mappings = mappingsOf facts
+    claims = claimsOf facts
     stateOf criterion
       | isProcess (criterionText criterion) = state Process (Just "it says how the Fund decides, not what is delivered") criterion
+      | restatesDeliverables criteria criterion =
+          state Restated (Just "it only asks for the deliverables, and each of them is checked on its own") criterion
       | otherwise = case factsMap facts of
           Nothing -> state Undecided (Just "the evidence map was not made in this run") criterion
           Just evidenceMap
@@ -116,45 +160,59 @@ criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext fac
             | otherwise -> decided criterion
     state found why criterion =
       CriterionEvidence{criterionEvidenceItem = criterionId criterion, criterionEvidenceState = found, criterionEvidenceWhy = why}
-    decided criterion = case mappingStatus <$> Map.lookup (criterionId criterion) (mappingsOf facts) of
+    decided criterion = case mappingStatus <$> mapping of
       Nothing -> state NoEvidence (Just "no evidence for it was found in the report") criterion
       Just MapNone -> state NoEvidence (Just "the report gives no link, file, package version, pull request or test log that shows it") criterion
       Just MapStatement -> state NoEvidence (Just "the report gives only a statement for it, with nothing a reviewer can open") criterion
       Just MapNotDelivered -> state NotDelivered (Just "the report says it was deferred, changed or not delivered") criterion
       Just MapPrivate -> state PrivateEvidence (Just "the report says its evidence went to the committee only or is private") criterion
-      Just MapEvidence -> state HasEvidence Nothing criterion
+      Just MapEvidence
+        | null gone -> state HasEvidence Nothing criterion
+        | otherwise -> state NoEvidence (Just ("the only evidence given does not exist: " <> upTo 1 moreGone gone)) criterion
+      where
+        mapping = Map.lookup (criterionId criterion) mappings
+        gone = foldMap (deadEvidence (factsContext facts) (factsChecks facts) . citedClaims claims) mapping
+    -- the rest by their count only, since the criterion's line in the
+    -- comment holds 200 characters of the reason
+    moreGone n = T.pack (show n) <> " more " <> isAre n <> " gone"
 
 -- | One checklist item, decided. An item that does not apply to the
 -- milestone's kinds, or whose trigger does not hold, is not applicable.
 -- Otherwise the first signal that finds the item present decides; failing
--- that, the first that finds it missing; failing that, code cannot tell.
--- Only a missing or undecided item can block the review. A missing item
--- that would block only for criteria whose evidence went to the committee
--- is Can't verify, and blocks nothing.
+-- that, the first that finds it missing; failing that, code cannot tell,
+-- and the first that says what is unclear gives the reason. Only a missing
+-- or undecided item can block the review. A missing item that would block
+-- only for criteria whose evidence went to the committee is Can't verify,
+-- and blocks nothing. The item that asks the report to declare such
+-- evidence is never missing: with none declared, it does not apply. Nor is
+-- one that blocks nothing and that the model's pass dropped.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
   | (_ : _) <- [found | Yes found <- answers] = result Present Nothing False
+  | itemBlocks item == CondCantVerify = result NotApplicable Nothing False
+  | not blocks && itemId item `elem` dropped = result Present Nothing False
   | why : _ <- [why | No why <- answers] = missing why
-  | otherwise = result NotDecided Nothing blocks
+  | otherwise = result NotDecided (listToMaybe [why | Unclear why <- answers]) blocks
   where
     applies = any (scopeHolds (factsKinds facts)) (itemAppliesTo item) && maybe True (`condition` facts) (itemTrigger item)
     answers = map (`signal` facts) (itemPresentIf item)
     blocks = condition (itemBlocks item) facts
+    dropped = map droppedItem (foldMap evidenceMapDropped (factsMap facts))
     missing why
       | blocks && not (null blockingStates) && all (== PrivateEvidence) blockingStates = result CantVerify (Just why) False
       | otherwise = result Missing (Just why) blocks
     -- The states of the criteria whose own words make the item block, less
-    -- those that say how the Fund decides. An item that blocks on every
-    -- milestone blocks for no criterion in particular.
+    -- those that need no evidence. An item that blocks on every milestone
+    -- blocks for no criterion in particular.
     blockingStates =
       [ criterionEvidenceState evidence
       | itemBlocks item /= CondAlways
-      , criterion <- specCriteria (contextSpec context)
+      , criterion <- criteriaOf facts
       , condition (itemBlocks item) (alone criterion)
       , evidence <- factsCriteria facts
       , criterionEvidenceItem evidence == criterionId criterion
-      , criterionEvidenceState evidence /= Process
+      , needsEvidence (criterionEvidenceState evidence)
       ]
     -- the milestone as if the criterion were its only one
     alone criterion = facts{factsContext = context{contextSpec = (contextSpec context){specCriteria = [criterion]}}}

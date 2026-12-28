@@ -10,9 +10,10 @@
 -- therefore read the sentence as a reader sees it ('readAs'): full-width
 -- and other compatibility letters as plain ones, with accents and
 -- invisible characters dropped. A sentence that then still holds a letter
--- or digit outside ASCII, other than in a name between backquotes, is
--- refused. That covers every letter of another alphabet that looks like a
--- Latin one, without a list of them.
+-- or digit outside ASCII, or a character that the comment leaves out,
+-- other than in a name between backquotes, is refused. That covers every
+-- letter of another alphabet that looks like a Latin one, without a list
+-- of them.
 --
 -- The words the model chose for a claim's source are no sentence of the
 -- bot, though the comment shows them among its sources: only the checks
@@ -21,8 +22,10 @@
 module Dfreview.Verify.Wording (checkSentence, checkPhrase) where
 
 import Data.Char (isAlphaNum, isAscii)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Markdown (isHiddenChar)
 import Dfreview.Regex (Regex, captures, firstMatch, regexI, replaceAll)
 import Dfreview.Text.Letters (readAs)
 
@@ -32,8 +35,8 @@ checkSentence :: Text -> Either Text ()
 checkSentence text
   | T.null (T.strip text) = Left "write one plain sentence that says what was found"
   | T.length text > 200 = Left "keep the sentence to at most 200 characters"
-  | Just letter <- outsideAscii plain spoken =
-      Left ("write the sentence in plain English letters; \"" <> T.singleton letter <> "\" is not one, and a name that needs it goes between backquotes, without a blank")
+  | Just what <- hidingChar plain spoken =
+      Left ("write the sentence in plain English letters; " <> what <> " is not one, and a name that needs it goes between backquotes, without a blank")
   | Just mark <- firstMatch markup plain = Left (markupRefusal mark)
   | Just word <- firstMatch quality plain = Left ("the word \"" <> word <> "\" praises the work: say what was found")
   | Just why <- deciding plain spoken = Left (why <> ": say what happened, or what a source says")
@@ -46,12 +49,12 @@ checkSentence text
 -- what in them may not. They are no sentence of the bot, so neither its
 -- length nor its quality words hold them, and the comment escapes links
 -- and mentions wherever it shows them. But they must not tell the
--- committee how to decide, and so, as in a sentence, they hold no letter
--- outside ASCII that could hide such a word.
+-- committee how to decide, and so, as in a sentence, they hold no
+-- character that could hide such a word.
 checkPhrase :: Text -> Either Text ()
 checkPhrase text
-  | Just letter <- outsideAscii plain spoken =
-      Left ("\"" <> T.singleton letter <> "\" is not a plain English letter, which only a name without a blank may hold")
+  | Just what <- hidingChar plain spoken =
+      Left (what <> " is not a plain English letter, which only a name without a blank may hold")
   | Just why <- deciding plain spoken = Left why
   | otherwise = Right ()
   where
@@ -64,10 +67,17 @@ checkPhrase text
 readings :: Text -> (Text, Text)
 readings text = (readAs (replaceAll codeSpan " " text), readAs (replaceAll nameSpan " " text))
 
--- | A letter or digit outside ASCII in a text, read both ways, which could
--- hide a word from the checks.
-outsideAscii :: Text -> Text -> Maybe Char
-outsideAscii plain spoken = T.find (\c -> isAlphaNum c && not (isAscii c)) (plain <> spoken)
+-- | The first character of a text, read both ways, that could hide a word
+-- from the checks, as a refusal names it: a letter or digit outside ASCII
+-- between quotes, or one that the comment leaves out ('isHiddenChar') in
+-- words.
+hidingChar :: Text -> Text -> Maybe Text
+hidingChar plain spoken = listToMaybe (mapMaybe named (T.unpack (plain <> spoken)))
+  where
+    named c
+      | isHiddenChar c = Just "a character that does not show"
+      | isAlphaNum c && not (isAscii c) = Just ("\"" <> T.singleton c <> "\"")
+      | otherwise = Nothing
 
 -- | What in a text, read both ways, tells the committee how to decide:
 -- advice, a recommendation or an order.
@@ -87,14 +97,14 @@ quality :: Regex
 quality = regexI "\\b(robust|comprehensive|solid|well[- ]structured|high[- ]quality|production[- ]ready|seamless(?:ly)?|impressive|likely|excellent|great|thorough(?:ly)?)\\b"
 
 -- | A decision word in a frame that advises: after "can", "could", "may",
--- "must", "shall", "should" or "will", also with "not" or "n't", or after
--- "ought to", "need to", "has to", "had better" or "ready to". Not after
--- "would" or "might", which only guess at what could happen, nor after
--- "had to", a need that is past.
+-- "must", "shall", "should", "will" or "ought to", also with "not" or
+-- "n't", or after "need to", "has to", "have to", "had better" or
+-- "ready to". Not after "would" or "might", which only guess at what
+-- could happen, nor after "had to", a need that is past.
 advice :: Regex
 advice =
   regexI
-    ( "\\b(?:can|cannot|could|may|must|shall|should|will|ought to|needs? to|ha(?:s|ve) to|had better|ready to|(?:ca|could|may|must|sha|should|wo)n['’]t)\\b"
+    ( "\\b(?:can|cannot|could|may|must|shall|should|will|ought(?: not|n['’]t)? to|needs? to|ha(?:s|ve) to|had better|ready to|(?:ca|could|may|must|sha|should|wo)n['’]t)\\b"
         <> "(?:\\s+\\w+){0,3}?\\s+"
         <> decisionWord
     )

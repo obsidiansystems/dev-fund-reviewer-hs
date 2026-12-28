@@ -9,54 +9,39 @@ module Dfreview.Post.Escape
   ( plain
   , prose
   , codeOf
-  , escapedRun
   , defuseLinks
   , oneLine
   ) where
 
-import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown (isHiddenChar)
-import Dfreview.Regex qualified as R (regex, regexI, replaceAll)
+import Dfreview.Markdown (shownChars)
+import Dfreview.Regex qualified as R (Regex, located, regex, regexI, replaceAll)
 import Dfreview.Text (code, cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
--- links, mentions or HTML, cut to at most @max@ characters.
+-- links, mentions or HTML, cut to at most @max@ characters. The characters
+-- a reader does not see go first, before the escaping adds its own.
 plain :: Int -> Text -> Text
 plain maxLen text = safeText (cut maxLen (oneLine (shownChars text)))
 
--- | A sentence of the model. A span it put in single backquotes, holding
--- only a name (letters, digits and @_ . / : - @#@), is shown as code, and
--- the rest is 'plain'. A span the cut goes into is text up to the cut.
+-- | A sentence of the model, cut to at most @max@ characters. What it put in
+-- single backquotes, such as a name or a command, is shown as code, and the
+-- rest is 'plain'.
 prose :: Int -> Text -> Text
-prose maxLen raw = case spans text of
-  [] -> plain maxLen text
-  _ -> go 0 (spans text)
+prose maxLen raw = go 0 (R.located codeSpan text)
   where
-    text = shownChars raw
+    text = cut maxLen (oneLine (shownChars raw))
     go at [] = safeText (T.drop at text)
-    go at ((from, to) : rest) =
+    go at ((from, shown, _) : rest) =
       safeText (T.take (from - at) (T.drop at text))
-        <> codeWord (T.take (to - from - 2) (T.drop (from + 1) text))
-        <> go to rest
-    codeWord word
-      | T.length word <= 60 && T.all ok word = "`" <> T.replace "`" "'" word <> "`"
-      | otherwise = safeText ("`" <> word <> "`")
-    ok c = isAlphaNum c || c `elem` ("_./:@#-" :: String)
+        <> shown
+        <> go (from + T.length shown) rest
 
--- | The spans between single backquotes, as positions in the text. A run
--- of two or more backquotes opens and closes nothing, and a span holds no
--- backquote.
-spans :: Text -> [(Int, Int)]
-spans text = go 0 Nothing [] (T.unpack text)
-  where
-    go _ Nothing out [] = reverse out
-    go at (Just open) out [] = reverse ((open, at) : out)
-    go at open out (c : rest)
-      | c /= '`' = go (at + 1) open out rest
-      | Just from <- open = go (at + 1) Nothing ((from, at + 1) : out) rest
-      | otherwise = go (at + 1) (Just at) out rest
+-- | A span in single backquotes, in which GitHub reads no link, mention or
+-- HTML. A run of two or more opens and closes nothing.
+codeSpan :: R.Regex
+codeSpan = R.regex "(?<!`)`[^`]+`(?!`)"
 
 -- | The characters of a text shown as text: each one that Markdown, a
 -- link, a mention or HTML would read is escaped or broken. A run of one
@@ -109,13 +94,6 @@ htmlEscape = T.replace "<" "&lt;" . T.replace ">" "&gt;"
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
 
--- | A text without the characters a reader does not see, such as a
--- zero-width space or a right-to-left override, which could hide words or
--- show them in another order than the checks read them. They go before
--- the escaping adds its own.
-shownChars :: Text -> Text
-shownChars = T.filter (not . isHiddenChar)
-
 -- | Text from outside shown as inline code, without the characters a
 -- reader does not see.
 codeOf :: Text -> Text
@@ -152,9 +130,3 @@ defuseLinks = urlMark . safeAt . safePath . safeRef . safeHash
     safeHash = R.replaceAll (R.regex "#(?=\\d)") hashMark
     safeRef = R.replaceAll (R.regexI "\\b(GH)-(?=\\d)") "$1-\x200b"
     safePath = R.replaceAll (R.regexI "/(issues|pull|discussions)/(?=\\d)") "/$1\x200b/"
-
--- | Everything a submission wrote, escaped, with mentions, issue numbers
--- and bare addresses broken too. The renderer uses this through 'plain';
--- it is the same text with the links GitHub makes on its own defused.
-escapedRun :: Text -> Text
-escapedRun = safeText . oneLine

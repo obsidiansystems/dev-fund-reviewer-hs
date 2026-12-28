@@ -8,23 +8,35 @@
 -- network: every field is already on disk.
 module Dfreview.Post.Input
   ( ReviewData (..)
+  , reportRead
+  , assessmentOf
+  , claimsToReread
   , outcomeOf
   , wasRefunded
-  , buildReviewData
+  , unjudged
+  , evidenceReader
   ) where
 
-import Data.Maybe (isJust, isNothing)
+import Control.Monad (guard)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
+  , droppedAsks
+  , judgingPasses
   )
+import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness (..))
-import Dfreview.Types.Run (Mode (..), RunInfo (..))
+import Dfreview.Types.Milestone (contextDelivery)
+import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
+import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 
 -- | Everything the comment is made from. The accepted result is the test
@@ -39,6 +51,10 @@ data ReviewData = ReviewData
   , reviewResult :: Maybe SandboxResult
   , reviewSandboxNote :: Maybe Text
   -- ^ Why the test host's result was not used, when it was not.
+  , reviewLogs :: [Text]
+  -- ^ The logs of the accepted result's runs that the run folder holds with
+  -- the sha256 the host signed, by name: in GitHub Actions, those the
+  -- artifact @dfreview-sandbox@ keeps.
   , reviewBoard :: Maybe BoardOutcome
   -- ^ What the run's outcome asks of the board; 'Nothing' leaves the board
   -- as it is.
@@ -46,6 +62,22 @@ data ReviewData = ReviewData
   -- ^ How many runs a grantee may start per day (@config/limits.json@),
   -- which the comment tells them.
   }
+
+-- | Whether the review read a delivery report. Without one no check looked
+-- at the delivery, and the comment says so.
+reportRead :: ReviewData -> Bool
+reportRead = not . null . contextDelivery . checksContext . reviewChecks
+
+-- | The assessment the model passes made, when one was made.
+assessmentOf :: ReviewData -> Maybe Assessment
+assessmentOf review = reviewAssess review >>= assessAssessment
+
+-- | The claims that the verify job checks again: those of the assessment,
+-- and those that show why the evidence check dropped an ask.
+claimsToReread :: ReviewData -> [VerifiedClaim]
+claimsToReread review =
+  foldMap assessmentClaims (assessmentOf review)
+    <> foldMap (concatMap snd . droppedAsks) (reviewEvidence review)
 
 -- | The board outcome of a run: a measurement moves nothing, a review the
 -- evidence check stopped for wants the evidence-incomplete column, and a
@@ -59,46 +91,39 @@ outcomeOf mode evidence assessed
   | otherwise = Nothing
 
 -- | Whether the run is refunded: it found no delivery report, or the AI
--- review did not run. The grantee is not charged for either.
+-- review did not run. The grantee is not charged for either. A review that
+-- was stopped before it gave a verdict has cost what it cost, so it is
+-- charged.
 wasRefunded :: ReviewData -> Bool
 wasRefunded (reviewEvidence -> Just evidence)
   | completenessNoReport (evidenceCompleteness evidence) = True
   | Just why <- evidenceAiSkipped evidence = noteOr (evidenceStop evidence) why
 wasRefunded (reviewAssess -> Just assess)
-  | isNothing (assessAssessment assess) = True
+  | isNothing (assessAssessment assess) = not (startedJudging assess)
 wasRefunded _ = False
+
+-- | What the comment says that an AI review without a verdict did.
+unjudged :: ReviewData -> Text
+unjudged review
+  | maybe False startedJudging (reviewAssess review) = "did not finish"
+  | otherwise = "did not run"
+
+-- | Whether the model answered a pass that judges the criteria.
+startedJudging :: AssessArtifact -> Bool
+startedJudging = answered . judgingPasses . assessSpend
+
+-- | The model that looked for the evidence, if it answered.
+evidenceReader :: ReviewData -> Maybe Text
+evidenceReader review = do
+  evidence <- reviewEvidence review
+  guard (answered (spendPasses (evidenceSpend evidence)))
+  evidenceModel evidence
+
+-- | Whether the model answered one of these passes.
+answered :: [PassCost] -> Bool
+answered = any ((> 0) . passCostTurns)
 
 -- A stop the evidence check itself asked for is no fault of the bot.
 noteOr :: Bool -> Text -> Bool
 noteOr True = const False
 noteOr False = not . T.null . T.strip
-
--- | The record of a review, from the daily run limit and the artifacts
--- the jobs before verify wrote. The board outcome is 'outcomeOf' of the
--- run's mode, the evidence check and whether an assessment was made.
-buildReviewData
-  :: Int
-  -> StartArtifact
-  -> StaticAnalysisArtifact
-  -> Maybe EvidenceArtifact
-  -> Maybe InvestigateArtifact
-  -> Maybe AssessArtifact
-  -> Maybe SandboxResult
-  -> Maybe Text
-  -> ReviewData
-buildReviewData dailyRuns start checks evidence investigate assess result sandboxNote =
-  ReviewData
-    { reviewStart = start
-    , reviewChecks = checks
-    , reviewEvidence = evidence
-    , reviewInvestigate = investigate
-    , reviewAssess = assess
-    , reviewResult = result
-    , reviewSandboxNote = sandboxNote
-    , reviewBoard =
-        outcomeOf
-          (runMode (startRun start))
-          evidence
-          (maybe False (isJust . assessAssessment) assess)
-    , reviewDailyRuns = dailyRuns
-    }

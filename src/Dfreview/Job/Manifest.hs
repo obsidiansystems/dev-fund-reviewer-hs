@@ -5,11 +5,14 @@ module Dfreview.Job.Manifest
   ( manifestJob
   , ManifestFacts (..)
   , manifestOutcomeOf
+  , modelUsed
+  , wroteReview
   , digestOfFiles
   , folderDigests
   , folderDigestOf
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (IOException, try)
 import Data.Aeson (eitherDecodeStrict')
 import Data.ByteString (ByteString)
@@ -39,7 +42,7 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult (..), Signed (..))
 import Dfreview.Types.Verdict (Assessment (..))
-import Dfreview.Types.Writes (FinalArtifact (..), StartArtifact (..))
+import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..), reviewWrite, writeLine)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -55,17 +58,27 @@ manifestJob env = do
   assess <- readOptionalInput env Artifact.Assess
   sandbox <- readOptionalInput env Artifact.Sandbox
   final <- readOptionalInput env Artifact.Final
+  publish <- readOptionalInput env Artifact.Publish
   now <- getCurrentTime
   artifacts <- artifactHashes (envDir env)
   instructions <- folderDigests (envRoot env) instructionFolders
-  let record =
+  let facts =
+        ManifestFacts
+          { factsStarted = startGo start
+          , factsMeasured = runMode (startRun start) == Measure
+          , factsUnchanged = maybe False checksUnchanged checks
+          , factsEvidenceStopped = maybe False evidenceStop evidence
+          , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
+          , factsPosted = wroteReview publish
+          }
+      record =
         Manifest
           { manifestIssue = startIssue start
           , manifestRun = startRun start
           , manifestBot = startBot start
           , manifestFinishedAt = now
-          , manifestOutcome = manifestOutcomeOf (factsOf start checks evidence assess final)
-          , manifestModel = assess >>= assessAssessment >>= Just . assessmentModel
+          , manifestOutcome = manifestOutcomeOf facts
+          , manifestModel = modelUsed evidence assess
           , manifestSpend = latestSpend evidence investigate assess
           , manifestBuilds = buildsOf sandbox
           , manifestArtifacts = artifacts
@@ -90,25 +103,19 @@ data ManifestFacts = ManifestFacts
   , factsEvidenceStopped :: Bool
   -- ^ The evidence check stopped the run before the criteria.
   , factsReviewed :: Bool
-  -- ^ An assessment was made and its comment posted.
+  -- ^ An assessment was made, and @final.json@ asks to post its comment.
+  , factsPosted :: Bool
+  -- ^ The writer's @publish.json@ says that the review's comment was written.
   }
 
--- | What the run's artifacts show.
-factsOf
-  :: StartArtifact
-  -> Maybe StaticAnalysisArtifact
-  -> Maybe EvidenceArtifact
-  -> Maybe AssessArtifact
-  -> Maybe FinalArtifact
-  -> ManifestFacts
-factsOf start checks evidence assess final =
-  ManifestFacts
-    { factsStarted = startGo start
-    , factsMeasured = runMode (startRun start) == Measure
-    , factsUnchanged = maybe False checksUnchanged checks
-    , factsEvidenceStopped = maybe False evidenceStop evidence
-    , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
-    }
+-- | Whether the writer wrote the review's comment: its record lists a write
+-- whose line starts with 'reviewWrite' and a colon. The line is there also
+-- when a later write, a cc comment, a reaction or the Status, failed. The
+-- text for a run that could not finish has a line of its own, which starts
+-- with @the bot comment, saying@. A dry run lists the writes it would make
+-- and makes none, and without the writer's record nothing says that it wrote.
+wroteReview :: Maybe PublishRecord -> Bool
+wroteReview = maybe False (\record -> not (publishDryRun record) && any (writeLine reviewWrite "" `T.isPrefixOf`) (publishWrites record))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text
@@ -117,7 +124,7 @@ manifestOutcomeOf facts
   | factsMeasured facts = "measurement"
   | factsUnchanged facts = "unchanged"
   | factsEvidenceStopped facts = "evidence-incomplete"
-  | factsReviewed facts = "review-posted"
+  | factsReviewed facts && factsPosted facts = "review-posted"
   | otherwise = "could-not-finish"
 
 -- | The spend the latest model job wrote: assess, else investigate, else
@@ -129,6 +136,11 @@ latestSpend evidence investigate assess = case assess of
   Nothing -> case investigate of
     Just artifact -> investigateSpend artifact
     Nothing -> maybe noSpend evidenceSpend evidence
+
+-- | The model that judged the criteria, else the one that was asked for the
+-- evidence, also when it did not answer.
+modelUsed :: Maybe EvidenceArtifact -> Maybe AssessArtifact -> Maybe Text
+modelUsed evidence assess = (assessmentModel <$> (assess >>= assessAssessment)) <|> (evidence >>= evidenceModel)
 
 -- | The runs of the test host's result. The payload is decoded but its
 -- signature is not checked here: the job only counts what ran.

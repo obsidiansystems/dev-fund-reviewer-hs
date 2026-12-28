@@ -5,6 +5,7 @@
 module Dfreview.Host.Admin.Check
   ( checkHost
   , hostRows
+  , existing
   ) where
 
 import Control.Exception (SomeException, try)
@@ -15,6 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Config (Root (..))
+import Dfreview.Config.Limits (Limits (..), TestLimits (..), loadLimits)
 import Dfreview.Host.Admin.Check.Rows
 import Dfreview.Host.Admin.Check.Service (serviceRows)
 import Dfreview.Host.Admin.Daemon (registeredRuntimes)
@@ -27,6 +29,7 @@ import Dfreview.Sandbox.Localnet (Versions (..), loadVersions)
 import Dfreview.Sandbox.Localnet.Tree (imageRefs, imagesFile, pinsDir, treeProblem)
 import Dfreview.Sandbox.Names (egressBridge, egressNetwork, localnetRoot, sandboxRoot, sliceName)
 import System.Directory (canonicalizePath, doesFileExist, doesPathExist, findExecutable)
+import System.FilePath (takeDirectory)
 
 -- | Print every line of the check and say whether the host is ready.
 checkHost :: Root -> IO Bool
@@ -127,12 +130,17 @@ imageRows root = do
       present <- isJust <$> findImage pin
       pure (need ("image " <> name) (pinId pin <> (if present then "" else " is not loaded (dfreview-host setup images)")) present)
   sessions <- sandboxRoot
-  free <- printed (cmd "df" ["-h", "--output=avail", sessions])
-  pure (images <> [note ("free disk (" <> T.pack sessions <> ")") (T.strip (last' (T.lines free)))])
-  where
-    last' = \case
-      [] -> "unknown"
-      items -> last items
+  folder <- existing sessions
+  free <- printed (cmd "df" ["--block-size=1", "--output=avail", folder])
+  size <- testDiskGiB . limitsTestEnvironment <$> loadLimits root
+  pure (images <> [diskRow sessions size free])
+
+-- | A folder, or the closest folder above it that exists. The folder of
+-- sessions is only made by the first session.
+existing :: FilePath -> IO FilePath
+existing folder = do
+  found <- doesPathExist folder
+  if found then pure folder else existing (takeDirectory folder)
 
 -- | Which pinned LocalNet versions are on this host. A version that is not
 -- pulled does not make the host unfit: a run that needs it says that its

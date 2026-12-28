@@ -8,13 +8,24 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       inherit (pkgs) lib;
+      inherit (pkgs.haskell.lib.compose) justStaticExecutables overrideCabal;
 
       # The writer and the modules it imports are a package of their own, in
-      # writer/. The rest of the bot depends on it.
+      # writer/. The rest of the bot depends on it. It is built without the
+      # extras that nothing uses: its HTML documentation, where Haddock can
+      # hang when it runs on several threads, and a second copy of each library
+      # module, compiled for profiling. The library refers to the compiler, so
+      # the program has an output of its own and is installed without either.
       haskellPackages = pkgs.haskellPackages.extend (final: _: {
-        dev-fund-reviewer-writer = final.callCabal2nix "dev-fund-reviewer-writer"
-          (lib.fileset.toSource { root = ./writer; fileset = ./writer; })
-          { };
+        dev-fund-reviewer-writer = overrideCabal
+          (_: {
+            doHaddock = false;
+            enableLibraryProfiling = false;
+            enableSeparateBinOutput = true;
+          })
+          (final.callCabal2nix "dev-fund-reviewer-writer"
+            (lib.fileset.toSource { root = ./writer; fileset = ./writer; })
+            { });
       });
 
       # The folders the programs read at run time: the bot's instructions and
@@ -39,7 +50,10 @@
       # Programs the bot runs: on the test host, tar unpacks LocalNet's release.
       runtimePrograms = [ pkgs.gnutar pkgs.gzip ];
 
-      dfreview = pkgs.haskell.lib.compose.overrideCabal (old: {
+      # The bot's programs and the folders they read. justStaticExecutables
+      # leaves out the library, which refers to the compiler, and fails the
+      # build if a program refers to the compiler too.
+      dfreview = overrideCabal (old: {
         buildTools = (old.buildTools or [ ]) ++ [ pkgs.makeWrapper ];
         testToolDepends = (old.testToolDepends or [ ]) ++ runtimePrograms;
         postInstall = (old.postInstall or "") + ''
@@ -51,14 +65,19 @@
               --prefix PATH : ${lib.makeBinPath runtimePrograms}
           done
         '';
-      }) (haskellPackages.callCabal2nix "dev-fund-reviewer" src { });
+      }) (justStaticExecutables (haskellPackages.callCabal2nix "dev-fund-reviewer" src { }));
 
       # The writer with the one folder of the bot's settings that it reads,
-      # for config/board.json.
-      writer = pkgs.runCommand "dfreview-write" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+      # for config/board.json. Here too the build fails if the program refers to
+      # the compiler, which would make the package gigabytes larger.
+      writer = pkgs.runCommand "dfreview-write"
+        {
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          disallowedRequisites = [ haskellPackages.ghc ];
+        } ''
         mkdir -p $out/bin $out/share/dfreview-write
         cp -r ${./config} $out/share/dfreview-write/config
-        makeWrapper ${haskellPackages.dev-fund-reviewer-writer}/bin/dfreview-write $out/bin/dfreview-write \
+        makeWrapper ${lib.getBin haskellPackages.dev-fund-reviewer-writer}/bin/dfreview-write $out/bin/dfreview-write \
           --set-default DFREVIEW_ROOT $out/share/dfreview-write
       '';
 

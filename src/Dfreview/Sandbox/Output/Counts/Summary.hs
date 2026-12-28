@@ -19,6 +19,7 @@ module Dfreview.Sandbox.Output.Counts.Summary
   ( Tally (..)
   , tallyStart
   , pytestLine
+  , framed
   , nodeLine
   , jestLine
   , mochaLine

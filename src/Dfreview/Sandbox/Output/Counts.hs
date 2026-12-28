@@ -11,29 +11,42 @@
 -- It reads these lines, among others:
 --
 -- * dpm: @daml/Main.daml:main: ok, 12 active contracts@, one line for each
---   Daml Script that passed, and @...: failed@ for one that did not.
+--   Daml Script that passed, and @...: failed@ for one that did not. Of the
+--   scripts that it runs on a ledger, @Main:main SUCCESS@ and
+--   @Main:main FAILURE (...)@.
 --
 -- A log is read one line at a time, and a count starts afresh at the line
 -- that says @[dfreview] setup done@ and at the line that says
--- @[dfreview] build exited 2@, so that the setup's or the build's own
--- summary never adds to the tests' count. Blank lines and lines over 500
--- characters are not read, and a runner's prefix is taken off each line, so
--- that the packages of @pnpm -r test@ count together.
+-- @[dfreview] build exited 2@ or @[dfreview] the build before this script
+-- exited 2@, so that the setup's or the build's own summary never adds to
+-- the tests' count. Blank lines and lines over 500 characters are not read,
+-- and a runner's prefix is taken off each line, so that the packages of
+-- @pnpm -r test@ count together.
 --
 -- The counts are what the log says. A project writes its own log, so a count
 -- never decides that a run passed: the run's exit status decides that
 -- elsewhere.
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
+  , Counting
+  , counting
+  , countsOf
+  , packagesFailedWhole
+  , buildDoneLine
+  , ownBuild
+  , buildBeforeScript
   , saysSkipped
+  , clean
+  , runnerPrefix
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, replaceAll)
 import Dfreview.Sandbox.Output.Counts.Cargo
-import Dfreview.Sandbox.Output.Counts.Go (Go, goFinish, goLine, goStart)
+import Dfreview.Sandbox.Output.Counts.Go (Go, goFailedWhole, goFinish, goLine, goStart)
 import Dfreview.Sandbox.Output.Counts.Jvm (Jvm, jvmCounts, jvmLine, jvmStart)
 import Dfreview.Sandbox.Output.Counts.Skip (saysSkipped)
 import Dfreview.Sandbox.Output.Counts.Summary
@@ -84,7 +97,16 @@ start =
 -- | The passed, failed and skipped tests that the log states, or 'Nothing'
 -- when it states no summary this knows.
 testCounts :: Text -> Maybe TestCounts
-testCounts logText = finish (foldl' step start (T.splitOn "\n" (clean logText)))
+testCounts = countsOf . counting
+
+-- | What the lines of a log say, for 'countsOf' and 'packagesFailedWhole'.
+counting :: Text -> Counting
+counting logText = foldl' step start (T.splitOn "\n" (clean logText))
+
+-- | The go packages that failed with no failed test, in the order printed.
+-- Each counts as one failed test.
+packagesFailedWhole :: Counting -> [Text]
+packagesFailedWhole = goFailedWhole . countingGo
 
 -- | Read one line. A marker line starts the counting afresh instead.
 step :: Counting -> Text -> Counting
@@ -131,9 +153,10 @@ feed c raw =
 
 -- | Add up the runners that the log showed. Go's line for each test and its
 -- line for each package are two readings of one run, so only one of them is
--- used. The printed skips are at most the passed tests.
-finish :: Counting -> Maybe TestCounts
-finish c
+-- used, and a package that failed with no failed test is in both. The
+-- printed skips are at most the passed tests.
+countsOf :: Counting -> Maybe TestCounts
+countsOf c
   | null parts = Nothing
   | otherwise = Just total{testsPrintedSkip = printed}
   where
@@ -156,25 +179,34 @@ finish c
     said = (if cargoSeen cargo then cargoSaidTotal cargo else 0) + goSaid
     printed = if said > 0 && testsPassed total > 0 then min said (testsPassed total) else 0
 
--- | dpm's line for one Daml Script: the file, the script and what became
--- of it, as in @daml/Main.daml:main: ok, 12 active contracts@.
+-- | dpm's line for one Daml Script and what became of it: a script that
+-- @dpm test@ ran, or one that @dpm script@ ran on a ledger.
 dpmLine :: TestCounts -> Text -> TestCounts
-dpmLine c l = case captures damlScript l of
-  Just ["ok"] -> c{testsPassed = testsPassed c + 1}
+dpmLine c l = case captures damlScript l <|> captures ledgerScript l of
+  Just ["ok"] -> passed
+  Just ["SUCCESS"] -> passed
   Just [_failed] -> c{testsFailed = testsFailed c + 1}
   _ -> c
+  where
+    passed = c{testsPassed = testsPassed c + 1}
 
 -- | A file that ends in @.daml@, a script and its result. Neither name
 -- holds a blank, and the result is a whole word.
 damlScript :: Regex
 damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
 
--- | The text without its terminal's colour and cursor sequences, and with
--- each carriage return that ends no line read as a line end.
+-- | A module, a script and its result, with the error in brackets after a
+-- failure.
+ledgerScript :: Regex
+ledgerScript = regex "^[A-Z][\\w.]*:[\\w']+ (SUCCESS|FAILURE)(?: \\(|$)"
+
+-- | The text without its terminal's colour and cursor sequences, one that
+-- a cut left without its end included, and with each carriage return that
+-- ends no line read as a line end.
 clean :: Text -> Text
 clean = replaceAll carriageReturn "\n" . replaceAll escapes ""
   where
-    escapes = regex "\x1b\\[[0-9;?]*[ -/]*[@-~]"
+    escapes = regex "\x1b\\[[0-9;?]*[ -/]*(?:[@-~]|$)"
     carriageReturn = regex "\\r(?!\\n)"
 
 -- | Whether the runners read the line: a summary line is short, so blank
@@ -187,9 +219,18 @@ counted l = T.length l <= 500 && not (T.null (T.strip l))
 withoutRunner :: Text -> Text
 withoutRunner = replaceAll runnerPrefix ""
 
--- | A line that says @[dfreview] build exited <code>@.
+-- | The names that a planned command gives a project's build in the line with
+-- its exit code: the build of the repository's own run, and the one before a
+-- script that the model asked for.
+ownBuild, buildBeforeScript :: Text
+ownBuild = "build"
+buildBeforeScript = "the build before this script"
+
+-- | A line that ends with @[dfreview] build exited <code>@, or the same of
+-- the build before a requested script: its name for the build, and the code.
+-- The words stand after the build's own last line when that has no line end.
 buildDoneLine :: Regex
-buildDoneLine = regex "\\[dfreview\\] build exited ([0-9]+)$"
+buildDoneLine = regex ("\\[dfreview\\] (" <> ownBuild <> "|" <> buildBeforeScript <> ") exited ([0-9]+)$")
 
 -- | The prefix a runner of several packages' scripts puts before a line.
 runnerPrefix :: Regex

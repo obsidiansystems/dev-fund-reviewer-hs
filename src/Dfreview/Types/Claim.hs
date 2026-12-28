@@ -4,9 +4,12 @@
 module Dfreview.Types.Claim
   ( Ecosystem (..)
   , ecosystemName
+  , PackageVersion (..)
   , SpecDoc (..)
   , Reason (..)
   , reasonCode
+  , reasonWords
+  , notVerifiable
   , isRunLimit
   , ClaimInput (..)
   , claimType
@@ -14,6 +17,8 @@ module Dfreview.Types.Claim
   , Trust (..)
   , Standing (..)
   , VerifiedClaim (..)
+  , isReportText
+  , reasonOf
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.!=), (.:), (.:?), (.=))
@@ -37,6 +42,18 @@ ecosystemName = \case
   Npm -> "npm"
   Crates -> "crates.io"
   Pypi -> "PyPI"
+
+-- | One version of a package on its registry, as the report claims it or
+-- the milestone promises it.
+data PackageVersion = PackageVersion
+  { packageEcosystem :: Ecosystem
+  , packageName :: Text
+  , packageVersion :: Text
+  }
+  deriving stock (Eq, Ord, Show, Generic)
+
+instance ToJSON PackageVersion where toJSON = genericToJSON (recordOptions "package")
+instance FromJSON PackageVersion where parseJSON = genericParseJSON (recordOptions "package")
 
 -- | The two texts that say what the milestone promised.
 data SpecDoc = IssueBody | ProposalText
@@ -65,7 +82,8 @@ data Reason
     LocalnetLacks
   | -- | The step needs credentials the review does not have.
     NeedsCredentials
-  | -- | The code is in a repository the review cannot read.
+  | -- | The code is in a repository the review cannot read, or the report
+    -- names none.
     PrivateRepository
   | -- | The step needs data that is not public.
     PrivateData
@@ -80,12 +98,32 @@ data Reason
     RunNotAvailable
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
--- | The code the model writes and the comment shows: @NEEDS_DEVICE@.
+-- | The code the model writes and reads back: @NEEDS_DEVICE@.
 reasonCode :: Reason -> Text
 reasonCode = T.toUpper . T.pack . snake . show
   where
     snake [] = []
     snake (c : cs) = c : concatMap (\x -> if x `elem` ['A' .. 'Z'] then ['_', x] else [x]) cs
+
+-- | The reason as the comment writes it.
+reasonWords :: Reason -> Text
+reasonWords = \case
+  NeedsDevice -> "needs a device"
+  NeedsSharedNetwork -> "needs TestNet, DevNet or MainNet"
+  LocalnetFailed -> "the LocalNet step could not run"
+  LocalnetLacks -> "the review's LocalNet lacks what the step needs"
+  NeedsCredentials -> "needs credentials"
+  PrivateRepository -> "no repository that the review can read"
+  PrivateData -> "private data"
+  LoginOrBotWall -> "behind a login or a bot wall"
+  UsageOrAffiliation -> "usage and affiliation are not assessed"
+  NotFoundAfterSearch -> "not found after a search"
+  RunNotAvailable -> "the review could not run what it needs"
+
+-- | What a claim that could not be verified says, with the reason as its
+-- code for the model or in words for a reader.
+notVerifiable :: Text -> Text
+notVerifiable reason = "not verifiable: " <> reason
 
 instance ToJSON Reason where toJSON = toJSON . reasonCode
 
@@ -207,7 +245,7 @@ instance ToJSON Trust where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
 
 -- | What a confirmed claim can do for a verdict. The claim checker sets it
--- when it opens the source; the verdict rules read nothing else.
+-- when it opens the source, and the verdict rules go by it.
 data Standing
   = -- | A fact the bot read or ran itself, at a time the team cannot
     -- choose. Only such a fact can support a Met verdict.
@@ -238,9 +276,24 @@ data VerifiedClaim = VerifiedClaim
   , claimSources :: [Text]
   -- ^ Addresses a reader can open to see the same thing, or the words
   -- that name a run, a Scan answer or a code check without an address.
-  -- The comment links nothing else, and never those words.
+  -- Apart from the page of the review's own run, the comment links nothing
+  -- else, and never those words.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON VerifiedClaim where toJSON = genericToJSON (recordOptions "claim")
 instance FromJSON VerifiedClaim where parseJSON = genericParseJSON (recordOptions "claim")
+
+-- | Whether a claim cites lines of the delivery report or of a later
+-- comment.
+isReportText :: VerifiedClaim -> Bool
+isReportText claim = case claimInput claim of
+  ReportText{} -> True
+  _ -> False
+
+-- | Why a claim says that something could not be verified. A claim that
+-- names a source has no such reason.
+reasonOf :: VerifiedClaim -> Maybe Reason
+reasonOf claim = case claimInput claim of
+  NotVerifiable reason _ -> Just reason
+  _ -> Nothing

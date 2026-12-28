@@ -3,13 +3,14 @@
 -- and which pins of @sandbox\/images.json@ are refused.
 module Dfreview.Sandbox.ImagesSpec (spec) where
 
-import Data.Aeson (Value (..), eitherDecodeFileStrict', object, toJSON, (.=))
+import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.Text (Text)
 import Dfreview.Config (Root (..))
 import Dfreview.Sandbox.Images
+import Dfreview.StandIn (recordedAnswer)
 import Test.Hspec
 
 spec :: Spec
@@ -62,7 +63,7 @@ spec = describe "Dfreview.Sandbox.Images" $ do
 
 -- | What @docker image inspect@ printed of one image.
 inspected :: FilePath -> IO Value
-inspected name = eitherDecodeFileStrict' ("test/fixtures/images/" <> name <> ".json") >>= either fail pure
+inspected name = recordedAnswer ("images/" <> name)
 
 -- | What @docker image inspect@ printed, with another id for its image.
 withId :: Text -> Value -> Value

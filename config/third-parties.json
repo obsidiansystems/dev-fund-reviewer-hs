@@ -1,5 +1,5 @@
 {
-  "comment": "The known third parties for Met: the GitHub accounts and the hosts whose pages can be a third party's word, each with the file of knowledge/ or docs/ that names it; everyPath marks a host that answers every path with its home page. granteesWord() in src/agent/verify.ts decides who counts and which of their pages, by the rule in docs/design-m1.md under 'Third parties': every account and host not listed is the grantee's word, so a third party missing here gives Can't verify, never Met. Add an entry by pull request to the bot repository.",
+  "comment": "The known third parties for Met: the GitHub accounts and the hosts whose pages can be a third party's word, each with the file of knowledge/ or docs/ that names it; everyPath marks a host that answers every path with its home page. trustOfUrl in src/Dfreview/Verify/Trust.hs decides who counts and which of their pages. A page of any other account or host cannot carry a Met on its own, so a third party missing here gives Can't verify, never Met. Add an entry by pull request to the bot repository.",
   "github": [
     { "owner": "digital-asset", "who": "Digital Asset", "named": "knowledge/canton/networks-and-tooling.md" },
     { "owner": "canton-network", "who": "Splice, which moved there from hyperledger-labs/splice", "named": "knowledge/canton/canton-dev-fund-process.md" },

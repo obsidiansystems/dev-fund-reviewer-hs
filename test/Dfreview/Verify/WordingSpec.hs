@@ -31,6 +31,9 @@ spec = do
     it "a name in other letters between backquotes" $
       checkSentence "the file `\x4e2d\x6587.md` is in the repository" `shouldBe` Right ()
 
+    it "a name between backquotes that holds a character that does not show" $
+      checkSentence "the file `read\x07me.md` is in the repository" `shouldBe` Right ()
+
     it "lit, which is a decision word only in green-lit" $
       checkSentence "the status light should be lit" `shouldBe` Right ()
 
@@ -56,6 +59,9 @@ spec = do
     it "a payment after a modal" $ refused "the grantee should be paid"
     it "a decision after shall" $ refused "the milestone shall be paid"
     it "a decision after ought to" $ refused "the pull request ought to be merged"
+    it "a decision after ought not to" $ refused "the pull request ought not to be merged"
+    it "a decision after oughtn't to" $ refused "the pull request oughtn't to be merged"
+    it "a decision after oughtn't to with a curly apostrophe" $ refused "the pull request oughtn\x2019t to be merged"
     it "a decision after has to" $ refused "the change has to be merged"
     it "a decision after had better" $ refused "the work had better be approved"
     it "a decision after a modal with n't" $ refused "the pull request shouldn't be merged"
@@ -70,6 +76,10 @@ spec = do
     it "full-width letters" $ refused "the proposal cannot be \xff41\xff50\xff50\xff52\xff4f\xff56\xff45\xff44"
     it "mathematical letters" $ refused "the implementation is \x1d42b\x1d428\x1d41b\x1d42e\x1d42c\x1d42d"
     it "a zero-width space inside the word" $ refused "the proposal cannot be app\x200broved"
+    it "a control character inside the word, or another one that the comment leaves out, and says so in words" $
+      forM_ ["\x07", "\x80", "\x85", "\x2065"] $ \unseen ->
+        checkSentence ("the proposal cannot be app" <> unseen <> "roved")
+          `shouldBe` Left "write the sentence in plain English letters; a character that does not show is not one, and a name that needs it goes between backquotes, without a blank"
     it "a soft hyphen inside the word" $ refused "we recom\xadmend accepting the work"
     it "a combining mark on a letter" $ refused "the implementation is ro\x0301\&bust"
     it "a Cyrillic letter that looks like a Latin one" $ refused "the proposal cannot be \x0430pproved"
@@ -93,6 +103,8 @@ spec = do
       checkPhrase "approve the milestone" `shouldBe` Left "\"approve the milestone\" is an order"
     it "refuses a letter outside ASCII, which could hide such a word" $
       checkPhrase "\x0430pprove the milestone" `shouldBe` Left "\"\x0430\" is not a plain English letter, which only a name without a blank may hold"
+    it "refuses a character that does not show, and says so in words" $
+      checkPhrase "app\x07rove the milestone" `shouldBe` Left "a character that does not show is not a plain English letter, which only a name without a blank may hold"
 
   describe "readAs" $ do
     it "reads compatibility letters as plain ones and drops what does not show" $
@@ -140,8 +152,8 @@ orders =
 
 -- | Near misses: the same words naming a thing, after "a", before "of" or
 -- "for", or before a number; a step whose object the committee does not
--- decide on, quoted, in a list or after a colon; and a decision a source
--- asks for, deep in the sentence.
+-- decide on, quoted, in a list or after a colon; and a decision word past
+-- the first three words of its sentence, as the fourth or deeper.
 facts :: [Text]
 facts =
   [ "Release notes have one line"
@@ -158,4 +170,5 @@ facts =
   , "The guide says: close the channel before you upgrade."
   , "The installer prints: accept these terms to continue."
   , "The report asks the committee to approve the milestone"
+  , "Two maintainers then approve the change"
   ]

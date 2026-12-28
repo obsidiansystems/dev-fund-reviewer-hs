@@ -40,17 +40,25 @@ jwt :: Text -> Text
 jwt user = signed <> "." <> b64url (BA.convert (hmac ("unsafe" :: ByteString) (TE.encodeUtf8 signed) :: HMAC SHA256))
   where
     signed = part ("alg" .= ("HS256" :: Text) <> "typ" .= ("JWT" :: Text)) <> "." <> part claims
-    claims = "sub" .= user <> "aud" .= ("https://canton.network.global" :: Text)
+    claims = "sub" .= user <> "aud" .= audience
     part :: Series -> Text
     part = b64url . BL.toStrict . encodingToLazyByteString . pairs
     b64url :: ByteString -> Text
     b64url = extractBase64 . encodeBase64Unpadded
 
+-- | The audience LocalNet's participants and validator apps accept.
+audience :: Text
+audience = "https://canton.network.global"
+
+-- | The participants' admin.
+adminUser :: Text
+adminUser = "ledger-api-user"
+
 -- | The users provisioning acts as, by the name its variables use: the
 -- participants' admin, the three validator operators and the test wallets.
 users :: [(Text, Text)]
 users =
-  [ ("ADMIN", "ledger-api-user")
+  [ ("ADMIN", adminUser)
   , ("APP_PROVIDER", "app-provider")
   , ("APP_USER", "app-user")
   , ("SV", "sv")
@@ -101,8 +109,9 @@ plainId :: Text -> Bool
 plainId ident = not (T.null ident) && T.length ident <= 300 && T.all (\c -> isAlphaNum c || c `elem` ("_.:@+=-" :: String)) ident
 
 -- | The text of @localnet.env@ for a run on LocalNet: the endpoints as a
--- run sees them through its loopback forwarders, the party ids and the
--- tokens. The names are @LOCALNET_*@ and the @CANTON_*@ names that the
+-- run sees them through its loopback forwarders, the party ids, the
+-- tokens, and where a client with client credentials fetches the admin's
+-- token. The names are @LOCALNET_*@ and the @CANTON_*@ names that the
 -- Rust SDK's @canton_core::localnet@ reads. The lines are plain
 -- @NAME=value@, so both a shell (@set -a; . localnet.env@) and a reader of
 -- env files take them.
@@ -122,7 +131,7 @@ localnetVariables =
 variablesOf :: Text -> Provisioned -> [(Text, Text)]
 variablesOf version provisioned = variables
   where
-    admin = jwt "ledger-api-user"
+    admin = jwt adminUser
     party name = Map.findWithDefault "" name (provisionedParties provisioned)
     variables =
       [ ("LOCALNET_VERSION", version)
@@ -137,6 +146,11 @@ variablesOf version provisioned = variables
            , ("LOCALNET_ALICE_TOKEN", jwt "alice")
            , ("LOCALNET_BOB_TOKEN", jwt "bob")
            , ("LOCALNET_CAROL_TOKEN", jwt "carol")
+           , ("LOCALNET_ISSUER_URL", "http://localhost:3980")
+           , ("LOCALNET_TOKEN_URL", "http://localhost:3980/token")
+           , ("LOCALNET_CLIENT_ID", adminUser)
+           , ("LOCALNET_CLIENT_SECRET", "unsafe")
+           , ("LOCALNET_AUDIENCE", audience)
            , ("LOCALNET_APP_PROVIDER_GRPC_URL", "http://localhost:3901")
            , ("LOCALNET_APP_PROVIDER_JSON_API_URL", "http://localhost:3975")
            , ("LOCALNET_APP_PROVIDER_ADMIN_API_URL", "http://localhost:3902")

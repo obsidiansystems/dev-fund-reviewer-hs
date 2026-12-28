@@ -1,5 +1,5 @@
 -- | Every way the verify job reads the world: the delivered code, pages,
--- package registries, GitHub releases and tags, Scan and the logs of runs.
+-- package registries, GitHub's API, Scan and the logs of runs.
 --
 -- The job builds one 'Sources' record and hands it to the claim checker.
 -- Each answer is read once and remembered, so a claim and the sentence
@@ -9,31 +9,41 @@ module Dfreview.Verify.Sources
   , Release (..)
   , Facts (..)
   , liveSources
+  , configuredScan
+  , keptLogs
+  , sourcesAsOf
+  , publishedReleases
+  , fundThread
+  , isScanPath
   ) where
 
 import Control.Exception (IOException, try)
+import Control.Monad (filterM, mfilter)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
+import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
+import Dfreview.AsOf (itemsAt)
 import Dfreview.Config (ThirdParties)
-import Dfreview.GitHub (GitHub, describeError, ghGetAll)
+import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
-import Dfreview.Regex (Regex, matches, regex)
-import Dfreview.Registry (Published, versionHistory)
+import Dfreview.Regex (Regex, matches, regex, regexI)
+import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
-import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
-import System.Directory (doesFileExist)
+import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch, workspaceUnread)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
 
@@ -52,16 +62,20 @@ data Release = Release
 data Sources = Sources
   { sourceFiles :: Text -> Maybe [FilePath]
   -- ^ The paths of a delivered repository, or 'Nothing' when it was not read.
+  , sourceUnread :: Text -> Maybe GhError
+  -- ^ Why a delivered repository was not read, or 'Nothing' when it was.
   , sourceFile :: Text -> FilePath -> IO (Maybe Text)
   -- ^ A text file of a delivered repository.
   , sourceSearch :: Text -> Text -> IO [Hit]
   -- ^ The lines of a delivered repository that hold the words.
-  , sourcePage :: Text -> IO (Either Text Text)
-  -- ^ The text a reader sees on a web page.
+  , sourcePage :: Text -> IO (Either Text (Text, Text))
+  -- ^ The address that answered, after redirects, and the text a reader sees on a web page.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
   -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
   -- ^ The releases and tags of a repository.
+  , sourceGitHub :: Text -> IO (Either Text Value)
+  -- ^ What GitHub's API answers to a path, such as @repos\/owner\/name@.
   , sourceScan :: Text -> IO (Either Text Value)
   -- ^ A Scan answer to a path.
   , sourceLog :: Text -> IO (Maybe Text)
@@ -85,31 +99,52 @@ data Facts = Facts
 liveSources :: GitHub -> Http -> FilePath -> Facts -> IO Sources
 liveSources gh http runFolder facts = do
   workspace <- openWorkspace http (runFolder </> "workspace") (contextTargets (factsContext facts))
-  scanBase <- fmap (fmap (T.strip . T.pack)) (lookupEnv "DFREVIEW_SCAN_URL")
-  let scanUrl = case scanBase of
-        Just url | not (T.null url) -> Just url
-        _ -> Nothing
+  scan <- configuredScan
   memo <- newMemo
   pure
     Sources
       { sourceFiles = workspaceFiles workspace
+      , sourceUnread = workspaceUnread workspace
       , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
       , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
       , sourcePage = \url -> remember (memoPages memo) url (pageText http url)
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
-      , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
-      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder facts name)
+      , sourceGitHub = \path -> remember (memoGitHub memo) path (gitHubAnswer gh path)
+      , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scan path)
+      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
+
+-- | The sources of a review with this cutoff, if it has one. Under a
+-- cutoff no thread of the Fund's is read: its page shows what came later.
+-- Neither is a package version or a release that was published after it. A
+-- tag stays, as GitHub's list of tags gives no time.
+sourcesAsOf :: Maybe UTCTime -> Sources -> Sources
+sourcesAsOf cutoff sources =
+  sources
+    { sourcePage = page
+    , sourceVersions = \ecosystem name -> fmap (itemsAt cutoff (Just . publishedAt)) <$> sourceVersions sources ecosystem name
+    , sourceReleases = fmap (fmap (itemsAt cutoff releaseAt)) . sourceReleases sources
+    }
+  where
+    page url
+      | isJust cutoff && matches fundThread url = pure (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
+      | otherwise = sourcePage sources url
+
+-- | The page of an issue, a pull request or a discussion of the Fund's
+-- repository, with its number.
+fundThread :: Regex
+fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-dev-fund/(?:issues|pull|discussions)/(\\d+)"
 
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
 -- own types. A key is what the answer depends on.
 data Memo = Memo
   { memoFilesOf :: IORef (Map (Text, FilePath) (Maybe Text))
   , memoSearches :: IORef (Map (Text, Text) [Hit])
-  , memoPages :: IORef (Map Text (Either Text Text))
+  , memoPages :: IORef (Map Text (Either Text (Text, Text)))
   , memoVersions :: IORef (Map (Ecosystem, Text) (Either Text [Published]))
   , memoReleases :: IORef (Map Text (Either Text [Release]))
+  , memoGitHub :: IORef (Map Text (Either Text Value))
   , memoScans :: IORef (Map Text (Either Text Value))
   , memoLogs :: IORef (Map Text (Maybe Text))
   }
@@ -121,6 +156,7 @@ newMemo = do
   pages <- newIORef Map.empty
   versions <- newIORef Map.empty
   releases <- newIORef Map.empty
+  github <- newIORef Map.empty
   scans <- newIORef Map.empty
   logs <- newIORef Map.empty
   pure
@@ -130,6 +166,7 @@ newMemo = do
       , memoPages = pages
       , memoVersions = versions
       , memoReleases = releases
+      , memoGitHub = github
       , memoScans = scans
       , memoLogs = logs
       }
@@ -147,6 +184,19 @@ remember cell key compute = do
       pure answer
 
 -- GitHub releases and tags ----------------------------------------------
+
+-- | What GitHub's API answers to a path. When it could not be read, a claim
+-- that needs it is only stated, so a line in the job's log says why. That
+-- GitHub does not have the path is an answer.
+gitHubAnswer :: GitHub -> Text -> IO (Either Text Value)
+gitHubAnswer gh path = do
+  answer <- ghGet gh path
+  case answer of
+    Left err
+      | err /= GhNotFound ->
+          logUnread ("GitHub's answer to " <> path) "a claim that needs it is only stated" err
+    _ -> pure ()
+  pure (first describeError answer)
 
 data ReleaseEntry = ReleaseEntry
   { releaseEntryTag :: Text
@@ -168,37 +218,58 @@ newtype TagEntry = TagEntry {tagEntryName :: Text}
 instance FromJSON TagEntry where
   parseJSON = withObject "tag" $ \o -> TagEntry <$> o .: "name"
 
--- | Every page of a repository's releases and of its tags, at most ten pages
--- of each: a longer list is an error, never a part of it. A draft is not
--- published, so it is left out of the releases.
+-- | Every page of a repository's releases, at most ten: a longer list is an
+-- error, never a part of it. A draft is not published, so it is left out.
+publishedReleases :: GitHub -> Text -> IO (Either GhError [Release])
+publishedReleases gh repo = fmap published <$> ghGetAll gh 10 ("repos/" <> repo <> "/releases")
+  where
+    published entries =
+      [ Release{releaseTag = tag, releaseAt = at, releaseIsRelease = True}
+      | ReleaseEntry{releaseEntryTag = tag, releaseEntryAt = at, releaseEntryDraft = False} <- entries
+      ]
+
+-- | A repository's releases ('publishedReleases') and every page of its tags,
+-- as many at most.
 releaseList :: GitHub -> Text -> IO (Either Text [Release])
 releaseList gh repo = do
-  releases <- ghGetAll gh 10 ("repos/" <> repo <> "/releases")
+  releases <- publishedReleases gh repo
   tags <- ghGetAll gh 10 ("repos/" <> repo <> "/tags")
   pure $ case (releases, tags) of
     (Left err, _) -> Left (describeError err)
     (_, Left err) -> Left (describeError err)
-    (Right rs, Right ts) -> Right (map asRelease (filter (not . releaseEntryDraft) rs) <> map asTag ts)
+    (Right rs, Right ts) -> Right (rs <> map asTag ts)
   where
-    asRelease entry = Release{releaseTag = releaseEntryTag entry, releaseAt = releaseEntryAt entry, releaseIsRelease = True}
     asTag (TagEntry name) = Release{releaseTag = name, releaseAt = Nothing, releaseIsRelease = False}
 
 -- Scan -------------------------------------------------------------------
 
--- | The paths the bot may ask Scan for: a versioned API path of at most
--- 300 characters, and no step back up the tree.
+-- | The address of the Scan that @DFREVIEW_SCAN_URL@ names, without a
+-- closing slash, for the code checks and for the claims. An empty or blank
+-- setting names none, as a workflow gives an empty one for a repository
+-- variable that is not set.
+configuredScan :: IO (Maybe Text)
+configuredScan = mfilter (not . T.null) . fmap address <$> lookupEnv "DFREVIEW_SCAN_URL"
+  where
+    address = T.dropWhileEnd (== '/') . T.strip . T.pack
+
+-- | Whether the bot may ask Scan for a path: a versioned API path of at
+-- most 300 characters, and no step back up the tree.
+isScanPath :: Text -> Bool
+isScanPath path = T.length path <= 300 && matches scanPath path && not (".." `T.isInfixOf` path)
+
+-- | One line of plain characters and percent codes. No code stands for a
+-- dot or a percent sign, so that no step up the tree is hidden in one.
 scanPath :: Regex
-scanPath = regex "^/v[0-9]/[\\w\\-./:%]{1,300}$"
+scanPath = regex "\\A/v[0-9]/(?:[A-Za-z0-9_./:-]|%(?!2[5Ee])[0-9A-Fa-f]{2})+\\z"
 
 -- | One GET of a Scan answer, as JSON.
 scanAnswer :: Http -> Maybe Text -> Text -> IO (Either Text Value)
 scanAnswer http base path
-  | not (matches scanPath path) || ".." `T.isInfixOf` path =
-      pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
+  | not (isScanPath path) = pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
   | otherwise = case base of
       Nothing -> pure (Left "Scan is not configured for this review")
       Just url -> do
-        answer <- httpGet http (T.dropWhileEnd (== '/') url <> path)
+        answer <- httpGet http (url <> path)
         pure $ case answer of
           Left why -> Left ("the Scan request to " <> path <> " failed: " <> why)
           Right response
@@ -210,26 +281,31 @@ scanAnswer http base path
 
 -- Logs -------------------------------------------------------------------
 
+-- | The names of the runs' logs that the run folder holds with the sha256
+-- the host signed. In GitHub Actions the folder has them from the artifact
+-- @dfreview-sandbox@, which keeps only the logs the sandbox job could
+-- fetch with that sha256.
+keptLogs :: FilePath -> [RunRecord] -> IO [Text]
+keptLogs runFolder runs = map logName <$> filterM (fmap isJust . signedLog runFolder) (mapMaybe recordLog runs)
+
 -- | The bytes of a run's log, when a run record names that log and the
 -- file has the sha256 the host signed for it.
-logAnswer :: FilePath -> Facts -> Text -> IO (Maybe Text)
-logAnswer runFolder facts name = case namedLogs of
-  [] -> pure Nothing
-  logFile : _ -> do
-    let fileName = T.unpack name
-        path = runFolder </> "logs" </> fileName
-    if takeFileName fileName /= fileName || fileName `elem` [".", ".."]
-      then pure Nothing
-      else do
-        present <- doesFileExist path
-        if not present
-          then pure Nothing
-          else do
-            outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
-            pure $ case outcome of
-              Left (_ :: IOException) -> Nothing
-              Right bytes
-                | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
-                | otherwise -> Nothing
+logAnswer :: FilePath -> [RunRecord] -> Text -> IO (Maybe Text)
+logAnswer runFolder runs name =
+  maybe (pure Nothing) (signedLog runFolder) (find ((== name) . logName) (mapMaybe recordLog runs))
+
+-- | The bytes of a log in the run folder, when the file has the sha256 the
+-- host signed for it.
+signedLog :: FilePath -> LogFile -> IO (Maybe Text)
+signedLog runFolder logFile
+  | takeFileName fileName /= fileName || fileName == "." || fileName == ".." = pure Nothing
+  | otherwise = do
+      outcome <- try (BS.readFile path)
+      pure $ case outcome of
+        Left (_ :: IOException) -> Nothing
+        Right bytes
+          | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
+          | otherwise -> Nothing
   where
-    namedLogs = [lf | record <- factsRuns facts, Just lf <- [recordLog record], logName lf == name]
+    fileName = T.unpack (logName logFile)
+    path = runFolder </> "logs" </> fileName

@@ -4,20 +4,25 @@ module Dfreview.Types.Evidence
   ( -- * The model's map from criteria to report lines
     MapStatus (..)
   , Mapping (..)
+  , DroppedAsk (..)
   , EvidenceMap (..)
 
     -- * What code decides
   , ItemState (..)
   , CheckedItem (..)
   , CriterionState (..)
+  , needsEvidence
   , CriterionEvidence (..)
   , Completeness (..)
   , missingItems
+  , alsoAskedItems
+  , undecidedItems
+  , noReportFound
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Text (Text)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
 import Dfreview.Types.Claim (VerifiedClaim)
 import GHC.Generics (Generic)
 
@@ -49,21 +54,36 @@ data Mapping = Mapping
 instance ToJSON Mapping where toJSON = genericToJSON (recordOptions "mapping")
 instance FromJSON Mapping where parseJSON = genericParseJSON (recordOptions "mapping")
 
+-- | An item of the checklist that the model found the report need not add,
+-- and the claims that show why.
+data DroppedAsk = DroppedAsk
+  { droppedItem :: Text
+  , droppedClaims :: [Text]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON DroppedAsk where toJSON = genericToJSON (recordOptions "dropped")
+instance FromJSON DroppedAsk where parseJSON = genericParseJSON (recordOptions "dropped")
+
 data EvidenceMap = EvidenceMap
   { evidenceMapFinished :: Bool
   -- ^ The pass ended by its own @finish@. Only then does a criterion with
   -- no mapping count as one with no evidence.
   , evidenceMapMappings :: [Mapping]
   , evidenceMapClaims :: [VerifiedClaim]
+  , evidenceMapDropped :: [DroppedAsk]
+  -- ^ Each cites its own claims, so it counts also when the pass did not
+  -- finish.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON EvidenceMap where toJSON = genericToJSON (recordOptions "evidenceMap")
-instance FromJSON EvidenceMap where parseJSON = genericParseJSON (recordOptions "evidenceMap")
+instance FromJSON EvidenceMap where parseJSON = genericParseJSON (recordOptions "evidenceMap") . emptyWhenMissing "dropped"
 
 -- | The state of one item of the evidence checklist.
 data ItemState
-  = Present
+  = -- | The report gives it, or the model showed that it need not.
+    Present
   | Missing
   | -- | Code could not tell either way.
     NotDecided
@@ -102,10 +122,17 @@ data CriterionState
   | -- | The criterion only says how the Fund decides, so nothing is
     -- delivered for it.
     Process
+  | -- | The criterion only asks for the milestone's deliverables, and each
+    -- of them has a state of its own.
+    Restated
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CriterionState where toJSON = genericToJSON (enumOptions "" '_')
 instance FromJSON CriterionState where parseJSON = genericParseJSON (enumOptions "" '_')
+
+-- | Whether a criterion in this state asks for evidence of its own.
+needsEvidence :: CriterionState -> Bool
+needsEvidence state = state /= Process && state /= Restated
 
 data CriterionEvidence = CriterionEvidence
   { criterionEvidenceItem :: Text
@@ -133,3 +160,18 @@ instance FromJSON Completeness where parseJSON = genericParseJSON (recordOptions
 -- complete when there are none.
 missingItems :: Completeness -> [CheckedItem]
 missingItems c = [item | item <- completenessItems c, checkedState item == Missing, checkedBlocks item]
+
+-- | The missing items that do not stop the review.
+alsoAskedItems :: Completeness -> [CheckedItem]
+alsoAskedItems c = [item | item <- completenessItems c, checkedState item == Missing, not (checkedBlocks item)]
+
+-- | The items that would stop the review if they were missing, and that code
+-- left undecided. EC-G2 is left out: it waits for the evidence map, and the
+-- comment says so itself.
+undecidedItems :: Completeness -> [CheckedItem]
+undecidedItems c = [item | item <- completenessItems c, checkedState item == NotDecided, checkedBlocks item, checkedId item /= "EC-G2"]
+
+-- | What the evidence check says of an issue on which nobody posted a
+-- delivery report.
+noReportFound :: Text
+noReportFound = "No delivery report was found on this issue, so there is no evidence to check yet."

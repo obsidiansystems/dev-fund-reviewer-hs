@@ -26,6 +26,9 @@ module Dfreview.Host.Admin.Check.Rows
   , inputDropRow
   , routesRow
   , publishedPortsRow
+
+    -- * The disk
+  , diskRow
   ) where
 
 import Data.Char (isDigit)
@@ -189,3 +192,17 @@ publishedPortsRow = \case
   Just listing ->
     let published = take 3 [line | line <- T.lines listing, T.isPrefixOf ownedPrefix line, T.isInfixOf "->" line]
      in need "published ports" (if null published then "none of a dfr- container" else T.intercalate "; " published) (null published)
+
+-- | The disk under the folder of sessions. A session reserves the whole of
+-- its own disk when it starts, so a host with less than that free runs
+-- nothing. The input is the size of that disk in GiB, and what
+-- @df --block-size=1 --output=avail@ prints: a heading and a number of
+-- bytes.
+diskRow :: FilePath -> Int -> Text -> Row
+diskRow folder size printed =
+  need ("free disk (" <> T.pack folder <> ")") (maybe "unknown" gib free <> " (a session takes " <> gib size <> ")") (maybe False (>= size) free)
+  where
+    free = case mapMaybe (readMaybe . T.unpack) (T.words printed) of
+      [bytes] -> Just (bytes `div` 2 ^ (30 :: Int))
+      _ -> Nothing
+    gib n = T.pack (show n) <> " GiB"

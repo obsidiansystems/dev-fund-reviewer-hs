@@ -6,29 +6,38 @@ module Dfreview.Checks.Attestations
   ( Attestation (..)
   , findAttestations
   , attestationChecks
+  , LinkedRun (..)
+  , linkedRuns
   , CiRun (..)
   , runVerdict
+  , runVerdicts
   , commitVerdict
+  , isDelivered
   , missingCheck
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.Either (partitionEithers)
+import Data.List (find, nub)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
+import Dfreview.Checks.Names (holdsWord)
 import Dfreview.Checks.Repos (sameRepo)
-import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, looksLikeTestLog, testSource)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
-import Dfreview.Markdown (Link (..), codeBlocks, links, ownText)
-import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Workspace (workspaceSearch)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), describeError, getComment, getComments, getIssue, getPull, ghGet)
+import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
+import Dfreview.Regex (Regex, capture, filledGroups, matches, regex, regexI)
+import Dfreview.Text (isAre, mentioned, plural, sentenceList)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
+import Dfreview.Types.Milestone (Context (..), NamedCommit (..), ReportComment (..), Target (..))
+import Dfreview.Types.Run (runUrl)
+import Dfreview.Workspace (workspaceRead)
 
 -- | A link the report presents as an attestation, with the account it names.
 data Attestation = Attestation
@@ -55,7 +64,7 @@ findAttestations text = nub . concatMap attestationOf . filter linkedItem
           | matches attestationWords (contextOf link) ->
               [Attestation{attestationUrl = linkUrl link, attestationLogin = login, attestationLine = linkLine link}]
         _ -> []
-    contextOf link = linkLabel link <> " " <> lineAt text (linkLine link)
+    contextOf link = linkLabel link <> " " <> lineOfLink text link
 
 isItemLink :: LinkKind -> Bool
 isItemLink kind = case kind of
@@ -70,19 +79,10 @@ attestationWords =
     "\\b(attest\\w*|testimon\\w*|endors\\w*|confirm\\w*|feedback from|letters? of support|LOIs?)\\b"
 
 namedLogin :: Text -> Maybe Text
-namedLogin context =
-  case allCaptures loginRe context of
-    ((login : _) : _) -> Just login
-    _ -> Nothing
+namedLogin = capture loginRe
 
 loginRe :: Regex
 loginRe = regex "(?<![\\w./@])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)"
-
-lineAt :: Text -> Int -> Text
-lineAt text number =
-  case drop (max 0 (number - 1)) (T.splitOn "\n" text) of
-    (line : _) -> line
-    [] -> ""
 
 -- | The attestation and test-log checks of the delivery.
 attestationChecks :: CheckInput -> IO [Check]
@@ -100,33 +100,43 @@ attestationsOf input =
 
 attestationCheck :: CheckInput -> Attestation -> IO Check
 attestationCheck input attestation = do
-  author <- authorOf input (classifyLink (attestationUrl attestation))
-  pure $ case author of
-    Left GhNotFound ->
-      (finding input "AT-ATTEST" attestation Unverified "the comment could not be read: GitHub does not have it")
-        { checkCode = Just Absent
-        }
-    Left err -> finding input "AT-ATTEST" attestation Unverified ("the comment could not be read: " <> describeError err)
-    Right actual
-      | T.toLower actual == T.toLower (attestationLogin attestation) ->
-          finding
-            input
-            "AT-ATTEST"
-            attestation
-            Pass
-            ("The comment is by @" <> actual <> ", the account the delivery report names.")
-      | otherwise ->
-          finding
-            input
-            "AT-ATTEST"
-            attestation
-            Fail
-            ( "The delivery report names @"
-                <> attestationLogin attestation
-                <> ", but the comment is by @"
-                <> actual
-                <> "."
-            )
+  answer <- postedBy (inputGitHub input) attestation
+  pure $ case answer of
+    Left GhNotFound -> (unread "GitHub does not have it"){checkCode = Just Absent}
+    Left err -> unread (describeError err)
+    Right posted -> uncurry verdict (attestationVerdict (inputGrantees input) attestation posted)
+  where
+    verdict = finding input "AT-ATTEST" attestation
+    unread why = verdict Unverified ("the linked comment or thread could not be read: " <> why)
+
+-- | Whether the account the report names posted what an attestation links,
+-- given the grantee's logins. One comment by another account fails. A thread
+-- without that account is unverified, since not all of a thread is read,
+-- such as the reviews of a pull request. An account of the grantee's own is
+-- no third party.
+attestationVerdict :: [Text] -> Attestation -> Posted -> (Status, Text)
+attestationVerdict grantees attestation = \case
+  OneComment author
+    | isNamed attestation author -> byNamed ("The comment is by @" <> author)
+    | otherwise -> (Fail, reportNames (named <> ", but the comment is by @" <> author <> "."))
+  WholeThread opener commenters
+    | isNamed attestation opener -> byNamed ("The linked thread was opened by @" <> opener)
+    | Just commenter <- find (isNamed attestation) commenters ->
+        byNamed ("A comment in the linked thread is by @" <> commenter)
+    | otherwise ->
+        (Unverified, reportNames (named <> ", but the linked thread was opened by @" <> opener <> ", and no comment by " <> named <> " was found in it."))
+  where
+    named = "@" <> attestationLogin attestation
+    byNamed posted
+      | any (isNamed attestation) grantees =
+          (Unverified, sentence <> ", but that account is one of the grantee's own.")
+      | otherwise = (Pass, sentence <> ".")
+      where
+        sentence = posted <> ", the account the delivery report names"
+
+-- | Whether a login is the account the report names, in any letter case.
+isNamed :: Attestation -> Text -> Bool
+isNamed attestation login = T.toLower login == T.toLower (attestationLogin attestation)
 
 finding :: CheckInput -> Text -> Attestation -> Status -> Text -> Check
 finding input rule attestation status detail =
@@ -135,16 +145,37 @@ finding input rule attestation status detail =
     , checkLine = Just (attestationLine attestation)
     }
 
-authorOf :: CheckInput -> LinkKind -> IO (Either GhError Text)
-authorOf input kind = case kind of
-  LinkIssue repo number -> fmap issueAuthor <$> getIssue (inputGitHub input) repo number
-  LinkPull repo number -> fmap pullAuthor <$> getPull (inputGitHub input) repo number
-  LinkIssueComment repo ident -> do
-    answer <-
-      ghGet (inputGitHub input) ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
-        :: IO (Either GhError Comment)
-    pure (commentAuthor <$> answer)
+-- | Who posted what an attestation links.
+data Posted
+  = -- | The author of the one comment it links.
+    OneComment Text
+  | -- | Who opened the issue or the pull request it links, and who commented
+    -- there.
+    WholeThread Text [Text]
+
+-- | Read from GitHub who posted what an attestation links. The comments of a
+-- thread are read only when another account than the report names opened it.
+postedBy :: GitHub -> Attestation -> IO (Either GhError Posted)
+postedBy gh attestation = case classifyLink url of
+  LinkIssue repo number -> getIssue gh repo number >>= thread repo number . fmap issueAuthor
+  LinkPull repo number -> case filledGroups reviewComment url of
+    [ident] -> oneComment (ghGet gh ("repos/" <> repo <> "/pulls/comments/" <> ident))
+    _ -> getPull gh repo number >>= thread repo number . fmap pullAuthor
+  LinkIssueComment repo ident -> oneComment (getComment gh repo ident)
   _ -> pure (Left (GhFailed "the link is not a comment this check reads"))
+  where
+    url = attestationUrl attestation
+    oneComment answer = fmap (OneComment . commentAuthor) <$> answer
+    thread repo number = \case
+      Right opener
+        | not (isNamed attestation opener) ->
+            fmap (WholeThread opener . map commentAuthor) <$> getComments gh repo number
+      answer -> pure ((`WholeThread` []) <$> answer)
+
+-- | The id of a comment on a line of a pull request, at the end of its link
+-- from the conversation or from the changed files.
+reviewComment :: Regex
+reviewComment = regex "#(?:discussion_)?r([0-9]+)$"
 
 -- | The test runs of the delivery report, held to the delivered commits
 -- and to the delivered test code: each fenced block that reads as test
@@ -152,20 +183,49 @@ authorOf input kind = case kind of
 -- the one GitHub records for it, so a posted log that names no commit is
 -- held to the commits of the runs its comment links.
 traceChecks :: CheckInput -> IO [Check]
-traceChecks input = concat <$> mapM commentTrace (contextDelivery (inputContext input))
+traceChecks input = do
+  (linked, logs) <- unzip <$> traverse commentTrace comments
+  tests <- testChecks input (concatMap snd comments)
+  pure (runVerdicts rules targets unresolved (concat linked) <> concat logs <> tests)
   where
     rules = inputRules input
     targets = contextTargets (inputContext input)
-    commentTrace comment = do
-      let text = ownText (reportBody comment)
-          linked = take 10 (nub [(run, linkLine link) | link <- links text, Just run <- [ciRunOf (linkUrl link)]])
-      runs <- mapM (\(run, line) -> (,,) run line <$> readRun input run) linked
-      let runCommits = nub [T.toLower (ciHeadSha run) | (_, _, Right run) <- runs]
-      logs <-
-        mapM
-          (traceCheck input runCommits)
-          [block | block <- codeBlocks text, looksLikeTestLog (snd block)]
-      pure ([runVerdict rules targets (inputUnresolved input) run line answer | (run, line, answer) <- runs] <> concat logs)
+    unresolved = inputUnresolved input
+    -- the text of each comment, with the test logs in it
+    comments = [(text, logBlocks text) | comment <- contextDelivery (inputContext input), let text = ownText (reportBody comment)]
+    -- the runs that a comment links, each with GitHub's answer, and the
+    -- verdicts on its test logs
+    commentTrace (text, blocks) = do
+      let linked = take 10 (linkedRuns text)
+      answers <- mapM (readRun input) linked
+      let runCommits = nubOrd [ciHeadSha run | Right run <- answers]
+          logs = [commitVerdict rules line targets unresolved (logCommits block) runCommits | (line, block) <- blocks]
+      pure (zip linked answers, logs)
+
+-- | An Actions run that a comment links.
+data LinkedRun = LinkedRun
+  { linkedRepo :: Text
+  , linkedId :: Int
+  , linkedLine :: Int
+  -- ^ The first line of the comment that links it.
+  }
+  deriving stock (Eq, Show)
+
+-- | The Actions runs a comment links, each once, whatever the letter case of
+-- its repository's name.
+linkedRuns :: Text -> [LinkedRun]
+linkedRuns text =
+  nubOrdOn
+    (\run -> (T.toLower (linkedRepo run), linkedId run))
+    [ LinkedRun{linkedRepo = repo, linkedId = ident, linkedLine = linkLine link}
+    | link <- links text
+    , Just (repo, ident) <- [ciRunOf (linkUrl link)]
+    ]
+
+-- | The code blocks of a comment that read as test output, each with its
+-- first line.
+logBlocks :: Text -> [(Int, Text)]
+logBlocks = filter (looksLikeTestLog . snd) . codeBlocks
 
 -- | What GitHub records of an Actions run: the commit it ran at, and how
 -- it ended (@success@, @failure@ and so on; nothing while it runs).
@@ -181,55 +241,85 @@ instance FromJSON CiRun where
     conclusion <- o .:? "conclusion"
     pure CiRun{ciHeadSha = sha, ciConclusion = conclusion}
 
-readRun :: CheckInput -> (Text, Int) -> IO (Either GhError CiRun)
-readRun input (repo, ident) = ghGet (inputGitHub input) ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+readRun :: CheckInput -> LinkedRun -> IO (Either GhError CiRun)
+readRun input run = ghGet (inputGitHub input) (ciRunPath (linkedRepo run) (linkedId run))
 
+-- | Whether a commit, full or short, is one of the delivered commits.
 isDelivered :: [Target] -> Text -> Bool
-isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
+isDelivered targets sha = any (\target -> isShortOf (targetSha target) sha) targets
+
+-- | What to say of the first of these commits that the report names beside a
+-- delivered one, by the report's words for it, such as an earlier release.
+alsoNamed :: [Target] -> [Text] -> Maybe Text
+alsoNamed targets commits =
+  listToMaybe
+    [ namedHow named <> ", which the delivery report names beside the delivered version"
+    | sha <- commits
+    , named <- concatMap targetAlsoNamed targets
+    , isShortOf (namedSha named) sha
+    ]
+
+-- | Whether a commit, full or short, is the one with this full hash.
+isShortOf :: Text -> Text -> Bool
+isShortOf full sha = T.toLower sha `T.isPrefixOf` T.toLower full
+
+-- | The verdicts on the Actions runs that the report links, each run with
+-- GitHub's answer. A report may link the run of a merged pull request, or in
+-- an earlier comment that of an earlier commit, beside the run of the
+-- delivered commit. So when a run of a repository passed, another run of it
+-- does not fail only because it ran at another commit.
+runVerdicts :: Rules -> [Target] -> [Text] -> [(LinkedRun, Either GhError CiRun)] -> [Check]
+runVerdicts rules targets unresolved answered = map besideOthers judged
+  where
+    judged = [(run, uncurry (runVerdict rules targets unresolved) run) | run <- answered]
+    passed = [linkedRepo linked | ((linked, _), verdict) <- judged, checkStatus verdict == Pass]
+    besideOthers ((linked, answer), verdict)
+      | checkStatus verdict == Fail
+      , Right run <- answer
+      , not (isDelivered targets (ciHeadSha run))
+      , any (sameRepo (linkedRepo linked)) passed =
+          verdict{checkStatus = Unverified, checkDetail = checkDetail verdict <> " Another linked run of the repository succeeded at one."}
+      | otherwise = verdict
 
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
--- run of one of the unresolved repositories may have run at the commit that
--- could not be looked up, so it does not fail.
-runVerdict :: Rules -> [Target] -> [Text] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
-runVerdict rules targets unresolved (repo, ident) line answer =
-  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just url}
+-- run of a repository whose delivered commit is not known may have run at
+-- that commit, so it does not fail, nor does an unfinished run at a known
+-- one. A run at another version the report names shows that version and not
+-- the delivered one, so it neither passes nor fails.
+runVerdict :: Rules -> [Target] -> [Text] -> LinkedRun -> Either GhError CiRun -> Check
+runVerdict rules targets unresolved linked answer =
+  (check rules "AT-TRACE" status url detail){checkLine = Just (linkedLine linked), checkUrl = Just url}
   where
-    url = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show ident)
+    repo = linkedRepo linked
+    url = runUrl repo (linkedId linked)
     (status, detail) = case answer of
       Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
       Right run
         | null targets ->
-            (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and no delivered commit is known.")
-        | not (isDelivered targets (ciHeadSha run))
-        , any (sameRepo repo) unresolved ->
-            (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and the delivered commit of " <> repo <> " is not known.")
-        | not (isDelivered targets (ciHeadSha run)) ->
-            (Fail, "GitHub records that the linked CI run ran at commit " <> short run <> ", which is not a delivered commit.")
-        | ciConclusion run == Just "success" ->
-            (Pass, "GitHub records that the linked CI run ran at commit " <> short run <> ", a delivered commit, and succeeded.")
+            (Unverified, atCommit <> ", and no delivered commit is known.")
+        | isDelivered targets (ciHeadSha run) ->
+            (delivered, atCommit <> ", a delivered commit, " <> ending)
+        | any (sameRepo repo) unresolved ->
+            (Unverified, atCommit <> ", and the delivered commit of " <> repo <> " is not known.")
+        | Just version <- alsoNamed targets [ciHeadSha run] ->
+            (Unverified, ranAt version <> ", " <> ending)
         | otherwise ->
-            ( Fail
-            , "GitHub records that the linked CI run ran at commit "
-                <> short run
-                <> ", a delivered commit, but "
-                <> maybe "it has not finished." (\c -> "it ended as \"" <> c <> "\".") (ciConclusion run)
-            )
-    short = T.take 12 . ciHeadSha
-
-traceCheck :: CheckInput -> [Text] -> (Int, Text) -> IO [Check]
-traceCheck input runCommits (blockLine, blockText) = do
-  let targets = contextTargets (inputContext input)
-      commitCheck = commitVerdict (inputRules input) blockLine targets (inputUnresolved input) (logCommits blockText) runCommits
-      testNames = take 50 (logTests blockText)
-      unread = unreadRepos (deliveredTrees input) (inputUnresolved input)
-  missing <- missingTests input targets testNames
-  pure (commitCheck : missingCheck (inputRules input) blockLine unread missing)
+            (Fail, atCommit <> ", which is not a delivered commit.")
+        where
+          atCommit = ranAt ("commit " <> T.take 12 (ciHeadSha run))
+          -- the verdict on a run at a delivered commit, and how any run ended
+          (delivered, ending) = case ciConclusion run of
+            Just "success" -> (Pass, "and succeeded.")
+            Just how -> (Fail, "but it ended as \"" <> how <> "\".")
+            Nothing -> (Unverified, "but it has not finished.")
+    ranAt place = "GitHub records that the linked CI run ran at " <> place
 
 -- | Whether a test log belongs to a delivered commit: one of the commits
 -- it names or, when it names none, one of the commits GitHub records for
--- the CI runs linked beside it. While a repository is unresolved, another
--- commit may be its delivered one.
+-- the CI runs linked beside it. A log at another version the report names
+-- neither passes nor fails, as a run at one does not. While a repository is
+-- unresolved, another commit may be its delivered one.
 commitVerdict :: Rules -> Int -> [Target] -> [Text] -> [Text] -> [Text] -> Check
 commitVerdict rules line targets unresolved named runCommits =
   (check rules "AT-TRACE" status "Test log" detail){checkLine = Just line}
@@ -241,31 +331,73 @@ commitVerdict rules line targets unresolved named runCommits =
       _ | null commits -> (Unverified, "The posted test log names no commit.")
       _ | null targets -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and no delivered commit is known.")
       commit : _ -> (Pass, subject <> "commit " <> T.take 12 commit <> ", which is a delivered commit.")
+      [] | Just version <- alsoNamed targets commits -> (Unverified, subject <> version <> ".")
       [] | not (null unresolved) -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and the delivered commit of " <> sentenceList unresolved <> " is not known.")
       [] ->
         ( Fail
         , subject
             <> sentenceList (map (T.take 12) commits)
             <> ", which "
-            <> (if length commits == 1 then "is" else "are")
+            <> isAre (length commits)
             <> " not a delivered commit."
         )
 
-missingTests :: CheckInput -> [Target] -> [Text] -> IO [Text]
-missingTests input targets names = fmap concat (mapM missingOne names)
+-- | The tests that these posted logs ('logBlocks') list, held to the
+-- delivered files that can define one ('testSource'). Each file is read once
+-- for all logs, and none when no log lists a test. With no delivered commit
+-- there is no code to hold a test to, so nothing is said.
+testChecks :: CheckInput -> [(Int, Text)] -> IO [Check]
+testChecks input blocks
+  | null (contextTargets (inputContext input)) = pure []
+  | otherwise = do
+      (partlyRead, sources) <-
+        partitionEithers
+          <$> sequence
+            [ maybe (Left repo) Right <$> workspaceRead (inputWorkspace input) repo path
+            | not (all (null . snd) logs)
+            , (target, Just files) <- trees
+            , let repo = targetRepo target
+            , path <- files
+            , testSource path
+            ]
+      -- a file that could not be read may define a test too
+      let unread = nubOrd (unreadRepos trees (inputUnresolved input) <> partlyRead)
+      pure (concatMap (ofLog unread sources) logs)
   where
-    workspace = inputWorkspace input
-    missingOne name = do
-      let ident = testIdent name
-      if T.null ident || null targets
-        then pure []
-        else do
-          found <- fmap or (mapM (\target -> fmap (not . null) (workspaceSearch workspace (targetRepo target) ident)) targets)
-          pure [name | not found]
+    rules = inputRules input
+    trees = deliveredTrees input
+    logs = [(line, logTests block) | (line, block) <- blocks]
+    ofLog unread sources (line, names) =
+      missingCheck rules line unread (undefinedTests sources (take testsLookedUp names))
+        <> unreadTests rules line names
+
+-- | The most tests of one posted log that are looked up in the delivered
+-- code.
+testsLookedUp :: Int
+testsLookedUp = 50
+
+-- | The tests that none of these files defines ('definedBy').
+undefinedTests :: [Text] -> [Text] -> [Text]
+undefinedTests sources = filter (not . any held . definedBy)
+  where
+    held word = any (holdsWord word) sources
+
+-- | The check of a log's tests that were not looked up, given the names it
+-- lists: those after the first 'testsLookedUp', or all tests when no name
+-- could be read.
+unreadTests :: Rules -> Int -> [Text] -> [Check]
+unreadTests rules line names
+  | null names = [unread "No test name could be read in the posted test log."]
+  | count > testsLookedUp = [unread ("The test log lists " <> plural count "test" <> onlyFirst)]
+  | otherwise = []
+  where
+    count = length names
+    onlyFirst = ", and only the first " <> T.pack (show testsLookedUp) <> " were looked up in the delivered code."
+    unread detail = (check rules "AT-TRACE" Unverified "Tests not looked up" detail){checkLine = Just line}
 
 -- | The tests a log lists that the delivered code does not define. While a
--- delivered tree could not be read, such a test may be defined there, so
--- the check is unverified.
+-- delivered tree, or a file of one, was not read, such a test may be
+-- defined there, so the check is unverified.
 missingCheck :: Rules -> Int -> [Text] -> [Text] -> [Check]
 missingCheck _ _ _ [] = []
 missingCheck rules line unread missing =
@@ -276,7 +408,7 @@ missingCheck rules line unread missing =
         "Test names"
         ( "The test log names tests that the delivered code "
             <> notDefined
-            <> sentenceList (take 8 missing)
+            <> mentioned missing
             <> ending
         )
     )
@@ -286,4 +418,5 @@ missingCheck rules line unread missing =
   where
     (status, notDefined, ending)
       | null unread = (Fail, "does not define: ", ".")
-      | otherwise = (Unverified, "that was read does not define: ", "; the delivered code of " <> sentenceList unread <> " could not be read.")
+      | otherwise =
+          (Unverified, "that was read does not define: ", "; the review did not read all the delivered code of " <> sentenceList unread <> ".")

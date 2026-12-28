@@ -7,7 +7,9 @@
 module Dfreview.Json
   ( -- * Generic options
     recordOptions
+  , emptyWhenMissing
   , enumOptions
+  , enumWord
 
     -- * Enumerations named by a function
   , enumToJSON
@@ -25,7 +27,7 @@ module Dfreview.Json
   ) where
 
 import Crypto.Hash (Digest, SHA1, SHA256, hash)
-import Data.Aeson (FromJSON, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON, withText)
+import Data.Aeson (FromJSON, Key, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON, withText)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Encode.Pretty qualified as Pretty
 import Data.Aeson.Key qualified as Key
@@ -41,6 +43,7 @@ import Data.Char (isUpper, toLower)
 import Data.List (find, intersperse, sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Vector qualified as V
 
 -- | Options for a record whose fields all start with @prefix@:
@@ -52,6 +55,13 @@ recordOptions prefix =
     { fieldLabelModifier = lowerFirst . drop (length prefix)
     , omitNothingFields = True
     }
+
+-- | A record's JSON with an empty list for the named field when it has no
+-- such field, as in a file that a build older than the field wrote.
+emptyWhenMissing :: Key -> Value -> Value
+emptyWhenMissing field = \case
+  Object o -> Object (o <> KeyMap.singleton field (Array mempty))
+  other -> other
 
 -- | Options for an enumeration of nullary constructors, written as strings:
 -- @enumOptions "Gate" '-'@ turns @GateUnknown@ into @"unknown"@, and
@@ -74,6 +84,13 @@ enumToJSON nameOf = String . nameOf
 enumParseJSON :: (Bounded a, Enum a) => String -> (a -> Text) -> Value -> Parser a
 enumParseJSON what nameOf = withText what $ \name ->
   maybe (fail ("unknown " <> what <> " " <> T.unpack name)) pure (find ((== name) . nameOf) [minBound .. maxBound])
+
+-- | The word JSON writes for a value of an enumeration: @enumWord
+-- CannotVerify@ is @"cannot_verify"@. Any other value gives its JSON text.
+enumWord :: ToJSON a => a -> Text
+enumWord value = case toJSON value of
+  String word -> word
+  other -> TE.decodeUtf8Lenient (canonicalJson other)
 
 lowerFirst :: String -> String
 lowerFirst [] = []

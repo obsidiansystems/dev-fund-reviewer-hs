@@ -37,6 +37,7 @@ common shared
     , process
     , ram
     , scientific
+    , streaming-commons
     , tagsoup
     , tar
     , temporary
@@ -78,13 +79,16 @@ library
     Dfreview.Checks.Files
     Dfreview.Checks.Hidden
     Dfreview.Checks.Input
+    Dfreview.Checks.License
     Dfreview.Checks.Links
     Dfreview.Checks.Names
     Dfreview.Checks.OnChain
     Dfreview.Checks.Paths
     Dfreview.Checks.Report
     Dfreview.Checks.Repos
+    Dfreview.Checks.TestReads
     Dfreview.Checks.Trace
+    Dfreview.Checks.Unfinished
     Dfreview.Checks.Url
     Dfreview.Checks.Usage
     Dfreview.Checks.Versions
@@ -119,10 +123,10 @@ library
     Dfreview.Evidence.Signals.Assurances
     Dfreview.Evidence.Signals.Facts
     Dfreview.Evidence.Signals.Kinds
+    Dfreview.Evidence.Signals.Live
     Dfreview.Evidence.Signals.Report
     Dfreview.Fingerprint
     Dfreview.Gates
-    Dfreview.Gates.Board
     Dfreview.Gates.Champion
     Dfreview.Gates.Config
     Dfreview.Gates.Deps
@@ -145,6 +149,7 @@ library
     Dfreview.Host.Admin.EnvFile
     Dfreview.Host.Admin.Images
     Dfreview.Host.Admin.Iptables
+    Dfreview.Host.Admin.LocalnetOpen
     Dfreview.Host.Admin.LocalnetPull
     Dfreview.Host.Admin.Reap
     Dfreview.Host.Admin.Setup
@@ -182,6 +187,7 @@ library
     Dfreview.Markdown.Node
     Dfreview.Marks
     Dfreview.Marks.Issue
+    Dfreview.MonthlyTotals
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -195,12 +201,15 @@ library
     Dfreview.Post.Render.Checks
     Dfreview.Post.Render.Criteria
     Dfreview.Post.Render.Evidence
+    Dfreview.Post.Render.Fold
     Dfreview.Post.Render.Gates
     Dfreview.Post.Render.Header
     Dfreview.Post.Render.Notices
+    Dfreview.Post.Render.Quotes
     Dfreview.Post.Render.Runs
     Dfreview.Post.Render.Sentence
     Dfreview.Post.Render.Sources
+    Dfreview.Post.Render.Summary
     Dfreview.Process
     Dfreview.Registry
     Dfreview.Sandbox.Disk
@@ -208,6 +217,7 @@ library
     Dfreview.Sandbox.Images
     Dfreview.Sandbox.Localnet
     Dfreview.Sandbox.Localnet.Attach
+    Dfreview.Sandbox.Localnet.Health
     Dfreview.Sandbox.Localnet.Provision
     Dfreview.Sandbox.Localnet.Tree
     Dfreview.Sandbox.Names
@@ -218,18 +228,27 @@ library
     Dfreview.Sandbox.Output.Counts.Jvm
     Dfreview.Sandbox.Output.Counts.Skip
     Dfreview.Sandbox.Output.Counts.Summary
+    Dfreview.Sandbox.Output.Needs
+    Dfreview.Sandbox.Output.Reports
+    Dfreview.Sandbox.Output.Reports.Common
+    Dfreview.Sandbox.Output.Reports.Error
+    Dfreview.Sandbox.Output.Reports.Jvm
+    Dfreview.Sandbox.Output.Reports.NodeTest
     Dfreview.Sandbox.Plan
     Dfreview.Sandbox.Plan.Common
     Dfreview.Sandbox.Plan.Daml
     Dfreview.Sandbox.Plan.Go
     Dfreview.Sandbox.Plan.Jvm
     Dfreview.Sandbox.Plan.Node
+    Dfreview.Sandbox.Plan.Packages
     Dfreview.Sandbox.Plan.Python
     Dfreview.Sandbox.Plan.Rust
     Dfreview.Sandbox.Project
     Dfreview.Sandbox.Proxy
+    Dfreview.Sandbox.Proxy.Logs
     Dfreview.Sandbox.Session
     Dfreview.Sandbox.Session.Run
+    Dfreview.Sandbox.Session.Usage
     Dfreview.Sandbox.Shell
     Dfreview.Sandbox.Signing
     Dfreview.Sandbox.Templates
@@ -258,6 +277,7 @@ library
     Dfreview.Spec.Title
     Dfreview.Spec.Walk
     Dfreview.Spec.Wide
+    Dfreview.Steps
     Dfreview.Text.Letters
     Dfreview.Toml
     Dfreview.Trigger
@@ -267,7 +287,6 @@ library
     Dfreview.Trigger.Facts
     Dfreview.Trigger.History
     Dfreview.Trigger.Payload
-    Dfreview.Trigger.Status
     Dfreview.Types.Artifacts
     Dfreview.Types.Check
     Dfreview.Types.Claim
@@ -317,29 +336,48 @@ test-suite spec
     , dev-fund-reviewer
     , hspec
     , QuickCheck
+  -- as the programs are: without it no time limit ends a wait for a process
+  ghc-options:     -threaded
   other-modules:
+    Dfreview.Agent.BudgetSpec
+    Dfreview.Agent.Canned
     Dfreview.Agent.LoopSpec
+    Dfreview.Agent.ModelSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.TestModel
+    Dfreview.Agent.Tools.AnswersSpec
+    Dfreview.Agent.Tools.CommonSpec
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
+    Dfreview.Agent.WireSpec
     Dfreview.ArtifactSpec
     Dfreview.AsOfSpec
     Dfreview.Board.GitHub.AnswersSpec
+    Dfreview.Board.GitHubSpec
+    Dfreview.Board.TestAnswers
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec
+    Dfreview.Checks.CiSpec
     Dfreview.Checks.DeliveredSpec
     Dfreview.Checks.FilesSpec
     Dfreview.Checks.HiddenSpec
+    Dfreview.Checks.LicenseSpec
     Dfreview.Checks.LinksSpec
     Dfreview.Checks.NamesSpec
     Dfreview.Checks.OnChainSpec
     Dfreview.Checks.ReportSpec
     Dfreview.Checks.ReposSpec
+    Dfreview.Checks.TestInput
+    Dfreview.Checks.TestReadsSpec
+    Dfreview.Checks.UnfinishedSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
+    Dfreview.Config.LimitsSpec
+    Dfreview.Environment
+    Dfreview.EnvironmentSpec
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
@@ -358,33 +396,44 @@ test-suite spec
     Dfreview.Evidence.DecideSpec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
+    Dfreview.Evidence.TestAsk
     Dfreview.FingerprintSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
+    Dfreview.Gates.FactsSpec
     Dfreview.Gates.VoteSpec
+    Dfreview.GatesSpec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
+    Dfreview.Host.Admin.DownloadSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
     Dfreview.Host.Admin.LocalnetPullSpec
     Dfreview.Host.Admin.ReapSpec
     Dfreview.Host.Admin.SliceSpec
+    Dfreview.Host.ConfigSpec
     Dfreview.Host.OidcSpec
     Dfreview.Host.PlanSpec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
+    Dfreview.Host.RunSpec
     Dfreview.Host.TestKeys
+    Dfreview.HttpSpec
+    Dfreview.Job.AssessSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
+    Dfreview.Job.SandboxSpec
     Dfreview.Job.StartSpec
+    Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
+    Dfreview.MonthlyTotalsSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
     Dfreview.Post.EscapeSpec
@@ -394,17 +443,30 @@ test-suite spec
     Dfreview.Post.RenderSpec
     Dfreview.RegexSpec
     Dfreview.RegistrySpec
+    Dfreview.Sandbox.DiskSpec
     Dfreview.Sandbox.DockerSpec
     Dfreview.Sandbox.ImagesSpec
     Dfreview.Sandbox.LocalnetSpec
     Dfreview.Sandbox.Localnet.AttachSpec
+    Dfreview.Sandbox.Localnet.HealthSpec
     Dfreview.Sandbox.Localnet.ProvisionSpec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
     Dfreview.Sandbox.Output.CountsSpec
+    Dfreview.Sandbox.Output.NeedsSpec
+    Dfreview.Sandbox.Output.Reports.CommonSpec
+    Dfreview.Sandbox.Output.Reports.ErrorSpec
+    Dfreview.Sandbox.Output.Reports.JvmSpec
+    Dfreview.Sandbox.Output.Reports.NodeTestSpec
+    Dfreview.Sandbox.Output.ReportsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
+    Dfreview.Sandbox.Proxy.LogsSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.Session.RunSpec
+    Dfreview.Sandbox.Session.UsageSpec
+    Dfreview.Sandbox.SessionSpec
+    Dfreview.Sandbox.ShellSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
@@ -414,18 +476,34 @@ test-suite spec
     Dfreview.Spec.ScopeSpec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
+    Dfreview.SpecSpec
+    Dfreview.StandIn
+    Dfreview.StandInSpec
     Dfreview.StateSpec
+    Dfreview.StepsSpec
+    Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
+    Dfreview.Trigger.FactsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
+    Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
+    Dfreview.Types.ArtifactsSpec
+    Dfreview.Types.EvidenceSpec
     Dfreview.Types.FindingsSpec
+    Dfreview.Types.MilestoneSpec
+    Dfreview.Types.SandboxSpec
+    Dfreview.Types.TestMilestone
+    Dfreview.Verify.Claims.CommonSpec
+    Dfreview.Verify.Claims.RunsSpec
     Dfreview.Verify.ClaimsSpec
+    Dfreview.Verify.SourcesSpec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec
     Dfreview.Verify.WordingSpec
     Dfreview.Workspace.ArchiveSpec
     Dfreview.WorkspaceSpec
     Dfreview.Write.CheckSpec
+    Dfreview.Write.MainSpec

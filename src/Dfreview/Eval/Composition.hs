@@ -9,13 +9,16 @@ module Dfreview.Eval.Composition
   , Composition (..)
   , composition
   , meetsComposition
+  , countedLines
+  , sameIssueProblems
   , ranOnLocalnet
   , minOtherGrants
   , minLocalnet
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), decodeStrict', genericParseJSON, genericToJSON)
-import Data.List (sort)
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (group, partition, sort, sortOn)
 import Data.Maybe (isJust, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -36,13 +39,21 @@ minOtherGrants = 10
 minLocalnet :: Int
 minLocalnet = 3
 
--- | One milestone of a measurement.
+-- | The run of one issue of a measurement.
 data Measured = Measured
   { measuredIssue :: Int
+  , measuredMilestone :: Maybe Text
+  -- ^ The milestone key the frame, or else a ledger entry, gives the issue,
+  -- which its twins share; 'Nothing' when neither gives one.
   , measuredRevealed :: Bool
   -- ^ The grader's second sheet exists, so the milestone's lines are scored.
   , measuredLocalnet :: Bool
   -- ^ The bot ran at least one step of this milestone on a LocalNet.
+  , measuredStarter :: Maybe Text
+  -- ^ Who started the run, as its start records it.
+  , measuredTeamStaff :: Bool
+  -- ^ The start found the starter to be staff of either team, or did not
+  -- record whether they are.
   }
   deriving stock (Eq, Show)
 
@@ -51,12 +62,14 @@ data Composition = Composition
   { compositionOwn :: [Int]
   -- ^ Scored milestones of this grant.
   , compositionOther :: [Int]
-  -- ^ Scored milestones of other grants that count.
+  -- ^ Scored milestones of other grants that count, one issue for each.
   , compositionLocalnet :: [Int]
   -- ^ Those of the other grants' milestones with LocalNet steps the bot ran.
   , compositionNotCounted :: [Int]
-  -- ^ Scored milestones that are held out, or belong to another grant of
-  -- one of the two teams.
+  -- ^ Scored milestones that are held out, are one of the two teams' own
+  -- other than this grant's, or whose run staff of either team started,
+  -- names nobody who started it or does not record whether staff did, and
+  -- twins of a milestone that counts.
   , compositionUnrevealed :: [Int]
   -- ^ Milestones the grader has not yet seen the bot's lines of.
   , compositionProblems :: [Text]
@@ -72,15 +85,15 @@ meetsComposition :: Composition -> Bool
 meetsComposition = null . compositionProblems
 
 -- | The composition of a measurement, from this grant's own issues, the
--- issues of the two teams' other grants, and the held-out issues with
+-- issues of the two teams' own milestones, and the held-out issues with
 -- their twins ('Nothing' while there is no draw).
 composition :: Set Int -> Set Int -> Maybe (Set Int) -> [Measured] -> Composition
 composition own teams heldOut measured =
   Composition
-    { compositionOwn = ownScored
+    { compositionOwn = issuesOf ownScored
     , compositionOther = other
     , compositionLocalnet = localnet
-    , compositionNotCounted = notCounted
+    , compositionNotCounted = issuesOf (notCounted <> notByOutsider <> twins)
     , compositionUnrevealed = unrevealed
     , compositionProblems =
         [ "This milestone's own delivery is not among the scored milestones."
@@ -89,7 +102,7 @@ composition own teams heldOut measured =
           <> [ "Only "
                  <> plural (length other) "milestone"
                  <> " of other grants "
-                 <> wasWere (length other)
+                 <> byCount other "was" "were"
                  <> " scored; the Milestone 1 row needs at least "
                  <> T.pack (show minOtherGrants)
                  <> "."
@@ -102,17 +115,14 @@ composition own teams heldOut measured =
                  <> "."
              | length localnet < minLocalnet
              ]
-          <> [ numbers notCounted
-                 <> " "
-                 <> (if length notCounted == 1 then "does" else "do")
-                 <> " not count: held out, or a milestone of another grant of one of the two teams."
-             | not (null notCounted)
-             ]
+          <> notCounting notCounted "held out, or one of the two teams' own milestones"
+          <> notCounting notByOutsider "staff of either team started the run, the run names nobody who started it, or its start does not record whether staff did"
+          <> notCounting twins "another scored issue of the same milestone counts"
           <> [ numbers unrevealed
                  <> " "
-                 <> (if length unrevealed == 1 then "has" else "have")
+                 <> byCount unrevealed "has" "have"
                  <> " no second sheet yet, so "
-                 <> (if length unrevealed == 1 then "its" else "their")
+                 <> byCount unrevealed "its" "their"
                  <> " lines are not scored."
              | not (null unrevealed)
              ]
@@ -121,17 +131,48 @@ composition own teams heldOut measured =
              ]
     }
   where
-    scored = [m | m <- measured, measuredRevealed m]
-    unrevealed = sort [measuredIssue m | m <- measured, not (measuredRevealed m)]
+    (scored, notRevealed) = partition measuredRevealed measured
+    unrevealed = issuesOf notRevealed
     isOwn n = n `Set.member` own
-    excluded n = maybe False (Set.member n) heldOut || (n `Set.member` teams && not (isOwn n))
-    ownScored = sort [measuredIssue m | m <- scored, isOwn (measuredIssue m)]
-    counted = [m | m <- scored, not (isOwn (measuredIssue m)), not (excluded (measuredIssue m))]
-    other = sort (map measuredIssue counted)
-    localnet = sort [measuredIssue m | m <- counted, measuredLocalnet m]
-    notCounted = sort [measuredIssue m | m <- scored, not (isOwn (measuredIssue m)), excluded (measuredIssue m)]
-    wasWere n = if n == 1 then "was" else "were"
-    numbers ns = (if length ns == 1 then "Issue " else "Issues ") <> T.intercalate ", " (map (\n -> "#" <> T.pack (show n)) ns)
+    excluded n = maybe False (Set.member n) heldOut || n `Set.member` teams
+    (ownScored, notOwn) = partition (isOwn . measuredIssue) scored
+    (notCounted, allowed) = partition (excluded . measuredIssue) notOwn
+    -- the proposal counts no run that either team's staff started, and a
+    -- run that names nobody, or only an empty login, cannot show that no
+    -- staff started it
+    byOutsider m = maybe False (not . T.null) (measuredStarter m) && not (measuredTeamStaff m)
+    (countable, notByOutsider) = partition byOutsider allowed
+    -- one issue stands for each milestone: one with LocalNet steps where
+    -- there is one, so that the milestone keeps them
+    counted = nubOrdOn milestoneOf (sortOn (\m -> (not (measuredLocalnet m), measuredIssue m)) countable)
+    milestoneOf m = maybe (Left (measuredIssue m)) Right (measuredMilestone m)
+    twins = [m | m <- countable, measuredIssue m `notElem` other]
+    other = issuesOf counted
+    localnet = issuesOf [m | m <- counted, measuredLocalnet m]
+    notCounting ms why = [numbers (issuesOf ms) <> " " <> byCount ms "does" "do" <> " not count: " <> why <> "." | not (null ms)]
+    numbers ns = byCount ns "Issue " "Issues " <> T.intercalate ", " (map (\n -> "#" <> T.pack (show n)) ns)
+    -- the word for one, or else for any other number
+    byCount xs one several = if length xs == 1 then one else several
+
+-- | The issues of runs, the lowest number first.
+issuesOf :: [Measured] -> [Int]
+issuesOf = sort . map measuredIssue
+
+-- | Of the runs, each with its lines' counts, the counts the Milestone 1
+-- total adds up: those of the milestones the measurement counts.
+countedLines :: Composition -> [(Measured, a)] -> [a]
+countedLines made runs = [a | (m, a) <- runs, measuredIssue m `elem` counted]
+  where
+    counted = compositionOwn made <> compositionOther made
+
+-- | Why the runs cannot be scored together: each issue that more than one of
+-- them is of. The score takes one run folder for each issue, as a second
+-- would add the issue's lines again.
+sameIssueProblems :: [Measured] -> [Text]
+sameIssueProblems runs =
+  [ "more than one run folder is of issue " <> T.pack (show n) <> ", and the score takes one for each issue"
+  | (n : _ : _) <- group (issuesOf runs)
+  ]
 
 -- | Whether a test host's result shows a step that ran on a LocalNet: a
 -- run on that network that started and ended as a pass or a failure. A

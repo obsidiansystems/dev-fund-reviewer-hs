@@ -3,7 +3,8 @@
 -- | The checks step: resolve the delivered commits, unpack the delivered
 -- code, and run every code check. It receives a @ChecksInput@ assembled
 -- by the orchestrator and returns the assembled context, all check
--- results, and the notes produced here.
+-- results, the repositories whose code could not be read, and the notes
+-- produced here.
 module Dfreview.Job.Checks
   ( ChecksInput (..)
   , ChecksOutput (..)
@@ -11,10 +12,13 @@ module Dfreview.Job.Checks
   , deliveryCheck
   , specChecks
   , atGuess
+  , resolvedTargets
+  , pastLimitChecks
   ) where
 
-import Control.Exception (SomeException, displayException, try)
+import Control.Exception (SomeException, try)
 import Control.Monad (forM)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -27,24 +31,32 @@ import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (linkChecks)
 import Dfreview.Checks.Names (nameChecks)
 import Dfreview.Checks.OnChain (onChainChecks)
+import Dfreview.Checks.Report (unlinkedWords)
+import Dfreview.Checks.Unfinished (unfinishedChecks)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, sameRepo)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
 import Dfreview.Config (Root)
-import Dfreview.Config.Limits (ReadLimits)
+import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (day, plural, sentenceList)
+import Dfreview.Text (day, failureLine, mentioned, plural, sentenceList)
+import Dfreview.Types.Artifacts (UnreadRepo)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
   , IssueRef
+  , OtherComment
   , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
   , Target (..)
+  , reportAuthors
+  , reportTime
   )
+import Dfreview.Verify.Sources (configuredScan)
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
 
@@ -60,19 +72,27 @@ data ChecksInput = ChecksInput
   , ciIssueRef :: IssueRef
   , ciSpec :: Spec
   , ciReports :: [ReportComment]
+  , ciUnlinked :: [Text]
   , ciLaterComments :: [ReportComment]
+  , ciOthers :: [OtherComment]
   , ciRepos :: [Text]
+  , ciReposPastLimit :: [Text]
+  -- ^ The other delivered repositories, past the limit, which no check reads.
   , ciReportAt :: UTCTime
   , ciReportLinks :: [Text]
   , ciReportText :: Text
+  , ciAsOf :: Maybe UTCTime
+  -- ^ The cutoff, for a measurement of a past milestone.
   }
 
 -- | What the checks step returns: the assembled context (with resolved
--- targets), all check results with 'atGuess' applied, and the notes
+-- targets), all check results with 'atGuess' applied, the delivered
+-- repositories whose code could not be read, each with why, and the notes
 -- produced here.
 data ChecksOutput = ChecksOutput
   { coContext :: Context
   , coChecks :: [Check]
+  , coUnread :: [UnreadRepo]
   , coNotes :: [Text]
   }
 
@@ -82,9 +102,8 @@ data ChecksOutput = ChecksOutput
 collectChecks :: ChecksInput -> IO ChecksOutput
 collectChecks input = do
   rules <- loadRules (ciRoot input)
-  delivered <- forM (ciRepos input) (deliveredOf rules input)
-  let targets = [t | (t, _) <- delivered, not (T.null (targetSha t))]
-      msRefChecks = map snd delivered
+  (delivered, msRefChecks) <- unzip <$> forM (ciRepos input) (deliveredOf rules input)
+  let (targets, unresolved) = resolvedTargets delivered (ciReposPastLimit input)
   workspace <- openWorkspace (ciHttp input) (ciDir input </> "workspace") targets
   let context =
         Context
@@ -92,6 +111,7 @@ collectChecks input = do
           , contextSpec = ciSpec input
           , contextDelivery = ciReports input
           , contextLater = ciLaterComments input
+          , contextOthers = ciOthers input
           , contextTargets = targets
           }
       checkInput =
@@ -103,23 +123,48 @@ collectChecks input = do
           , inputContext = context
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
-          , inputUnresolved = [targetRepo t | (t, _) <- delivered, T.null (targetSha t), not (targetGuessed t)]
+          , inputUnresolved = unresolved
+          , inputAsOf = ciAsOf input
           }
   ioChecks <- readChecks checkInput
   let allChecks =
         msRefChecks
-          <> deliveryCheck (ciReports input)
+          <> pastLimitChecks rules (ciLimits input) (ciReposPastLimit input)
+          <> deliveryCheck (ciUnlinked input) (ciReports input)
           <> specChecks (ciSpec input)
           <> hiddenChecks checkInput
+          <> unfinishedChecks checkInput
           <> usageChecks checkInput
           <> ioChecks
-      notes = map problemNote (workspaceProblems workspace) <> guessNotes targets
   pure
     ChecksOutput
       { coContext = context
       , coChecks = map (atGuess targets) allChecks
-      , coNotes = notes
+      , coUnread = workspaceProblems workspace
+      , coNotes = guessNotes targets
       }
+
+-- | The delivered repositories whose delivered commit is known, which the
+-- checks read, and the names of the others ('inputUnresolved'): those of a
+-- citation that could not be looked up, those with no commit before the
+-- report that could be read, and the given ones past the limit.
+resolvedTargets :: [Target] -> [Text] -> ([Target], [Text])
+resolvedTargets delivered pastLimit = (targets, map targetRepo unresolved <> pastLimit)
+  where
+    (unresolved, targets) = partition (T.null . targetSha) delivered
+
+-- | MS-REF of the delivered repositories past the limit of a review: that it
+-- did not read them, and how many it reads.
+pastLimitChecks :: Rules -> ReadLimits -> [Text] -> [Check]
+pastLimitChecks rules limits pastLimit =
+  [ check rules "MS-REF" Unverified "Repositories not read" $
+      "The review reads at most "
+        <> T.pack (show (readReposPerReport limits))
+        <> " of the delivered repositories, so it did not read "
+        <> mentioned pastLimit
+        <> "."
+  | not (null pastLimit)
+  ]
 
 -- | A delivered repository with the commit the review takes as delivered,
 -- and its MS-REF check. A repository whose commit could not be resolved
@@ -138,8 +183,8 @@ readChecks input =
       [ run "MS-EVIDENCE" "Links of the delivery report" (linkChecks input)
       , run "MS-FILES" "Files, license and CI" (fileChecks input)
       , run "MS-VERSION" "Package versions" (versionChecks input)
-      , run "MS-NAMES" "Settings the README names" (nameChecks input)
-      , run "MS-ONCHAIN" "Update IDs" (onChainChecks input)
+      , run "MS-NAMES" "Settings the README and the report name" (nameChecks input)
+      , run "MS-ONCHAIN" "Update IDs" (onChainChecks input =<< configuredScan)
       , run "AT-ATTEST" "Attestations and test logs" (attestationChecks input)
       ]
   where
@@ -149,26 +194,35 @@ readChecks input =
         Right found -> found
         Left (problem :: SomeException) ->
           [ check (inputRules input) rule Unverified subject $
-              "These checks could not be run: " <> T.takeWhile (/= '\n') (T.pack (displayException problem))
+              "These checks could not be run: " <> failureLine problem
           ]
 
--- | MS-DELIVERY: the delivery report is posted on the milestone issue.
-deliveryCheck :: [ReportComment] -> [Check]
-deliveryCheck [] =
+-- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
+-- a report of the grantee set counts. Without one, the check names, as
+-- code, the accounts not linked to the grant that posted a report, in the
+-- words of the review's header. A report gives the day of its first comment,
+-- and those of its last comment and of its last edit when they are later.
+deliveryCheck :: [Text] -> [ReportComment] -> [Check]
+deliveryCheck unlinked [] =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Unverified
       , checkSubject = "Delivery report"
-      , checkDetail = "none found"
+      , checkDetail = noneFound
       , checkSeverity = Major
       , checkUrl = Nothing
       , checkLine = Nothing
       , checkCode = Nothing
       , checkAtGuess = False
       , checkTests = Nothing
+      , checkPackage = Nothing
       }
   ]
-deliveryCheck reports@(first : _) =
+  where
+    noneFound
+      | null unlinked = "none found"
+      | otherwise = "none found from an account linked to the grant; report by " <> unlinkedWords unlinked
+deliveryCheck _ reports@(first : _) =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Pass
@@ -176,17 +230,27 @@ deliveryCheck reports@(first : _) =
       , checkDetail =
           plural (length reports) "delivery comment"
             <> " by "
-            <> sentenceList (map reportAuthor reports)
-            <> ", first on "
-            <> day (reportCreatedAt first)
+            <> sentenceList (reportAuthors reports)
+            <> ", "
+            <> sentenceList (map (uncurry (<>)) days)
       , checkSeverity = Major
       , checkUrl = Just (reportUrl first)
       , checkLine = Nothing
       , checkCode = Nothing
       , checkAtGuess = False
       , checkTests = Nothing
+      , checkPackage = Nothing
       }
   ]
+  where
+    -- a day that several of these share is given as the first of them
+    days =
+      nubOrdOn
+        snd
+        [ ("first on ", day (reportCreatedAt first))
+        , ("last on ", day (maximum (map reportCreatedAt reports)))
+        , ("last edited on ", day (maximum (map reportTime reports)))
+        ]
 
 -- | MS-SPEC: the milestone's deliverables and acceptance criteria can be
 -- read, with how many of each and where they were read from.
@@ -204,7 +268,7 @@ specChecks spec
                 <> T.pack (show nAcceptance)
                 <> " acceptance "
                 <> (if nAcceptance == 1 then "criterion" else "criteria")
-                <> " of its own, read from "
+                <> ", read from "
                 <> source
           , checkSeverity = Minor
           , checkUrl = Nothing
@@ -212,6 +276,7 @@ specChecks spec
           , checkCode = Nothing
           , checkAtGuess = False
           , checkTests = Nothing
+          , checkPackage = Nothing
           }
       ]
   where
@@ -236,6 +301,7 @@ unverifiedSpec =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 -- | Whether a criterion is a deliverable: its id names one (D1, D2, ...).
@@ -244,19 +310,35 @@ isDeliverable (criterionId -> T.uncons -> Just (c, _)) = c == 'D' || c == 'd'
 isDeliverable _ = False
 
 -- | A check that failed at a commit the bot guessed says nothing sure of
--- the delivery: it is marked and turned unverified. A check names its
--- repository when the subject holds it; the checks of the delivered tree
--- name no repository, so they are marked when every target is a guess.
+-- the delivery: it is marked and turned unverified. A check of a guessed
+-- repository's tree has the repository as its subject up to a blank or a
+-- colon, as MS-CI's "acme/sdk CI at 0123456789ab" does, and a link check
+-- of a file or a folder in it has a link into it as its subject, as the
+-- check of a linked CI run has the run's address. The checks of a posted
+-- test log are marked when one target is a guess, as the log may be of that
+-- repository; the other checks of the delivered trees that name no
+-- repository are marked when every target is. A check of another
+-- repository, or of a pull request, a release or a package, was not made at
+-- the guessed commit, so its failure stands.
+-- MS-REF fails on what the report cites, not on the guessed commit, so
+-- its failure stands.
 atGuess :: [Target] -> Check -> Check
 atGuess targets c
   | checkStatus c /= Fail = c
   | checkAtGuess c = unverified c
-  | namesGuessedRepo = unverified c{checkAtGuess = True}
-  | checkRule c `elem` treeRules && everyTargetGuessed = unverified c{checkAtGuess = True}
+  | madeInGuessedRepo = unverified c{checkAtGuess = True}
+  | readsTree && everyTargetGuessed = unverified c{checkAtGuess = True}
   | otherwise = c
   where
+    readsTree = checkRule c `elem` treeRules
     guessed = [targetRepo t | t <- targets, targetGuessed t]
-    namesGuessedRepo = any (\repo -> T.toLower repo `T.isInfixOf` T.toLower (checkSubject c)) guessed
+    isGuessed repo = any (sameRepo repo) guessed
+    madeInGuessedRepo = case (checkRule c, classifyLink (checkSubject c)) of
+      ("MS-EVIDENCE", LinkBlob repo _ _) -> isGuessed repo
+      ("MS-EVIDENCE", LinkTree repo _ _) -> isGuessed repo
+      ("AT-TRACE", LinkActionRun repo _) -> isGuessed repo
+      ("AT-TRACE", _) -> not (null guessed)
+      _ -> readsTree && isGuessed (T.takeWhile (\char -> char /= ' ' && char /= ':') (checkSubject c))
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}
 
@@ -265,11 +347,6 @@ atGuess targets c
 treeRules :: [Text]
 treeRules = ["MS-FILES", "MS-LICENSE", "MS-CI", "MS-NAMES", "AT-TRACE"]
 
--- | Why a repository's delivered code could not be read.
-problemNote :: (Text, Text) -> Text
-problemNote (repo, why) =
-  "The delivered code of " <> repo <> " could not be read: " <> why
-
 -- | Why the review names repositories whose delivered version is not fixed.
 guessNotes :: [Target] -> [Text]
 guessNotes targets = case [targetRepo t | t <- targets, targetGuessed t] of
@@ -277,5 +354,7 @@ guessNotes targets = case [targetRepo t | t <- targets, targetGuessed t] of
   repos ->
     [ "The delivered version of "
         <> sentenceList repos
-        <> " is not fixed by the delivery report, so the checks read the branch head at the report."
+        <> " is not fixed by the delivery report, so the checks read a commit the bot took as delivered:"
+        <> " the head of the default branch at the report, or the last commit dated before it"
+        <> " where GitHub's record of pushes does not reach back or could not be read."
     ]

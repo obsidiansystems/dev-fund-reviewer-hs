@@ -5,24 +5,24 @@
 -- credential.
 module Dfreview.Job.Verify (verifyJob) where
 
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.List (find, nub)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
-import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
+import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
-import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, outcomeOf, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
-import Dfreview.Post.Render (fitComment, renderComment)
+import Dfreview.Post.Render (fitComment, fullComment, renderComment)
 import Dfreview.Sandbox.Signing (acceptResult)
-import Dfreview.State (refundRun)
+import Dfreview.State (refundRun, withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
@@ -39,13 +39,14 @@ import Dfreview.Types.Writes
   , Reaction (..)
   , StartArtifact (..)
   )
-import Dfreview.Verify.Sources (Facts (..), liveSources)
+import Dfreview.Verify.Sources (Facts (..), keptLogs)
 import System.FilePath ((</>))
 
 -- | The comment of one review, checked once more and written as
 -- @final.json@ and @final.md@, and its verdicts as @verdicts.json@. A
--- comment that breaks the posting policy fails the job, so nothing of
--- this run is written past its inputs.
+-- comment cut to fit is written whole as @full.md@ too, which its note
+-- names. A comment that breaks the posting policy fails the job, so
+-- nothing of this run is written past its inputs.
 verifyJob :: Env -> Bool -> IO FinalArtifact
 verifyJob env allowUnsigned = do
   start <- readInput env Start
@@ -60,13 +61,27 @@ verifyJob env allowUnsigned = do
         Just (Right ok) -> (Just ok, Nothing)
         Just (Left why) -> (Nothing, Just why)
         Nothing -> (Nothing, Nothing)
-      review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note
+  kept <- maybe (pure []) (keptLogs (envDir env) . resultRuns) result
+  let review =
+        ReviewData
+          { reviewStart = start
+          , reviewChecks = checks
+          , reviewEvidence = evidence
+          , reviewInvestigate = investigate
+          , reviewAssess = assess
+          , reviewResult = result
+          , reviewSandboxNote = note
+          , reviewLogs = kept
+          , reviewBoard = outcomeOf (runMode (startRun start)) evidence (isJust (assess >>= assessAssessment))
+          , reviewDailyRuns = reviewRunsPerDay (limitsReview (envLimits env))
+          }
   rechecked <- recheckedOf env review
   let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
       cc = ccComment plan
       allowTags = allowedTags (startTagging start) (startChampions start) (startGrantees start)
       state = nextState review (tagPlanFresh plan)
-      body = fitComment state (renderComment review rechecked)
+      whole = withState state (renderComment review rechecked)
+      body = fitComment (startRun start) whole
       post = not (isMeasurement review)
       board = if retrospective review then Nothing else reviewBoard review
       problems =
@@ -93,6 +108,7 @@ verifyJob env allowUnsigned = do
   _ <- writeResult env Final final
   _ <- writeResult env Verdicts (postedAssessment review rechecked)
   TIO.writeFile (envDir env </> "final.md") (body <> "\n")
+  forM_ (fullComment whole) $ \full -> TIO.writeFile (envDir env </> "full.md") (full <> "\n")
   writeOutput "post" (if post then "true" else "false")
   pure final
 
@@ -106,16 +122,19 @@ retrospective :: ReviewData -> Bool
 retrospective review = issueRefState (contextIssue (checksContext (reviewChecks review))) == Closed
 
 -- | The second read: the sources and facts of the review, then the
--- recheck of every cited claim.
+-- recheck of every claim that a verdict cites or that shows why the
+-- evidence check dropped an ask.
 recheckedOf :: Env -> ReviewData -> IO Rechecked
 recheckedOf env review = do
   thirdParties <- loadThirdParties (envRoot env)
   let facts = factsOf review thirdParties
-  sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
-  recheck sources facts (criteriaOf review) (fromMaybe emptyAssessment (assessmentOf review))
+      assessment = fromMaybe emptyAssessment (assessmentOf review)
+  sources <- passSources env (reviewStart review) facts
+  recheck sources facts (criteriaOf review) assessment{assessmentClaims = claimsToReread review}
 
--- | The verdicts as the comment posts them, with the claims they cite that
--- the second read confirmed: what the eval scores and shows the grader.
+-- | The verdicts as the comment posts them, with the claims that the second
+-- read confirmed, those of the dropped asks included: what the eval scores
+-- and shows the grader.
 postedAssessment :: ReviewData -> Rechecked -> Assessment
 postedAssessment review rechecked =
   (fromMaybe emptyAssessment (assessmentOf review))
@@ -141,16 +160,14 @@ factsOf review thirdParties =
 criteriaOf :: ReviewData -> [Criterion]
 criteriaOf = specCriteria . contextSpec . checksContext . reviewChecks
 
--- | The assessment the model passes made, when one was made.
-assessmentOf :: ReviewData -> Maybe Assessment
-assessmentOf review = reviewAssess review >>= assessAssessment
-
 -- | The test host's result, when one of the host's keys signed it for
--- this run's plan. An unsigned one is taken only when the run allows it.
+-- this run's plan. An unsigned one is taken only where a run outside
+-- GitHub Actions allows it.
 acceptSandbox :: Env -> Bool -> Plan -> Signed -> IO (Either Text SandboxResult)
 acceptSandbox env allowUnsigned plan signed = do
   keys <- loadHostKeys (envRoot env)
-  pure (acceptResult keys allowUnsigned plan signed)
+  allowed <- unsignedAllowed allowUnsigned
+  pure (acceptResult keys allowed plan signed)
 
 -- | Who a run asks for a look: the champions, then the tagging list, for
 -- the criteria with a heads-up.

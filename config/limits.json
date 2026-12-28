@@ -1,19 +1,20 @@
 {
-  "comment": "The limits that apply to one review. All values are provisional and will be replaced by measured values before the Milestone 1 measurement. Once a limit is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
+  "comment": "The limits that apply to one review. Those of a month are in month and are explained there. All other values are provisional and will be replaced by measured values before the Milestone 1 measurement. Once a limit of a review is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
   "review": {
     "minutes": 120,
     "runsPerDay": 3,
     "reviewsPerDay": 30,
-    "comment": "minutes: the longest a review may take, measured from its start. runsPerDay: how many charged runs are allowed per milestone issue per UTC day. A run is charged when someone in the grantee set started it; this includes runs started by editing the report. reviewsPerDay: how many reviews may start per UTC day on all milestone issues together, whoever started them; a review past this number is not run, and the daily pass looks at its issue again."
+    "comment": "minutes: the longest a review may take, measured from its start. runsPerDay: how many charged runs are allowed per milestone issue per UTC day. A run is charged when someone in the grantee set started it; this includes runs started by editing the report. When the bot comment's state cannot be read, every run of the issue that day is charged, unless the daily pass started it. reviewsPerDay: how many reviews may start per UTC day on all milestone issues together, whoever started them; a review past this number is not run, and the daily pass looks at its issue again. A /verify past it has to be repeated."
   },
   "reads": {
     "linksPerReport": 80,
     "reposPerReport": 6,
     "bodyBytes": 16000000,
-    "comment": "The most that one review reads. linksPerReport: how many of the links in a report are opened (any others are listed as not checked). reposPerReport: how many delivered repositories are read. bodyBytes: how many bytes of a single HTTP response are read."
+    "comment": "The most that one review reads. linksPerReport: how many of the addresses a report links are opened, each once (any others are listed as not checked). reposPerReport: how many delivered repositories are read. bodyBytes: how many bytes of a single HTTP response are read."
   },
   "testEnvironment": {
     "minutesPerReview": 60,
+    "minutesForVerdicts": 30,
     "minutesPerStep": 15,
     "plannedRuns": 8,
     "agentRuns": 4,
@@ -25,7 +26,9 @@
       "logMiB": 50
     },
     "diskGiB": 30,
-    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. No step starts after the session has ended, and a step that is still running at that point is stopped."
+    "cpuMinutes": 240,
+    "downloadGiB": 15,
+    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. The session ends after minutesPerReview, or minutesForVerdicts before the review's deadline if that comes first, so that the verdicts that follow the tests have that time. No step starts after the session has ended, and a step that is still running at that point is stopped. cpuMinutes: the CPU time that all containers of the session may use together, the proxy's and LocalNet's included. It is what one container at its limit of cpus uses in minutesPerReview. downloadGiB: how much the session's runs may download through the proxy. It is enough for a Daml SDK, about 1 GB, in each of the twelve runs that plannedRuns and agentRuns allow. Both are read before each step, and no step starts once one of them is used up."
   },
   "model": {
     "name": "claude-opus-5-5",
@@ -40,10 +43,10 @@
         "outputTokens": 20000
       },
       "investigate": {
-        "turns": 60,
-        "toolCalls": 180,
-        "inputTokens": 10000000,
-        "outputTokens": 120000
+        "turns": 120,
+        "toolCalls": 360,
+        "inputTokens": 30000000,
+        "outputTokens": 200000
       },
       "runs": {
         "turns": 60,
@@ -52,10 +55,10 @@
         "outputTokens": 60000
       },
       "refute": {
-        "turns": 60,
-        "toolCalls": 180,
-        "inputTokens": 12000000,
-        "outputTokens": 60000
+        "turns": 100,
+        "toolCalls": 240,
+        "inputTokens": 20000000,
+        "outputTokens": 100000
       }
     },
     "comment": "usdPerReview is one budget shared by all the model passes of a review: each pass may spend only what the earlier passes left. A pass also stops as soon as it reaches any one of its own caps. The price of the model is in config/prices.json. A model that has no price there is never called."
@@ -64,5 +67,11 @@
     "agreementPoints": 5,
     "fewerCaught": 2,
     "comment": "The evaluation gate rejects a change to the instructions or the model if agreement per criterion falls more than agreementPoints percentage points below the baseline, or if the number of sent-back milestones the bot catches falls by fewerCaught or more."
+  },
+  "month": {
+    "reviews": 35,
+    "builds": 420,
+    "modelUsd": 525,
+    "comment": "What the reviews of one UTC month may add up to before a re-scope with the committee is due. builds: their runs on the test host. modelUsd: their model spend. The bot itself stops at none of these limits. They are provisional until the committee answers question 24 of docs/committee-questions-m1.md."
   }
 }

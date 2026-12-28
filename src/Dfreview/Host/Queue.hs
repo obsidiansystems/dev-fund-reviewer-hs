@@ -8,10 +8,14 @@ module Dfreview.Host.Queue
     PlanState (..)
   , PlanRecord (..)
   , stateWord
+  , isPlanId
+  , planWords
+  , journalLines
 
     -- * A restart
   , afterRestart
   , forget
+  , foldersOfNoPlan
 
     -- * Taking a plan
   , plansPerIssuePerDay
@@ -35,7 +39,7 @@ import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, utctDay)
-import Dfreview.Host.Plan (commitRefusal)
+import Dfreview.Host.Plan (commitRefusal, isHex)
 import Dfreview.Json (recordOptions)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
 import GHC.Generics (Generic)
@@ -102,6 +106,28 @@ instance ToJSON PlanRecord where
 instance FromJSON PlanRecord where
   parseJSON = genericParseJSON (recordOptions "planRecord")
 
+-- | A plan's id: 32 hex characters.
+isPlanId :: Text -> Bool
+isPlanId = isHex 32
+
+-- | A plan by its issue, run and attempt, for the journal. The id is left
+-- out, since whoever knows it can read the plan's result and logs.
+planWords :: Int -> Int -> Int -> Text
+planWords issue run attempt =
+  T.pack ("the plan of issue " <> show issue <> ", run " <> show run <> ", attempt " <> show attempt)
+
+-- | The journal's lines for a change of the plans, one for each new or
+-- changed plan: its state and, when it failed, the first line of why.
+journalLines :: Map Text PlanRecord -> Map Text PlanRecord -> [Text]
+journalLines before after =
+  [line record | record <- Map.elems after, Map.lookup (planRecordId record) before /= Just record]
+  where
+    line record =
+      planWords (planRecordIssue record) (planRecordRun record) (planRecordAttempt record)
+        <> ": "
+        <> stateWord (planRecordState record)
+        <> maybe "" ((": " <>) . T.takeWhile (/= '\n') . T.replace (planRecordId record) "<id>") (planRecordError record)
+
 -- | The plans after the host restarted, built from the given commit: a
 -- plan that was running failed, since it may have left a half-finished
 -- session and is not run again. A waiting plan still waits only if the bot
@@ -133,6 +159,10 @@ forget now = Map.filter keep
     keep record =
       planRecordState record `notElem` [Done, Failed]
         || planRecordAcceptedAt record >= cutoff
+
+-- | The folders whose name is a plan's id, but of no plan the host keeps.
+foldersOfNoPlan :: Map Text PlanRecord -> [Text] -> [Text]
+foldersOfNoPlan plans names = [name | name <- names, isPlanId name, Map.notMember name plans]
 
 -- | The plans of one issue the host takes in a UTC day.
 plansPerIssuePerDay :: Int

@@ -1,32 +1,50 @@
 -- | The tools that decide: recording a claim, asking for a run, mapping an
--- item's evidence, and ending the pass. Each one runs what it decides
--- through the code's own checkers ('Dfreview.Verify.Claims.verifyClaim',
--- 'Dfreview.Evidence.Artifacts.judgeMapping') and answers with the refusal
+-- item's evidence, dropping an ask, and ending the pass. Each one runs what
+-- it decides through the code's own checkers
+-- ('Dfreview.Verify.Claims.verifyClaim',
+-- 'Dfreview.Evidence.Artifacts.judgeMapping',
+-- 'Dfreview.Evidence.Artifacts.judgeDrop') and answers with the refusal
 -- when code does not accept it.
 module Dfreview.Agent.Tools.Decide
   ( recordClaimTool
   , claimForms
   , requestRunTool
+  , citedStep
   , setEvidenceTool
+  , dropAskTool
+  , finishMapTool
+  , finishClaimsTool
   , finishTool
   ) where
 
 import Control.Monad (unless, when)
 import Data.Aeson (object, (.=))
+import Data.Char (isSpace)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.State (AgentState (..), dropAsk, nextRunId, queueRun, setEvidence)
+import Dfreview.Agent.Tools.Common (accepted, block, jsonField, readingOrigin, textField, toolOf)
+import Dfreview.Agent.Tools.Read (pageRefusal)
+import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
-import Dfreview.Evidence.Artifacts (judgeMapping)
+import Dfreview.Checks.Repos (sameRepo)
+import Dfreview.Evidence.Artifacts (judgeDrop, judgeMapping)
+import Dfreview.Evidence.Checklist (ChecklistItem (..))
+import Dfreview.Evidence.Decide (Ask (..))
+import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
-import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Spec.Process (isProcess, restatesDeliverables)
+import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
+import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
+import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
+import Dfreview.Verify.Claims.Common (lineLimit, shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- The claim ----------------------------------------------------------
@@ -36,20 +54,23 @@ import Dfreview.Verify.Sources (Facts (..), Sources (..))
 -- forms from, so the description of @record_claim@ shows them all.
 claimForms :: [(Text, Text)]
 claimForms =
-  [ ("Lines of a file at the delivered commit", "{\"type\":\"TEXT_AT_REF\",\"repo\":\"owner/name\",\"path\":\"src/lib.rs\",\"start_line\":10,\"end_line\":24}")
+  [ (mostLinesOf "a file at the delivered commit", "{\"type\":\"TEXT_AT_REF\",\"repo\":\"owner/name\",\"path\":\"src/lib.rs\",\"start_line\":10,\"end_line\":24}")
   , ("A path that is, or is not, in the delivered commit", "{\"type\":\"FILE_AT_REF\",\"repo\":\"owner/name\",\"path\":\"LICENSE\",\"present\":true}")
   , ("A name that occurs, or occurs nowhere, in the delivered code", "{\"type\":\"NAME_AT_REF\",\"repo\":\"owner/name\",\"name\":\"submit_and_wait\",\"present\":true}")
   , ("A version on a registry (npm, crates or pypi)", "{\"type\":\"PACKAGE_AT_DATE\",\"ecosystem\":\"crates\",\"name\":\"serde\",\"version\":\"1.0.0\"}")
-  , ("A release or tag that a repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
+  , ("A release or tag that a delivered repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
   , ("The outcome of a run in the test environment, by its id", "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}")
-  , ("Lines of a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
+  , (mostLinesOf "a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
   , ("A quote on a web page you read", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
-  , ("Lines of a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
-  , ("Lines of the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
+  , (mostLinesOf "a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , (mostLinesOf "the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
   , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
   , ("A code check, by its finding id", "{\"type\":\"CODE_CHECK\",\"finding\":\"1e4bb1\"}")
-  , ("Why an item cannot be verified, with the ids of the searches you made", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
+  , ("Why an item cannot be verified (reason: " <> reasons <> "), with the ids of the searches you made", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
   ]
+  where
+    mostLinesOf source = "At most " <> T.pack (show lineLimit) <> " lines, both ends included, of " <> source
+    reasons = T.intercalate ", " (map reasonCode [minBound .. maxBound])
 
 -- | Record a fact the model will rely on; code opens the source and accepts or refuses it.
 recordClaimTool :: Tool AgentState
@@ -64,7 +85,9 @@ recordClaimTool =
     ( \state input -> case jsonField input "claim" of
         Left why -> pure (state, failure ("not a claim: " <> why))
         Right claim -> do
-          outcome <- verifyClaim (agentSources state) (agentFacts state) claim
+          outcome <- case unopenedPage state claim of
+            Just why -> pure (Left why)
+            Nothing -> verifyClaim (agentSources state) (agentFacts state) claim
           pure $ case outcome >>= onlySearchesMade (agentSearches state) of
             Left why -> (state, refusal why)
             Right verified ->
@@ -72,26 +95,20 @@ recordClaimTool =
               , object
                   [ "claim" .= claimId verified
                   , "type" .= claimType (claimInput verified)
-                  , "trust" .= trustWord (claimTrust verified)
-                  , "standing" .= standingWord (claimStanding verified)
-                  , "summary" .= claimSummary verified
+                  , "trust" .= claimTrust verified
+                  , "standing" .= claimStanding verified
+                  , "summary" .= block readingOrigin (claimSummary verified)
                   ]
               )
     )
 
-trustWord :: Trust -> Text
-trustWord = \case
-  Independent -> "independent"
-  Harness -> "harness"
-  Grantee -> "grantee"
-  Web -> "web"
-
-standingWord :: Standing -> Text
-standingWord = \case
-  Observed -> "observed"
-  Failed -> "failed"
-  Stated -> "stated"
-  Unverifiable -> "unverifiable"
+-- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
+unopenedPage :: AgentState -> ClaimInput -> Maybe Text
+unopenedPage state = \case
+  UrlText url _ -> do
+    why <- pageRefusal (agentFacts state) (agentPageLinks state) url
+    pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
+  _ -> Nothing
 
 -- The run ------------------------------------------------------------
 
@@ -127,31 +144,146 @@ absentScript state repo template args = case (template, args) of
     (Just clean, Just paths)
       | T.unpack clean `elem` paths -> Nothing
       | otherwise -> Just (clean <> " is not a file of " <> repo <> " at the delivered commit")
-    (_, Nothing) -> Just (repo <> " is not a delivered repository that this review read")
+    (_, Nothing) -> Just (notRead repo)
     (Nothing, _) -> Just "give the path of a shell script in the repository"
   _ -> Nothing
+
+-- | Why a run of a repository is refused that is not a delivered one, or
+-- whose files this review could not read.
+notRead :: Text -> Text
+notRead repo = repo <> " is not a delivered repository that this review read"
+
+-- | What becomes of a run the model asks for, as the description of
+-- @request_run@ and its answer say it.
+runNote :: Text
+runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
+
+-- | The text a run's step cites, as a claim on it reads it and without
+-- what it hides from a reader: a file of the run's repository, a delivery
+-- comment or the proposal.
+stepText :: AgentState -> Text -> ClaimInput -> IO (Maybe Text)
+stepText state repo = \case
+  TextAtRef _ path _ _ -> shownSource (agentSources state) repo path
+  ReportText comment _ _ -> pure (visible . reportBody <$> commentWithId context comment)
+  SpecText ProposalText _ _ -> pure (visible . proposalText <$> specProposal (contextSpec context))
+  _ -> pure Nothing
+  where
+    context = factsContext (agentFacts state)
+
+-- | The line a run with arguments follows, or why the run is refused. A
+-- run without arguments is the toolchain's own command and follows none.
+-- Any other cites, as its step, one line of a file of the run's
+-- repository, of a delivery comment or of the proposal, numbered as a
+-- claim on that line is. One of its template's 'toolWords' and each
+-- argument must be a word of that line. The text given is that file,
+-- comment or proposal, as 'stepText' reads it.
+citedStep :: QueuedRun -> Maybe ClaimInput -> Maybe Text -> Either Text (Maybe ClaimInput)
+citedStep run step text
+  | null args = Right Nothing
+  | otherwise = do
+      number <- case rangeOf =<< step of
+        Just (from, to) | from == to -> Right from
+        _ -> Left citeOne
+      whole <- maybe (Left "the step cites a text this review has not read") Right text
+      line <- maybe (Left (noLine number)) Right (lineRange number number whole)
+      let held = wordsOf line
+          missing = [T.intercalate " or " names | names <- needed, all (`notElem` held) names]
+      unless (null missing) $ Left (notHeld missing)
+      Right step
+  where
+    args = queuedArgs run
+    -- what the line must hold: a name of the template's tool, if it has one, and each argument
+    needed = filter (not . null) (toolWords (queuedTemplate run) : map pure args)
+    rangeOf = \case
+      TextAtRef repo _ from to | sameRepo repo (queuedRepo run) -> Just (from, to)
+      ReportText _ from to -> Just (from, to)
+      SpecText ProposalText from to -> Just (from, to)
+      _ -> Nothing
+    noLine number = "line " <> T.pack (show number) <> " is not in the text the step cites"
+    notHeld missing =
+      "not a word of the cited line: "
+        <> T.intercalate ", " missing
+        <> "; cite the line that tells a reader to run this, with each argument as it stands there"
+    citeOne =
+      "give as step the one line that tells a reader to run this: a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal"
+        <> " or a TEXT_AT_REF claim on a file of this repository, with start_line and end_line the same"
+
+-- | The names a line runs a template's tool by. The line a run with
+-- arguments cites must hold one of them as a word, since a line of the
+-- build's own files can hold every argument and tell no reader to run it,
+-- as a target's rule in the Makefile, a script's entry in @package.json@,
+-- a module of @go.mod@ or an alias of @.cargo/config.toml@ does. A shell
+-- script is run by its path, its first argument, and needs no other name.
+toolWords :: RunTemplate -> [Text]
+toolWords = \case
+  NodeScript -> ["npm", "pnpm", "yarn"]
+  CargoTest -> ["cargo"]
+  CargoBuild -> ["cargo"]
+  CargoRun -> ["cargo"]
+  GoTest -> ["go"]
+  Pytest -> ["pytest"]
+  DamlTest -> ["dpm", "daml"]
+  DamlBuild -> ["dpm", "daml"]
+  MavenTest -> ["mvn", "./mvnw"]
+  GradleTest -> ["gradle", "./gradlew"]
+  SbtTask -> ["sbt"]
+  MakeTarget -> ["make"]
+  RepoScript -> []
+
+-- | The words of a line, as 'citedStep' looks for an argument: what stands
+-- between white space, quotes, brackets and the shell's separators, also
+-- without the punctuation of a sentence after it, and the parts of such a
+-- word on either side of an @=@.
+wordsOf :: Text -> [Text]
+wordsOf = concatMap spellings . T.split apart
+  where
+    apart c = isSpace c || c `elem` ("`'\"“”‘’()[]{}<>|&;*" :: String)
+    spellings word = word : bare : T.splitOn "=" bare
+      where
+        bare = withoutEndMarks word
 
 -- | Ask the test environment to build, test or run the delivered code.
 requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    ( "Build, test or run the delivered code in the test environment. The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT. The templates:\n"
+    ( "Build, test or run the delivered code in the test environment. "
+        <> "The review runs the plain build and test commands of each delivered repository by itself, such as `cargo test --workspace`, "
+        <> "`go test ./...` or `dpm build && dpm test` in its root, and for Daml in every package that multi-package.yaml lists, "
+        <> "so do not ask for one of these again. "
+        <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, with localnet for tests that skip without a node, "
+        <> "or for the tests that the review leaves out: when a root holds projects of two or more of Node.js, Rust, Python and Go, it runs only the first in this order. "
+        <> "Ask for the other steps the team describes. "
+        <> "Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
+        <> runNote
+        <> ". The templates:\n"
         <> describeTemplates
     )
-    ["repo", "template", "args", "localnet", "env"]
+    ["repo", "template", "args", "localnet", "env", "step"]
     False
-    (\state input -> pure (either ((,) state . failure) id (queue state input)))
+    ( \state input -> do
+        let asked = textField input "repo"
+            step = either (const Nothing) Just (jsonField input "step")
+        case targetOf (agentFacts state) asked of
+          Nothing -> pure (state, failure (notRead asked))
+          Just target -> do
+            let repo = targetRepo target
+            text <- maybe (pure Nothing) (stepText state repo) step
+            pure (either ((,) state . failure) id (queue state repo input step text))
+    )
   where
-    queue state input = do
+    queue state repo input step text = do
       let name = textField input "template"
           args = T.words (textField input "args")
-          repo = textField input "repo"
-          localnet = textField input "localnet" == "true"
           runs = agentQueued state
       template <- maybe (Left ("unknown template " <> name)) Right (templateOf name)
       _ <- templateCommand template args
       maybe (Right ()) Left (absentScript state repo template args)
+      localnet <- case T.toLower (textField input "localnet") of
+        "true" -> Right True
+        "false" -> Right False
+        "" -> Right False
+        word -> Left ("localnet is true, false or empty, not " <> word)
       variables <- mapM pairOf (T.words (textField input "env"))
       _ <- localnetExports variables
       unless (localnet || null variables) $ Left "only a run on LocalNet sets variables: give localnet true"
@@ -166,11 +298,12 @@ requestRunTool =
               , queuedLocalnet = localnet
               , queuedEnv = variables
               }
+      cited <- citedStep run step text
       Right
-        ( queueRun run state
+        ( queueRun run cited state
         , object
             [ "run_id" .= queuedId run
-            , "note" .= ("The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT; this pass cannot." :: Text)
+            , "note" .= (runNote <> "; this pass cannot.")
             ]
         )
     -- One NAME=VARIABLE pair of the env field.
@@ -203,9 +336,11 @@ setEvidenceTool =
         let item = textField input "item"
             claims = T.words (textField input "claims")
             facts = agentFacts state
+            items = map criterionId (criteriaOf state)
          in pure $ case mapStatusOf (textField input "status") of
               Nothing -> (state, failure "unknown status")
               Just status
+                | item `notElem` items -> (state, refusal ("no criterion " <> item <> " among the items to map (" <> sentenceList items <> ")"))
                 | status == MapNone && not (null claims) -> (state, refusal "none cites no claims")
                 | otherwise ->
                     let mapping = Mapping{mappingItem = item, mappingStatus = status, mappingClaims = claims}
@@ -213,6 +348,68 @@ setEvidenceTool =
                           Left why -> (state, refusal why)
                           Right () -> (setEvidence item mapping state, accepted)
     )
+
+-- | Drop an ask that the team need not answer. The pass is shown only the
+-- asks that do not stop the review, so a wrong drop starts nothing.
+dropAskTool :: Tool AgentState
+dropAskTool =
+  toolOf
+    "drop_ask"
+    "Say that the report need not add what one of the asks names. item: the ask's id. claims: the ids of accepted claims that show why, separated by spaces."
+    ["item", "claims"]
+    True
+    ( \state input ->
+        let item = textField input "item"
+            claims = T.words (textField input "claims")
+            asked = map (itemId . askItem) (agentAsks state)
+         in pure $
+              if item `notElem` asked
+                then (state, refusal ("no ask " <> item <> " among those of this review"))
+                else case judgeDrop (agentClaims state) claims of
+                  Left why -> (state, refusal why)
+                  Right () -> (dropAsk DroppedAsk{droppedItem = item, droppedClaims = claims} state, accepted)
+    )
+
+-- | End the evidence pass, refused while a criterion that needs evidence
+-- has no status: it would read as one that the report gives none for.
+finishMapTool :: Tool AgentState
+finishMapTool = finishTool{toolRun = finish}
+  where
+    finish state input = case unmapped (criteriaOf state) (agentMappings state) of
+      [] -> toolRun finishTool state input
+      items -> pure (state, refusal ("no status yet for " <> sentenceList items <> ": call set_evidence for each, with status none where the report gives nothing"))
+
+-- | The ids of the criteria that a map gives no status yet. One that only
+-- says how the Fund decides, or only asks for the deliverables that the
+-- milestone lists, needs none.
+unmapped :: [Criterion] -> [Mapping] -> [Text]
+unmapped criteria mappings =
+  [ criterionId c
+  | c <- criteria
+  , criterionId c `notElem` map mappingItem mappings
+  , not (isProcess (criterionText c) || restatesDeliverables criteria c)
+  ]
+
+-- The end of a pass --------------------------------------------------
+
+-- | End the first pass. The first call is refused while there are claims
+-- that no verdict or heads-up cites, and names them, since the comment
+-- would leave out without a word what they show. The next call ends the
+-- pass, and so does the first one at a limit ('agentFinishEnds').
+finishClaimsTool :: Tool AgentState
+finishClaimsTool = finishTool{toolRun = finish}
+  where
+    finish state input
+      | agentFinishEnds state || null left = toolRun finishTool state input
+      | otherwise = pure (state{agentFinishEnds = True}, refusal (asking left))
+      where
+        left = [claim | claim <- Map.elems (agentClaims state), claimId claim `notElem` cited]
+        cited = concatMap verdictClaims (agentVerdicts state)
+    asking claims =
+      "no verdict or heads-up cites:\n"
+        <> T.unlines [claimId claim <> ": " <> block readingOrigin (claimSummary claim) | claim <- claims]
+        <> "put what a claim shows into an item's reason only where the item's words name it, and cite the claim there; "
+        <> "leave the others uncited, then call finish again"
 
 -- | End the pass.
 finishTool :: Tool AgentState

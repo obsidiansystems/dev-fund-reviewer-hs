@@ -29,6 +29,13 @@ spec = describe "Dfreview.Sandbox.Names" $ do
     [sessionNetwork tag, proxyContainer tag, runContainer tag "repo-0a1b2c3d" "fetch", localnetProject tag]
       `shouldSatisfy` all (T.isPrefixOf ownedPrefix)
 
+  describe "projectFilter" $
+    it "asks Docker for the containers that compose labelled with the project's name, so that a session finds only its own LocalNet" $
+      map projectFilter ["dfr-ln-s0123456789ab", "dfr-ln-sba9876543210"]
+        `shouldBe` [ ["--filter", "label=com.docker.compose.project=dfr-ln-s0123456789ab"]
+                   , ["--filter", "label=com.docker.compose.project=dfr-ln-sba9876543210"]
+                   ]
+
   it "keeps bridge names within the 15 characters Linux allows" $
     map T.length [sessionBridge 250, localnetBridge 250, egressBridge] `shouldSatisfy` all (<= 15)
 
@@ -40,6 +47,10 @@ spec = describe "Dfreview.Sandbox.Names" $ do
   it "labels a resource with its session, its deadline in seconds and its role" $
     labelArgs (Labels "s0123456789ab" deadline) "fetch"
       `shouldBe` ["--label", "dfreview.session=s0123456789ab", "--label", "dfreview.deadline=1800000000", "--label", "dfreview.role=fetch"]
+
+  describe "unixSeconds" $
+    it "gives a time in whole seconds since 1970, without the part of a second after them" $
+      map (unixSeconds . posixSecondsToUTCTime) [0, 1800000000, 1800000000.9] `shouldBe` ["0", "1800000000", "1800000000"]
 
   it "mounts a session's disk without set-uid programs or device files" $ do
     let commands = createCommands "/srv/s" 30

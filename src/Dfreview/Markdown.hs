@@ -9,30 +9,43 @@
 module Dfreview.Markdown
   ( Link (..)
   , links
+  , lineOfLink
+  , withoutEndMarks
   , Heading (..)
   , headings
+  , hasSection
   , Row (..)
   , Table (..)
+  , tableRowLines
   , tables
   , Seen (..)
   , seen
   , seenWithLines
   , Outline (..)
   , outline
+  , linesOutsideCode
   , codeSpans
   , codeBlocks
+  , codeTexts
   , plain
   , ownText
   , Hidden (..)
   , hidden
   , visible
   , isHiddenChar
+  , shownChars
+  , shownFile
+  , renderedPath
+  , markdownPath
   , fields
   , mentions
   ) where
 
 import CMarkGFM (NodeType (..))
-import Data.List (nub)
+import Data.Char (isDigit, isLetter)
+import Data.Ix (inRange)
+import Data.List (group, nub, sort, tails)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Blocks
@@ -46,11 +59,14 @@ import Dfreview.Markdown.Blocks
   , ruleLinesIn
   , seenLines
   , seenOf
+  , tableRowLines
   , tablesIn
   )
-import Dfreview.Markdown.Hidden (Hidden (..), hidden, isHiddenChar, visible)
+import Dfreview.Markdown.Hidden (Hidden (..), hidden, htmlTextOf, isHiddenChar, markdownPath, renderedPath, shownChars, shownFile, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
+import Dfreview.Text (lineRange)
+import Text.HTML.TagSoup (Tag (..), canonicalizeTags, innerText, isTagCloseName, parseTags)
 
 -- | A link a reader can follow: a Markdown link, an autolink or a bare
 -- address. Images and addresses inside code are left out.
@@ -66,6 +82,10 @@ links text =
   , let label = T.strip (inlineText (childrenOf node))
   ]
 
+-- | The line of a text on which one of its links starts.
+lineOfLink :: Text -> Link -> Text
+lineOfLink text link = fromMaybe "" (lineRange (linkLine link) (linkLine link) text)
+
 -- | The nodes a reader can follow: everything but the inside of an image.
 followable :: Node -> [Node]
 followable node = case typeOf node of
@@ -73,9 +93,56 @@ followable node = case typeOf node of
   LINK _ _ -> node : concatMap followable (childrenOf node)
   _ -> concatMap followable (childrenOf node)
 
+-- | An address, a word or a sentence without the full stops, commas,
+-- colons, semicolons, question marks, exclamation marks and marks of
+-- emphasis that end one in a text. GitHub leaves them out when it links a
+-- bare address.
+withoutEndMarks :: Text -> Text
+withoutEndMarks = T.dropWhileEnd (`elem` (".,:;!?*_~" :: String))
+
 -- | Every heading, in document order.
 headings :: Text -> [Heading]
 headings = headingsIn . parse
+
+-- | Whether a Markdown file has the section that an address of its page on
+-- GitHub names at its end, as @quick-start@ in @README.md#quick-start@: a
+-- heading, in Markdown or in HTML, or a tag with that @id@ or @name@.
+--
+-- GitHub makes this name from the heading's text, in lower case, with
+-- hyphens for the spaces and without most other marks, and adds @-1@, @-2@
+-- and so on where a heading is repeated. So the names are compared by their
+-- letters and digits alone.
+hasSection :: Text -> Text -> Bool
+hasSection text section = lettersOf section `elem` concatMap numbered (group (sort names))
+  where
+    names = map lettersOf (map headingText (headingsIn root) <> htmlNames root)
+    root = parse text
+    numbered same = zipWith (<>) same suffixes
+    suffixes = "" : map (T.pack . show) [1 :: Int ..]
+    -- not isAlphaNum, which takes a sign such as "²" for a number
+    lettersOf = T.filter (\c -> isLetter c || isDigit c) . T.toLower
+
+-- | The names that the HTML of a Markdown file gives its sections: the text
+-- of each heading, and the @id@ and the @name@ of any tag.
+htmlNames :: Node -> [Text]
+htmlNames root = headingTexts <> anchors
+  where
+    headingTexts =
+      [ innerText (takeWhile (not . isTagCloseName name) inside)
+      | (TagOpen name _ : inside) <- tails tags
+      , name `elem` headingTags
+      ]
+    anchors =
+      [ value
+      | TagOpen _ attributes <- tags
+      , (attribute, value) <- attributes
+      , attribute == "id" || attribute == "name"
+      ]
+    tags = concatMap (canonicalizeTags . parseTags) (mapMaybe htmlTextOf (everyNode root))
+
+-- | The tags of a heading in HTML.
+headingTags :: [Text]
+headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"]
 
 -- | Every table, in document order. The first row is the header.
 tables :: Text -> [Table]
@@ -109,6 +176,14 @@ outline text =
   where
     root = parse text
 
+-- | The lines of a text that no code block holds, each with its number,
+-- counted from 1.
+linesOutsideCode :: Text -> [(Int, Text)]
+linesOutsideCode text = filter (not . inCode . fst) (zip [1 ..] (T.lines text))
+  where
+    inCode number = any (`inRange` number) ranges
+    ranges = outlineCodeBlocks (outline text)
+
 -- | What a reader sees of a piece of Markdown, and the same with its
 -- inline code blanked ('Seen').
 seen :: Text -> Seen
@@ -130,6 +205,12 @@ codeBlocks :: Text -> [(Int, Text)]
 codeBlocks text =
   [(lineOf node, content) | node <- everyNode (parse text), CODE_BLOCK _ content <- [typeOf node]]
 
+-- | What the code spans and then the code blocks of a text hold.
+codeTexts :: Text -> [Text]
+codeTexts text = [content | CODE content <- kinds] <> [content | CODE_BLOCK _ content <- kinds]
+  where
+    kinds = map typeOf (everyNode (parse text))
+
 -- | What a reader sees of a piece of Markdown: no emphasis marks, a link's label for the link.
 plain :: Text -> Text
 plain = T.strip . inlineText . pure . parse
@@ -145,12 +226,35 @@ ownText = T.intercalate "\n" . map stripQuotedLine . T.splitOn "\n" . T.replace 
 
 fieldsOf :: Node -> [(Text, Text)]
 fieldsOf node = case typeOf node of
-  PARAGRAPH -> maybe [] pure (paragraphField node)
+  PARAGRAPH -> paragraphFields node
   TABLE_ROW -> rowFields node
   _ -> []
 
-paragraphField :: Node -> Maybe (Text, Text)
-paragraphField node = case childrenOf node of
+-- | The fields of a paragraph, one for each line that starts with a label.
+-- Its value goes on over the lines below that start with none.
+paragraphFields :: Node -> [(Text, Text)]
+paragraphFields = snd . foldr above ([], []) . inlineLines . childrenOf
+  where
+    -- from the last line up: the lines without a label go to the value of the label above them
+    above line (unlabelled, found) = case lineField line of
+      Just (name, value) -> ([], (name, T.strip (T.unwords (value : unlabelled))) : found)
+      Nothing -> (inlineText line : unlabelled, found)
+
+-- | Inline content cut into its lines, at each soft and each hard break.
+inlineLines :: [Node] -> [[Node]]
+inlineLines nodes = case break (isLineBreak . typeOf) nodes of
+  (line, _ : below) -> line : inlineLines below
+  (line, []) -> [line]
+  where
+    isLineBreak = \case
+      SOFTBREAK -> True
+      LINEBREAK -> True
+      _ -> False
+
+-- | The label a line starts with, in bold and with a colon in it or right
+-- after it, and the rest of the line.
+lineField :: [Node] -> Maybe (Text, Text)
+lineField = \case
   strong : rest
     | STRONG <- typeOf strong
     , let raw = T.strip (inlineText (childrenOf strong))
@@ -177,7 +281,8 @@ rowFields node = case childrenOf node of
         [(name, value)]
   _ -> []
 
--- | Labelled values: @**Champion:** x@ lines and two-cell table rows @| **Champion** | x |@.
+-- | Labelled values: @**Champion:** x@ lines, of which one paragraph may
+-- hold several, and two-cell table rows @| **Champion** | x |@.
 fields :: Text -> [(Text, Text)]
 fields text = concatMap fieldsOf (everyNode (parse text))
 
