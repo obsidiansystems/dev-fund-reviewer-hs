@@ -82,7 +82,8 @@ data Reason
     LocalnetLacks
   | -- | The step needs credentials the review does not have.
     NeedsCredentials
-  | -- | The code is in a repository the review cannot read.
+  | -- | The code is in a repository the review cannot read, or the report
+    -- names none.
     PrivateRepository
   | -- | The step needs data that is not public.
     PrivateData
@@ -112,7 +113,7 @@ reasonWords = \case
   LocalnetFailed -> "the LocalNet step could not run"
   LocalnetLacks -> "the review's LocalNet lacks what the step needs"
   NeedsCredentials -> "needs credentials"
-  PrivateRepository -> "a private repository"
+  PrivateRepository -> "no repository that the review can read"
   PrivateData -> "private data"
   LoginOrBotWall -> "behind a login or a bot wall"
   UsageOrAffiliation -> "usage and affiliation are not assessed"

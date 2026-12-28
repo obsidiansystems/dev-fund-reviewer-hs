@@ -13,11 +13,10 @@ module Dfreview.Post.Escape
   , oneLine
   ) where
 
-import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown (shownChars)
-import Dfreview.Regex qualified as R (regex, regexI, replaceAll)
+import Dfreview.Regex qualified as R (Regex, located, regex, regexI, replaceAll)
 import Dfreview.Text (code, cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
@@ -26,37 +25,23 @@ import Dfreview.Text (code, cut)
 plain :: Int -> Text -> Text
 plain maxLen text = safeText (cut maxLen (oneLine (shownChars text)))
 
--- | A sentence of the model. A span it put in single backquotes, holding
--- only a name (letters, digits and @_ . / : - @#@), is shown as code, and
--- the rest is 'plain'. A span the cut goes into is text up to the cut.
+-- | A sentence of the model, cut to at most @max@ characters. What it put in
+-- single backquotes, such as a name or a command, is shown as code, and the
+-- rest is 'plain'.
 prose :: Int -> Text -> Text
-prose maxLen raw = case spans text of
-  [] -> plain maxLen text
-  _ -> go 0 (spans text)
+prose maxLen raw = go 0 (R.located codeSpan text)
   where
-    text = shownChars raw
+    text = cut maxLen (oneLine (shownChars raw))
     go at [] = safeText (T.drop at text)
-    go at ((from, to) : rest) =
+    go at ((from, shown, _) : rest) =
       safeText (T.take (from - at) (T.drop at text))
-        <> codeWord (T.take (to - from - 2) (T.drop (from + 1) text))
-        <> go to rest
-    codeWord word
-      | T.length word <= 60 && T.all ok word = "`" <> T.replace "`" "'" word <> "`"
-      | otherwise = safeText ("`" <> word <> "`")
-    ok c = isAlphaNum c || c `elem` ("_./:@#-" :: String)
+        <> shown
+        <> go (from + T.length shown) rest
 
--- | The spans between single backquotes, as positions in the text. A run
--- of two or more backquotes opens and closes nothing, and a span holds no
--- backquote.
-spans :: Text -> [(Int, Int)]
-spans text = go 0 Nothing [] (T.unpack text)
-  where
-    go _ Nothing out [] = reverse out
-    go at (Just open) out [] = reverse ((open, at) : out)
-    go at open out (c : rest)
-      | c /= '`' = go (at + 1) open out rest
-      | Just from <- open = go (at + 1) Nothing ((from, at + 1) : out) rest
-      | otherwise = go (at + 1) (Just at) out rest
+-- | A span in single backquotes, in which GitHub reads no link, mention or
+-- HTML. A run of two or more opens and closes nothing.
+codeSpan :: R.Regex
+codeSpan = R.regex "(?<!`)`[^`]+`(?!`)"
 
 -- | The characters of a text shown as text: each one that Markdown, a
 -- link, a mention or HTML would read is escaped or broken. A run of one

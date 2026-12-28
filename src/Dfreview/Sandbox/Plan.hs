@@ -365,7 +365,7 @@ planAll limits versions imageSdks filesAt plan =
       , run <- planRepo imageSdks target files
       ]
     queuedPlan number run = either notPlanned id $ do
-      target <- maybe (Left "the repository is not one this review delivered") Right delivered
+      target <- maybe (Left "the review knows no delivered commit of this repository") Right delivered
       files <- maybe (Left "the build files of the repository could not be read") Right (filesAt target)
       if number > testAgentRuns limits then Left ("at most " <> T.pack (show (testAgentRuns limits)) <> " runs per review") else planQueued versions imageSdks target files run
       where

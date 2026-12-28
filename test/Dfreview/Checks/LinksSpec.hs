@@ -90,12 +90,14 @@ spec = do
           private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
       map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
   describe "notTried" $
-    it "says of a deployment whose page opens that the review did not try it out, and leaves the check of one that does not open and of any other page as it is" $ do
+    it "says of a deployment whose page opens that the review did not try it out, of a recording or a picture, on a site or in the delivered code, that it did not look at what it shows, and leaves the check of one that does not open and of any other page as it is" $ do
       let opens = check Map.empty "MS-EVIDENCE" Pass "https://app.acme.example/" "link opens"
           refused = opens{checkStatus = Unverified, checkDetail = "the page answered 503"}
+          recording = opens{checkSubject = "https://youtu.be/dQw4w9WgXcQ"}
+          picture = opens{checkSubject = "https://github.com/acme/tool/blob/main/docs/flow.png", checkDetail = "the path is in acme/tool at 0123456789ab"}
           other = opens{checkSubject = "https://acme.example/blog"}
-      map (checkDetail . notTried ["https://app.acme.example"]) [opens, refused, other]
-        `shouldBe` ["the page opens, but the review did not try out what runs there", "the page answered 503", "link opens"]
+      map (checkDetail . notTried ["https://app.acme.example"]) [opens, refused, recording, picture, recording{checkStatus = Fail, checkDetail = "the page is gone"}, other]
+        `shouldBe` ["the page opens, but the review did not try out what runs there", "the page answered 503", "link opens, but the review did not look at what it shows", "the path is in acme/tool at 0123456789ab, but the review did not look at what it shows", "the page is gone", "link opens"]
   describe "reportLinks" $ do
     it "gives each address once, with or without a slash at its end, where the report cites it first" $
       map citedLink (reportLinks [postedOn 5 "The [tool](https://github.com/acme/tool) and the\n[docs](https://acme.example/docs/), see https://github.com/acme/tool/", postedOn 6 "https://acme.example/docs"])

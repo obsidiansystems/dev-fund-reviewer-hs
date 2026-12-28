@@ -1,14 +1,15 @@
 -- | Whether a run is refunded: no delivery report found, or the AI review
 -- did not run for a chargeable reason. And whether a run made an
 -- assessment, what the comment says of one without it, what such a run asks
--- of the board, whether the review read a report, and which claims are
--- checked again.
-module Dfreview.Post.InputSpec (spec) where
+-- of the board, whether the review read a report, which claims are checked
+-- again, and which model looked for the evidence.
+module Dfreview.Post.InputSpec (spec, goneOn, noAssessment) where
 
 import Data.Aeson (eitherDecodeFileStrict')
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, outcomeOf, reportRead, unjudged, wasRefunded)
+import Dfreview.MonthlyTotalsSpec (costing)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, evidenceReader, outcomeOf, reportRead, unjudged, wasRefunded)
 import Dfreview.Post.RenderSpec (claim, deciding, unfinished)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
@@ -47,6 +48,7 @@ noReport =
   EvidenceArtifact
     { evidenceCompleteness = Completeness{completenessNoReport = True, completenessItems = [], completenessCriteria = [], completenessChecklist = "1"}
     , evidenceMap = Nothing
+    , evidenceModel = Nothing
     , evidenceStop = False
     , evidenceAiSkipped = Nothing
     , evidenceSpend = noSpend
@@ -57,6 +59,7 @@ skipped stop why =
   EvidenceArtifact
     { evidenceCompleteness = Completeness{completenessNoReport = False, completenessItems = [], completenessCriteria = [], completenessChecklist = "1"}
     , evidenceMap = Nothing
+    , evidenceModel = Nothing
     , evidenceStop = stop
     , evidenceAiSkipped = Just why
     , evidenceSpend = noSpend
@@ -64,7 +67,7 @@ skipped stop why =
 
 -- | An evidence check that called the model and let the review go on.
 goneOn :: EvidenceArtifact
-goneOn = (skipped False ""){evidenceAiSkipped = Nothing}
+goneOn = (skipped False ""){evidenceAiSkipped = Nothing, evidenceModel = Just "claude-opus-5-5"}
 
 -- | The artifact of an assess job that made no assessment.
 noAssessment :: AssessArtifact
@@ -134,6 +137,12 @@ spec = do
 
     it "is False with no evidence and an assess that produced an assessment" $
       wasRefunded (review Nothing (Just someAssessment)) `shouldBe` False
+
+  describe "evidenceReader" $
+    it "names the model of the evidence check only when it answered" $ do
+      let answering turns = goneOn{evidenceSpend = Spend [(costing 0.1){passCostTurns = turns}]}
+      map (evidenceReader . (`review` Nothing)) [Nothing, Just noReport, Just (answering 0), Just (answering 1)]
+        `shouldBe` [Nothing, Nothing, Nothing, Just "claude-opus-5-5"]
 
   describe "unjudged" $
     it "says that a review without a verdict did not run, or did not finish once the model had answered a pass that judges" $

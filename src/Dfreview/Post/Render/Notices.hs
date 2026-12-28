@@ -1,8 +1,8 @@
 -- | The notices a comment carries before its sections: that a measurement
--- posts nothing, that the issue is closed, that the AI review gave no
--- verdict or stopped early, that the test host's result was not used or that
--- it gave none, and how a review that lacks one of these is repeated. Each
--- notice is its own paragraph.
+-- posts nothing and reads web pages as they are now, that the issue is
+-- closed, that the AI review gave no verdict or stopped early, that the test
+-- host's result was not used or that it gave none, and how a review that
+-- lacks one of these is repeated. Each notice is its own paragraph.
 module Dfreview.Post.Render.Notices (notices) where
 
 import Data.Maybe (isJust)
@@ -24,7 +24,7 @@ notices review = concatMap withBlank (concat [measure, closed, lacks, again])
     withBlank notice = [notice, ""]
     start = reviewStart review
     state = issueRefState (contextIssue (checksContext (reviewChecks review)))
-    measure = [measureLine | runMode (startRun start) == Measure]
+    measure = [measureLine | runMode (startRun start) == Measure] <> [pagesLine | isJust (startAsOf start)]
     closed = [closedLine | state == Closed]
     lacks = aiSkipped <> stopped <> sandbox
     -- without a report there is no review to repeat
@@ -67,6 +67,12 @@ repeatLine state champions = case state of
 measureLine :: Text
 measureLine =
   "This is a measurement run: every criterion is checked, nothing is posted and the board is not changed."
+
+-- | What a measurement with a cutoff says of web pages, which have no
+-- history to read as GitHub's do.
+pagesLine :: Text
+pagesLine =
+  "A web page is read as it is now, not as it was at the cutoff."
 
 -- | What a review on a closed issue says of itself.
 closedLine :: Text

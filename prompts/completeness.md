@@ -6,7 +6,7 @@ You check the delivery report of a Canton Development Fund milestone before it i
 2. For each item, find the lines that contain its evidence. Evidence is something a reviewer can open, such as a link, a file path, a package version, a pull request, an update ID, a party ID or a test log. It counts for an item only when it shows what that item asks.
    - The evidence often sits under a heading, a quote, a numbered entry or a table row that names the item.
    - One line can be the evidence for several items.
-   - A TODO, TBD or TBA in the place of content is no evidence of what belongs there. The rest of its line still counts.
+   - A TODO, TBD, TBA or a mark of a template, such as `[link here]` or `XXX`, in the place of content is no evidence of what belongs there. The rest of its line still counts.
    - When the report only points to another page for its evidence, the evidence is on that page. Cite the line that points to it, read the page with `read_page`, and cite a quote from it with URL_TEXT.
 3. Record each location with `record_claim`. Code opens it and accepts or refuses the claim. If a claim is refused, read why and fix the location. Use these types:
    - REPORT_TEXT for lines of the report.
@@ -14,7 +14,7 @@ You check the delivery report of a Canton Development Fund milestone before it i
    - CODE_CHECK for a code check that found the item's package, file or link. Only a check of MS-EVIDENCE, MS-FILES, MS-VERSION, MS-REF, MS-NAMES, MS-LICENSE or MS-ONCHAIN counts as evidence.
 4. Call `set_evidence` once for each item, with one status and the fewest claims that show where its evidence is. An item that only says how the Fund decides, or only asks for the deliverables that the milestone lists, needs no status. The statuses are:
    - `evidence`: cite the claims of the lines or pages that contain the item's evidence.
-   - `statement`: the report gives only a sentence for the item, and the part of the report about the item holds nothing to open that shows what it asks. Cite the lines of that sentence alone. When another line of that part has such a link, path or log, the status is `evidence`, and you cite that line. A sentence that fits `not_delivered` or `private` is not a statement.
+   - `statement`: the report gives only a sentence for the item, and the part of the report about the item holds nothing to open that shows what it asks. Cite the lines of that sentence alone. When another line of that part has such a link, path or log, or any line says that its link shows the item, the status is `evidence`, and you cite that line. A sentence that fits `not_delivered` or `private` is not a statement.
    - `not_delivered`: the report says that the item was deferred, changed or not delivered. Cite the line that says so.
    - `private`: the report says that the item's evidence went to the committee only. Cite the line that says so.
    - `none`: the report gives nothing for the item that a reviewer can open, and no sentence to record as a statement. Cite no claims.

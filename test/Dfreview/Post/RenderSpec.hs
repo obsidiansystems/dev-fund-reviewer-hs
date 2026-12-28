@@ -15,6 +15,7 @@ import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Markdown (Link (..), links)
+import Dfreview.MonthlyTotalsSpec (costing)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
@@ -153,6 +154,7 @@ evidence =
           , completenessChecklist = "1"
           }
     , evidenceMap = Nothing
+    , evidenceModel = Nothing
     , evidenceStop = True
     , evidenceAiSkipped = Nothing
     , evidenceSpend = memptySpend
@@ -367,6 +369,13 @@ spec = do
         begun `shouldSatisfy` T.isInfixOf "\n> Model: none, the AI review did not finish."
         begun `shouldSatisfy` T.isInfixOf "The AI review did not finish (the model's API answered 401), so no criterion has a verdict."
 
+      it "names in the header the model that looked for the evidence, when the review stopped there and when it did not finish" $ do
+        let asked = evidence{evidenceModel = Just "claude-opus-5-5", evidenceSpend = Spend [costing 0.1]}
+        renderComment (review Open []){reviewEvidence = Just asked, reviewAssess = Nothing} (rechecked [])
+          `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not run."
+        renderComment (review Open []){reviewEvidence = Just asked{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [(costing 0.5){passCostName = "investigate"}]}} (rechecked [])
+          `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not finish."
+
       it "says that a new review starts when the report changes or on `/verify`" $
         afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the report changes, or on `/verify`."]
 
@@ -482,6 +491,14 @@ spec = do
       renderComment measured (rechecked verdicts)
         `shouldSatisfy` T.isInfixOf "### Gates\n\nThe gates are not run for a measurement with a cutoff, since they read the issue as it is now.\n\n###"
 
+    it "says of a measurement that it posts nothing, and of one with a cutoff, and of no other review, that web pages are read as they are now" $ do
+      let said = T.isInfixOf "\n\nA web page is read as it is now, not as it was at the cutoff.\n\n" . (`renderComment` rechecked verdicts)
+      said (review Open verdicts){reviewStart = start{startAsOf = Just at}} `shouldBe` True
+      said (review Open verdicts) `shouldBe` False
+      let measured cutoff = filter (/= "") (notices (review Open []){reviewStart = start{startRun = (startRun start){runMode = Measure}, startAsOf = cutoff}})
+          posting = "This is a measurement run: every criterion is checked, nothing is posted and the board is not changed."
+      map measured [Nothing, Just at] `shouldBe` [[posting], [posting, "A web page is read as it is now, not as it was at the cutoff."]]
+
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
@@ -529,12 +546,12 @@ spec = do
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
 
     it "keeps each run on one line and shows no hidden character, whatever the repository it names holds" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
+      notRunBody "the review knows no delivered commit of this repository" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
         `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
 
     it "names no commit for a run on a repository the review did not deliver" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo at main", recordSha = ""}
-        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the repository is not one this review delivered."
+      notRunBody "the review knows no delivered commit of this repository" runRecord{recordRepo = "other/repo at main", recordSha = ""}
+        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the review knows no delivered commit of this repository."
 
     it "names no command for a repository whose runs could not be planned" $
       notRunBody "its build files could not be read" runRecord{recordId = "unbuilt-1a2b3c4d", recordCommand = ""}
@@ -551,7 +568,7 @@ spec = do
       followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"
 
     it "keeps the disclaimer and the footer, and gives no overall label" $ do
-      body `shouldSatisfy` T.isInfixOf disclaimer
+      body `shouldSatisfy` T.isInfixOf ("> " <> disclaimer <> "\n> Model: `test-model`. Bot commit: `0123456789ab`.\n")
       body `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       body `shouldSatisfy` (not . T.isInfixOf "Overall")
 
@@ -854,6 +871,8 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "Sources: not verifiable: the review's LocalNet lacks what the step needs."
       body `shouldSatisfy` (not . T.isInfixOf "LACKS")
       body `shouldSatisfy` (not . T.isInfixOf "after s2")
+      sourceWords (numberedSources (confirming [lacking{claimInput = NotVerifiable PrivateRepository []}] []) [claimId lacking])
+        `shouldBe` "not verifiable: no repository that the review can read"
 
   describe "the fold of what the sources say" $ do
     it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do

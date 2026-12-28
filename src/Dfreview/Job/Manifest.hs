@@ -5,12 +5,14 @@ module Dfreview.Job.Manifest
   ( manifestJob
   , ManifestFacts (..)
   , manifestOutcomeOf
+  , modelUsed
   , wroteReview
   , digestOfFiles
   , folderDigests
   , folderDigestOf
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (IOException, try)
 import Data.Aeson (eitherDecodeStrict')
 import Data.ByteString (ByteString)
@@ -76,7 +78,7 @@ manifestJob env = do
           , manifestBot = startBot start
           , manifestFinishedAt = now
           , manifestOutcome = manifestOutcomeOf facts
-          , manifestModel = assess >>= assessAssessment >>= Just . assessmentModel
+          , manifestModel = modelUsed evidence assess
           , manifestSpend = latestSpend evidence investigate assess
           , manifestBuilds = buildsOf sandbox
           , manifestArtifacts = artifacts
@@ -134,6 +136,11 @@ latestSpend evidence investigate assess = case assess of
   Nothing -> case investigate of
     Just artifact -> investigateSpend artifact
     Nothing -> maybe noSpend evidenceSpend evidence
+
+-- | The model that judged the criteria, else the one that was asked for the
+-- evidence, also when it did not answer.
+modelUsed :: Maybe EvidenceArtifact -> Maybe AssessArtifact -> Maybe Text
+modelUsed evidence assess = (assessmentModel <$> (assess >>= assessAssessment)) <|> (evidence >>= evidenceModel)
 
 -- | The runs of the test host's result. The payload is decoded but its
 -- signature is not checked here: the job only counts what ran.

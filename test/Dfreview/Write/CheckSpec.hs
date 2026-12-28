@@ -67,6 +67,9 @@ spec = do
       checkComment (comment "Run `notify @alice` later.") `shouldBe` Right ()
     it "refuses a mention after a stray backtick, which GitHub shows as text" $
       checkComment (comment "The ` key, then @alice.") `shouldSatisfy` isLeft
+    it "reads a backtick after a backslash as text, as GitHub does" $
+      map (isLeft . checkComment . comment) ["Ask \\`@alice\\`.", "It reads \\`flag, see `@acme/sdk`.", "Under C:\\\\`@acme/sdk`."]
+        `shouldBe` [True, False, False]
     it "refuses a line that starts a command" $
       checkComment (comment "/verify @alice") `shouldSatisfy` isLeft
 

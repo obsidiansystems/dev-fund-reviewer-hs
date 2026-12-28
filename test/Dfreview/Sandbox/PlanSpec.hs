@@ -411,7 +411,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "is not started, and says why, when the host cannot plan it, and names the commit only of a delivered repository" $ do
       let runs = allRuns [queued GoTest [], (queued CargoTest []){queuedRepo = "other/repo"}]
       map plannedSkip runs
-        `shouldBe` [Nothing, Just "the root of the repository has no readable go.mod at the delivered commit, and the review runs this command only there", Just "the repository is not one this review delivered"]
+        `shouldBe` [Nothing, Just "the root of the repository has no readable go.mod at the delivered commit, and the review runs this command only there", Just "the review knows no delivered commit of this repository"]
       map plannedSha runs `shouldBe` [targetSha target, targetSha target, ""]
 
     it "names its command when it is not started, and none when its template refuses its arguments" $
@@ -426,9 +426,9 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       let runs = allRuns (replicate 5 (queued CargoTest []))
       map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "at most 4 runs per review"]
 
-    it "says first that a run's repository was not delivered, even past the limit of runs" $ do
+    it "says first that the review knows no delivered commit of a run's repository, even past the limit of runs" $ do
       let runs = allRuns (replicate 4 (queued CargoTest []) <> [(queued CargoTest []){queuedRepo = "other/repo"}])
-      map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the repository is not one this review delivered"]
+      map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the review knows no delivered commit of this repository"]
 
   describe "withDaml" $
     it "adds the Daml SDK that the packages of a repository pin, or the image's when they pin none, and leaves a plan as it is when it has one, when there is no package or no SDK in the image, and when a package pins one that the review does not run" $ do

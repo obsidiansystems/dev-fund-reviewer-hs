@@ -11,7 +11,8 @@
 -- evidence. Files attached to the report on GitHub are not opened, and one
 -- check tells their lines. A link that names a version of a package on its
 -- registry is left to the check of claimed versions. The check of a
--- deployment whose page opens says that the review did not try it out.
+-- deployment whose page opens says that the review did not try it out, and
+-- that of a recording or a picture that it did not look at what it shows.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -47,6 +48,7 @@ import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
+import Dfreview.Evidence.Signals.Facts (videoPattern)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
 import Dfreview.Http (Response (..), escapedPart)
@@ -109,12 +111,23 @@ linkChecks input = do
 
 -- | The check of a link, given the addresses that the report calls live,
 -- deployed, hosted or a demo, each as 'normaliseUrl' gives it. Where the page
--- of one opens, the check says that the review did not try it out.
+-- of one opens, the check says that the review did not try it out. That of a
+-- recording ('videoPattern') or a picture ('pictureFile') keeps its words and
+-- adds that the review did not look at what it shows.
 notTried :: [Text] -> Check -> Check
 notTried deployed c
-  | checkStatus c == Pass && normaliseUrl (checkSubject c) `elem` deployed =
+  | checkStatus c /= Pass = c
+  | normaliseUrl url `elem` deployed =
       c{checkDetail = "the page opens, but the review did not try out what runs there"}
+  | matches videoPattern url || matches pictureFile url =
+      c{checkDetail = checkDetail c <> ", but the review did not look at what it shows"}
   | otherwise = c
+  where
+    url = checkSubject c
+
+-- | The address of a picture by its ending, which 'videoPattern' leaves out.
+pictureFile :: Regex
+pictureFile = regexI "\\.(?:png|jpe?g|svg|webp)\\b"
 
 -- | Act on each item in turn while the clock is before the deadline: the items
 -- left at the deadline, and what the action gave for the others.
