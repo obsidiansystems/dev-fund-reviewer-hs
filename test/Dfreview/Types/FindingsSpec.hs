@@ -6,7 +6,7 @@ module Dfreview.Types.FindingsSpec (spec) where
 import Data.Aeson (eitherDecode)
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BLC
-import Dfreview.Types.Claim (ClaimInput (..))
+import Dfreview.Types.Claim (ClaimInput (..), Ecosystem (..))
 import Dfreview.Types.Findings
 import Test.Hspec
 
@@ -72,6 +72,12 @@ spec = describe "Findings" $ do
       `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite URL_TEXT"
     faultOf (file [finding controller ["{\"type\": \"SCAN_FACT\", \"path\": \"/v1/contracts/abc\", \"pointer\": \"/count\"}"]])
       `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite SCAN_FACT"
+
+  it "reads a claim on a package as one that is there, unless it says that it is not" $ do
+    let package present = "{\"type\": \"PACKAGE_AT_DATE\", \"ecosystem\": \"crates\", \"name\": \"widget\", \"version\": \"0.1.0\"" <> present <> "}"
+        claimsOf present = concatMap findingClaims . findingsFindings <$> eitherDecode (file [finding controller [package present]])
+    map claimsOf ["", ", \"present\": true", ", \"present\": false"]
+      `shouldBe` map (\present -> Right [PackageAtDate Crates "widget" "0.1.0" present]) [True, True, False]
 
   it "refuses a statement of two lines" $
     faultOf (file [finding "The Transfer choice names the receiver.\\nIt has no other controller." [transferLines]])

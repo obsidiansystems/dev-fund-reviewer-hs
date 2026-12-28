@@ -30,7 +30,7 @@ import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
-import Dfreview.Registry (Published (..), newestFirst, npmPage, versionPage)
+import Dfreview.Registry (Published (..), newestFirst, packagePage, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..), ecosystemName)
@@ -216,7 +216,7 @@ promisedVerdict rules reportAt released package = \case
     named = "npm " <> name <> " " <> version
     promised status detail =
       (check rules "MS-VERSION" status ("promised " <> named) detail)
-        { checkUrl = Just (npmPage name <> "?activeTab=versions")
+        { checkUrl = Just (packagePage Npm name <> "?activeTab=versions")
         , checkPackage = Just name
         }
     unmet status rest = promised status ("The milestone promises " <> named <> rest)

@@ -167,31 +167,53 @@ spec = do
 
   describe "PACKAGE_AT_DATE" $ do
     it "accepts a version published before the report" $ do
-      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.1.0")
+      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.1.0" True)
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Nothing
     it "accepts a version cited with a leading v" $ do
-      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "v0.1.0")
+      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "v0.1.0" True)
       claimStanding claim `shouldBe` Observed
     it "marks a version published after the report Failed" $ do
-      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.2.0")
+      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.2.0" True)
       claimStanding claim `shouldBe` Failed
     it "accepts a version published later on the day of the report" $ do
-      claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.1" reportEvening])} facts (PackageAtDate Crates "widget" "0.1.1")
+      claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.1" reportEvening])} facts (PackageAtDate Crates "widget" "0.1.1" True)
       claimStanding claim `shouldBe` Observed
     it "is Stated when no report time is known" $ do
-      claim <- expectRight =<< verifyClaim sources factsWithoutReport (PackageAtDate Crates "widget" "0.1.0")
+      claim <- expectRight =<< verifyClaim sources factsWithoutReport (PackageAtDate Crates "widget" "0.1.0" True)
       claimStanding claim `shouldBe` Stated
       claimSummary claim `shouldBe` "widget 0.1.0 was published on 2026-09-20; no report time is known"
     it "links the version on its registry" $ do
       forM_ [(Npm, "https://www.npmjs.com/package/widget/v/0.1.0"), (Crates, "https://crates.io/crates/widget/0.1.0"), (Pypi, "https://pypi.org/project/widget/0.1.0/")] $ \(ecosystem, link) -> do
-        claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.0" (time 2026 9 20)])} facts (PackageAtDate ecosystem "widget" "0.1.0")
+        claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.0" (time 2026 9 20)])} facts (PackageAtDate ecosystem "widget" "0.1.0" True)
         claimSources claim `shouldBe` [link]
-    it "refuses a version the registry does not have" $ do
-      refused =<< verifyClaim sources facts (PackageAtDate Crates "widget" "9.9.9")
-    it "refuses a registry that could not be read" $ do
-      refused =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Left "the registry answered 503")} facts (PackageAtDate Crates "widget" "0.1.0")
+    it "refuses a version or a package that the registry does not have" $
+      forM_ [("widget", "9.9.9", "version 9.9.9 of widget"), ("gadget", "", "package gadget")] $ \(name, version, missing) ->
+        verifyClaim sources facts (PackageAtDate Crates name version True)
+          `shouldReturn` Left ("the crates.io registry lists no " <> missing)
+    it "refuses a registry that could not be read, for a version that is there and for one that is not" $
+      forM_ [True, False] $ \present ->
+        verifyClaim sources{sourceVersions = \_ _ -> pure (Left "the registry answered 503")} facts (PackageAtDate Crates "widget" "0.1.0" present)
+          `shouldReturn` Left "the crates.io registry could not be read: the registry answered 503"
+    it "accepts that the registry has no such version, or no such package, and links the package's page" $
+      forM_ [("widget", "9.9.9"), ("gadget", "9.9.9"), ("gadget", "")] $ \(name, version) -> do
+        claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates name version False)
+        claimStanding claim `shouldBe` Observed
+        claimTrust claim `shouldBe` Independent
+        claimSources claim `shouldBe` ["https://crates.io/crates/" <> name]
+    it "takes an empty version for the package itself, which is as old as its first version" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.2.0" (time 2026 10 10), Published "0.1.0" (time 2026 9 20)])} facts (PackageAtDate Crates "widget" "" True)
+      claimStanding claim `shouldBe` Observed
+      claimSummary claim `shouldBe` "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05"
+    it "refuses the absence of a version or a package that the registry has, and names what it lists" $
+      forM_ ["0.1.0", "v0.1.0", ""] $ \version ->
+        verifyClaim sources facts (PackageAtDate Crates "widget" version False)
+          `shouldReturn` Left "widget 0.1.0 is on the crates.io registry, so it is not absent"
+    it "refuses the absence of what is not one whole version, such as a range, a version with a blank beside it or words" $
+      forM_ ["0.1", "0.x", "^0.1.0", " 0.1.0", " ", "ready to merge"] $ \version ->
+        verifyClaim sources facts (PackageAtDate Crates "widget" version False)
+          `shouldReturn` Left (version <> " is not one whole version: name one such as 1.0.0, or leave it empty for the package itself")
 
   describe "RELEASE_AT_DATE" $ do
     it "accepts a release that is there" $ do
@@ -702,7 +724,9 @@ summaries =
   , (NameAtRef "acme/widget" "Widget" True, "Widget occurs at src/main.rs:2 in acme/widget@aaaaaaaaaaaa")
   , -- the words are one line, so a line break in the name is a space there
     (NameAtRef "acme/widget" "error\nhandling" False, "the bot's search finds no error handling in the text files at acme/widget@aaaaaaaaaaaa")
-  , (PackageAtDate Crates "widget" "v0.1.0", "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05")
+  , (PackageAtDate Crates "widget" "v0.1.0" True, "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05")
+  , (PackageAtDate Crates "widget" "9.9.9" False, "the crates.io registry lists no version 9.9.9 of widget")
+  , (PackageAtDate Crates "gadget" "" False, "the crates.io registry lists no package gadget")
   , (ReleaseAtDate "acme/widget" "v1.0.0" True, "v1.0.0 is a release or a tag of acme/widget, published 2026-09-01")
   , (ReleaseAtDate "acme/widget" "nightly" True, "nightly is a release or a tag of acme/widget")
   , (ReleaseAtDate "acme/widget" "v9.9.9" False, "v9.9.9 is not a release or a tag of acme/widget")

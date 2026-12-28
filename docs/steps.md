@@ -69,11 +69,11 @@ A claim is a place that code opens without a model, written as the model writes 
 - `RUN_RESULT`, `RUN_LINES`: a run of the test host's result, or lines of its log;
 - `REPORT_TEXT`, `SPEC_TEXT`: lines of the delivery report or of a later comment of the grantee, of the issue or of the proposal;
 - `CODE_CHECK`: a code check of `checks.json`, by its id;
-- `PACKAGE_AT_DATE`, `RELEASE_AT_DATE`: a version on a package registry, a release or a tag on GitHub.
+- `PACKAGE_AT_DATE`, `RELEASE_AT_DATE`: a version that a package registry has or lacks, a release or a tag on GitHub.
 
 A range of lines holds at most 60 lines, as the bot's claim checker reads it (`Verify.Claims.Common.lineSlice`). A finding does not cite `URL_TEXT` (a web page), `SCAN_FACT` (a Scan answer) or `NOT_VERIFIABLE`, which names no place.
 
-These are the fields and limits of the form FTP's prototype published (`schemas/findings.schema.json`), but for four fields the bot's claims do not have: `path`, `line` and `operation` of a `NAME_AT_REF`, since the bot looks for the one name a claim gives in the whole delivered commit, and `release` of a `RELEASE_AT_DATE`, since it reads releases and tags together. A `RELEASE_AT_DATE` names its `tag` also when `present` is false.
+These are the fields and limits of the form FTP's prototype published (`schemas/findings.schema.json`), but for four fields the bot's claims do not have: `path`, `line` and `operation` of a `NAME_AT_REF`, since the bot looks for the one name a claim gives in the whole delivered commit, and `release` of a `RELEASE_AT_DATE`, since it reads releases and tags together. A `RELEASE_AT_DATE` names its `tag` also when `present` is false. A `PACKAGE_AT_DATE` may have `present` too, which the prototype's form lacks. Without it the claim says that the registry has the version. An empty `version` stands for the package itself.
 
 `Findings` in `Types.Findings` is this form, and its reader refuses a file with any other field, kind of claim or value of the table. `dfreview check-findings FILE` reads a file with it. It prints the first fault and where it is, such as `security-review.findings.json: Error in $.findings[0].claims: a finding has 1 to 10 claims`, and exits with status 1, or prints nothing when the file has the form. It opens no claim, so a range of more than 60 lines, or of lines the text does not have, is refused only when the bot's claim checker opens it.
 
