@@ -14,7 +14,7 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 
 ## Status
 
-Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and one template of A2 (`cargo_run`) have been used in dry runs, and A4 in measurement runs. A3 and the other templates of A2 have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
+Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and four of A2's templates (`cargo_run`, `daml_build`, `make_target` and `repo_script`) have been used in dry runs, and A4 in measurement runs. A3 and the template `sbt_task` have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
 
 - **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`. A1 has run on a test machine for the first three deliveries of one project, written in Rust, and on Obsidian's test host for the first of them. The Daml, TypeScript and JVM deliveries of its proof are still to run.
 - **A2:** the five templates are in. A requested run with arguments is held to a cited line by its words only (`docs/extraneous.md`, entry 16).

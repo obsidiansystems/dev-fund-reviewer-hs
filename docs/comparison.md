@@ -52,7 +52,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Posting policy and the separate writer | Required | Yes; the writer needs no package | Yes; the writer is a package of its own, of 21 modules and 15 packages |
 | Board Status | Required | Yes | Yes |
 | Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, run on a test machine and on Obsidian's test host |
-| Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates, each held to a cited line | Yes, 13 templates, of which `cargo_test`, `cargo_run` and `node_script` have been used in dry runs; each argument a word of a cited line |
+| Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates, each held to a cited line | Yes, 13 templates, of which all but `cargo_build`, `pytest`, `maven_test`, `gradle_test` and `sbt_task` have been used in dry runs on past milestones; each argument a word of a cited line |
 | LocalNet with test parties | Required, including 3 measured milestones that need one | Yes, run on a host | Yes, run on a test machine and on Obsidian's test host, for one project |
 | Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, run with real GitHub OIDC tokens on a test machine and on Obsidian's test host; the token check is a library's, the queue survives a restart, and the host takes only plans of its own commit |
 | Host rebuilds and compares the plan's commands | Extraneous once plans carry no commands | Yes | No; the host builds every command |
