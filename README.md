@@ -58,7 +58,8 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | Path | Contents |
 |---|---|
 | `src/Dfreview/` | The library. Section 4 of `docs/design.md` describes its modules. |
-| `app/` | The `Main` modules of the three programs. |
+| `app/` | The `Main` modules of `dfreview` and `dfreview-host`. |
+| `writer/` | The package of `dfreview-write`: its `Main` and the modules it imports. |
 | `test/` | One spec for each tested module. |
 | `config/` | The gate list (`gates.yml`), limits, model prices, the board settings, the list of known third parties, and the test host's public keys. |
 | `criteria/` | The rules for the code checks and the evidence checklist. |
@@ -66,7 +67,7 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | `eval/` | The held-out evaluation: its method, the list of past milestones, the exclusion ledger and the baseline. |
 | `sandbox/` | The files the test host needs: systemd units, the egress proxy's configuration, the flake for the image that builds run in, and the pinned LocalNet versions. `sandbox/README.md` explains how a run is isolated and how to set up a host with `dfreview-host`. |
 | `fund/` | The files the Fund adds to its own repository: the two workflows, the GitHub App manifest, and drafts of the lists of people. |
-| `docs/` | `design.md`, `comparison.md`, `threat-model.md`, `deploy.md`, `calibration.md`, `calibration-result.md`, the Milestone 1 requirements and committee questions, and `review-notes.md` for a second reviewer. |
+| `docs/` | `design.md`, `requirements-collection.md`, `steps.md`, `threat-model.md`, `deploy.md`, `calibration.md`, `calibration-result.md`, the Milestone 1 requirements and committee questions, `comparison.md`, `parity-plan.md` and `extraneous.md` on the prototype, and `review-notes.md` for a second reviewer. |
 
 ## How a review is structured
 

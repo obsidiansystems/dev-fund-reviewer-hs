@@ -14,14 +14,14 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 
 ## Status
 
-Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and one template of A2 (`cargo_run`) have been used in dry runs. A3, A4 and the other templates of A2 have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
+Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and four of A2's templates (`cargo_run`, `daml_build`, `make_target` and `repo_script`) have been used in dry runs, and A4 in measurement runs. A3 and the template `sbt_task` have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
 
 - **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`. A1 has run on a test machine for the first three deliveries of one project, written in Rust, and on Obsidian's test host for the first of them. The Daml, TypeScript and JVM deliveries of its proof are still to run.
 - **A2:** the five templates are in. A requested run with arguments is held to a cited line by its words only (`docs/extraneous.md`, entry 16).
 - **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
 - **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
 - **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.
-- **A6:** done by comparing the two readers. (The move to model calls, which this item used to name, is a separate change that comes after parity.) The prototype's reader was run on every text that its own tests and fixtures give it, and its output is the expected result of `Dfreview.Spec.RealProposalsSpec`. The first comparisons found large differences: 18 of 36 real milestones, and then 160 of 515 short cases. Adding rules one at a time did not close them, so the reader was rewritten to follow the prototype's rules one for one, over `cmark-gfm`'s tree. Now all 38 real cases agree, all 392 short milestones agree, and 111 of 123 short issue bodies agree. The other 12 are listed with their reasons (`test/fixtures/proposals/differences.json`).
+- **A6:** done by comparing the two readers. (The move to model calls, which this item used to name, is a separate change that comes after parity.) The prototype's reader was run on every text that its own tests and fixtures give it, and its output is the expected result of `Dfreview.Spec.RealProposalsSpec`. The first comparisons found large differences: 18 of 36 real milestones, and then 160 of 515 short cases. Adding rules one at a time did not close them, so the reader was rewritten to follow the prototype's rules one for one, over `cmark-gfm`'s tree. Now all 36 real cases agree, all 392 short milestones agree, and 111 of 123 short issue bodies agree. The other 12 are listed with their reasons (`test/fixtures/proposals/differences.json`).
 
 Phase C is mostly done. `docs/review-notes.md` describes each change:
 
@@ -38,9 +38,11 @@ Of Phase B, what can be checked without keys was checked: the GraphQL texts agai
 
 Of Phase D, D2 is done but for the fields that `docs/calibration.md` lists, and D3 is done with the download left to a person: `dfreview costs` adds up the manifests that `gh` has downloaded (`docs/deploy.md`).
 
-Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Of the code checks, the evidence signals and the gates, only the results of dry runs on twelve past milestones have been compared (`docs/review-notes.md`). Still to compare in the same way as those four parts, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
+Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (551 cases, 539 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Of the code checks, the evidence signals and the gates, only the results of dry runs on twelve past milestones have been compared (`docs/review-notes.md`). Still to compare in the same way as those four parts, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
 
 ## Phase A: required by the proposal
+
+"Now" and "To do" below are the plan as it was written. Status says what has been done since.
 
 ### A1. LocalNet for runs that need a node (L)
 

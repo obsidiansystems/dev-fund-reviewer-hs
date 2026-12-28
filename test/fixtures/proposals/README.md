@@ -51,7 +51,7 @@ The test therefore compares two readers; it does not say what the right reading 
 
 | Fixtures | Cases | Agree | Listed in `differences.json` |
 |---|---|---|---|
-| The named files | 38 | 38 | 0 |
+| The named files | 36 | 36 | 0 |
 | `cases-proposals.json` | 392 milestones | 392 | 0 |
 | `cases-bodies.json` | 123 bodies | 111 | 12 |
 

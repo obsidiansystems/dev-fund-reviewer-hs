@@ -6,14 +6,12 @@ module Dfreview.Job.Env
   , readInput
   , readOptionalInput
   , writeResult
-  , pastDeadline
   , passSources
   , unsignedAllowed
   ) where
 
 import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
-import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Artifact (Digests, Name, digestsFromEnv, inGitHubActions, readArtifact, readOptional, writeArtifact)
 import Dfreview.Config (Root, findRoot)
 import Dfreview.Config.Limits (Limits (..), ReadLimits (..), loadLimits)
@@ -62,11 +60,6 @@ readOptionalInput env = readOptional (envDigests env) (envDir env)
 -- | Write this job's artifact into the run folder. Returns its digest.
 writeResult :: ToJSON a => Env -> Name -> a -> IO Text
 writeResult = writeArtifact . envDir
-
--- | Whether the review's deadline has passed: no model turn and no build
--- starts after it.
-pastDeadline :: UTCTime -> IO Bool
-pastDeadline deadline = (> deadline) <$> getCurrentTime
 
 -- | The sources of this review as its cutoff leaves them, for a model pass
 -- and for the second read of its claims.

@@ -334,6 +334,9 @@ spec = do
     it "quotes the lines without the sequences that colour a terminal's output" $ do
       claim <- expectRight =<< verifyClaim sources{sourceLog = \_ -> pure (Just "\ESC[32m✓\ESC[39m src/a.test.ts\n\ESC[2mTests\ESC[22m \ESC[1m\ESC[32m60 passed\ESC[39m\ESC[22m")} facts (RunLines "a1" 1 2)
       claimQuote claim `shouldBe` Just "✓ src/a.test.ts\nTests 60 passed"
+    it "cuts a quote by the length that a reader sees, not by that of the sequences" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceLog = \_ -> pure (Just (T.replicate 400 "\ESC[32m✓\ESC[39m" <> " 60 passed"))} facts (RunLines "a1" 1 1)
+      claimQuote claim `shouldBe` Just (T.replicate 400 "✓" <> " 60 passed")
     it "quotes a line with a carriage return inside it as two lines, and counts it as one" $ do
       let redrawn = sources{sourceLog = \_ -> pure (Just "fetching 10%\rfetching 100%\n60 passed")}
       first <- expectRight =<< verifyClaim redrawn facts (RunLines "a1" 1 1)

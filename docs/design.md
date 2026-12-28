@@ -64,7 +64,7 @@ The bot is split into three programs because each one is trusted with something 
 
 ## 3. Conventions
 
-**Language.** The code uses GHC2024 with `OverloadedStrings`. It does not use `OverloadedRecordDot`, `DuplicateRecordFields`, `RecordWildCards`, `NamedFieldPuns`, Template Haskell, lenses, monad transformers, effect systems or type-level programming. Record fields have a prefix that names their type (`checkRule`, `checkStatus`) and are read with ordinary accessor functions.
+**Language.** The code uses GHC2024 with `OverloadedStrings`. It does not use `OverloadedRecordDot`, `DuplicateRecordFields`, `RecordWildCards`, Template Haskell, lenses outside `Host.Oidc`, monad transformers, effect systems or type-level programming. Record fields have a prefix that names their type (`checkRule`, `checkStatus`) and are read with ordinary accessor functions.
 
 **Pure core, thin IO.** Pure functions make the decisions. Small `IO` functions read from the outside world and pass what they read to the pure functions. When a function needs to read several things, it takes them as arguments or takes a record of `IO` actions (see `Dfreview.Verify.Sources`), so that the decision logic can be tested without a network.
 
@@ -92,7 +92,7 @@ The bot is split into three programs because each one is trusted with something 
 
 ## 4. Modules
 
-All modules are under `src/Dfreview/`.
+Modules are under `src/Dfreview/`, and those that the writer imports under `writer/src/Dfreview/`.
 
 ### Types
 
@@ -108,12 +108,13 @@ All modules are under `src/Dfreview/`.
 | `Types.Verdict` | `Verdict`, `ItemVerdict`, `Assessment` |
 | `Types.Evidence` | `EvidenceMap`, `Completeness` |
 | `Types.Sandbox` | `Plan`, `QueuedRun`, `PlannedRun`, `RunRecord`, `SandboxResult`, `Signed` |
-| `Types.Artifacts` | One record for each file in the run folder |
+| `Types.Artifacts` | The records of `checks.json`, `evidence.json`, `investigate.json`, `assess.json` and `manifest.json`, and the model spend in them |
 | `Types.Findings` | `Findings`, `Finding`, `Rating`: the file a review step writes (`docs/steps.md`) |
+| `Types.Writes` | The files the writer reads and writes (`start.json`, `final.json`, `publish.json`; the type of `board.json` is in `Board`), and the comment, the reaction and the board outcome in them |
 
 ### Shared foundations
 
-`Json`, `Regex`, `Text`, `Markdown`, `Config`, `Artifact`, `GitHub`, `Http` and `Job.Env`.
+`Json`, `Toml`, `Regex`, `Text`, `Markdown`, `Page`, `Fingerprint`, `Config`, `Artifact`, `Process`, `Steps`, `GitHub`, `Http`, `AsOf` and `Job.Env`.
 
 ### Everything else
 

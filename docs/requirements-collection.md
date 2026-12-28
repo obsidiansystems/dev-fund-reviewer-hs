@@ -135,7 +135,7 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 - **`readingItems`** — the section's own criteria, plus proposal-wide entries that explicitly name this milestone.
 - **`readingGeneral`** — criteria the proposal declares hold for every milestone.
 - **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone, where the comment names them.
-- **`readingNotJudged`** — proposal-wide criteria scoped to other milestones, listed but not checked. The comment shows each point of one on a line of its own.
+- **`readingNotJudged`** — proposal-wide criteria set for other milestones, or for the whole grant when this milestone is not its last; listed but not checked. The comment shows each point of one on a line of its own.
 - **`readingProcess`** — sentences about how the Fund decides, numbered P1, P2, … and never judged.
 - **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged.
 
@@ -167,7 +167,7 @@ The checklist has 25 items, each covering a structural property of the delivery 
 
 ### Loading (step 1 — requirements collection)
 
-`collectForEvidence` in `RequirementsCollection` reads and validates the checklist at the start of step 1, before any GitHub call. A file that does not exist, cannot be read, or fails validation stops the job immediately — the policy cannot be guessed.
+`collectForEvidence` in `RequirementsCollection` reads and validates the checklist at the start of step 1, beside the reads from GitHub. A file that does not exist, cannot be read, or fails validation stops the job immediately — the policy cannot be guessed.
 
 The key design decision is that all names in the checklist file — every kind in `applies_to`, every signal in `present_if`, every condition in `trigger` and `blocks` — are validated at JSON parse time by `loadChecklist`. The named values resolve through typed parsers (`kindOfName`, and the parsers for `Signal` and `Condition`), so a misspelled name fails the load with a clear error rather than silently dropping items or matching the wrong signal. A file that parses is therefore guaranteed to reference only names the code knows. Item ids are checked for duplicates by `checkNames` for the same reason: an item can never be read for another.
 
@@ -205,7 +205,7 @@ Proposal criteria  — gathered in step 1 (RequirementsCollection), specific to 
 Evidence checklist — loaded in step 1 (RequirementsCollection), applied in step 2 (Job.Evidence)
 ```
 
-A delivery that clears all four layers has met its procedural requirements, is covered by registered Fund policy, has a verifiable commitment, and has provided enough evidence to review. Only then does the investigate/assess pipeline run.
+Of the four layers, only the evidence checklist can stop a review. Otherwise the investigate and assess jobs run, whatever the gates and the code checks found.
 
 ---
 
@@ -234,9 +234,9 @@ A delivery that clears all four layers has met its procedural requirements, is c
 | `src/Dfreview/Checks/Links.hs` | Links in the report |
 | `src/Dfreview/Checks/Files.hs` | Expected files in delivered repositories |
 | `src/Dfreview/Checks/Versions.hs` | Package versions |
-| `src/Dfreview/Checks/Names.hs` | Look-alike and confusable identifiers |
+| `src/Dfreview/Checks/Names.hs` | The settings that the README and the report name, and the names the delivered tests need |
 | `src/Dfreview/Checks/OnChain.hs` | On-chain references |
-| `src/Dfreview/Checks/Attestations.hs` | Attestation comments |
+| `src/Dfreview/Checks/Attestations.hs` | Attestations, posted test logs and linked GitHub Actions runs |
 | `src/Dfreview/Checks/Hidden.hs` | Hidden or obfuscated content |
 | `src/Dfreview/Checks/Unfinished.hs` | Lines of the report still to be filled in |
 | `src/Dfreview/Checks/Usage.hs` | Usage evidence |
