@@ -89,7 +89,7 @@ The cutoff is the time of the issue's first delivery comment. The bot sees the i
 **Limitations:**
 
 - If a comment was posted before the cutoff and edited after it, the bot reads its last revision by the cutoff and holds it to that revision's time. A comment whose revision cannot be read is left out, and the run records how many comments this affects.
-- Pages that the report links to, other than the issue itself, are read as they are on the day of the run.
+- Pages that the report links to, other than the issue itself, are read as they are on the day of the run. What a page outside GitHub shows counts as there at the cutoff, except a part that a source says came later.
 
 ## 7. Grading and scoring
 

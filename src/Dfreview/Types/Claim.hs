@@ -43,8 +43,8 @@ ecosystemName = \case
   Crates -> "crates.io"
   Pypi -> "PyPI"
 
--- | One version of a package on its registry, as the report claims it or
--- the milestone promises it.
+-- | One version of a package on its registry, as the report or a claim of
+-- the model names it, or as the milestone promises it.
 data PackageVersion = PackageVersion
   { packageEcosystem :: Ecosystem
   , packageName :: Text
@@ -145,8 +145,9 @@ data ClaimInput
     FileAtRef Text FilePath Bool
   | -- | Whether a name occurs anywhere in the delivered code: repository, name, present.
     NameAtRef Text Text Bool
-  | -- | A version on a registry: ecosystem, package, version.
-    PackageAtDate Ecosystem Text Text
+  | -- | Whether a registry has a version of a package: ecosystem, package,
+    -- version, present. An empty version stands for the package itself.
+    PackageAtDate Ecosystem Text Text Bool
   | -- | Whether a repository has a release or tag: repository, tag, present.
     ReleaseAtDate Text Text Bool
   | -- | The outcome of a run in the test environment, by its id.
@@ -191,7 +192,7 @@ instance ToJSON ClaimInput where
         TextAtRef repo path from to -> ["repo" .= repo, "path" .= path, "start_line" .= from, "end_line" .= to]
         FileAtRef repo path present -> ["repo" .= repo, "path" .= path, "present" .= present]
         NameAtRef repo name present -> ["repo" .= repo, "name" .= name, "present" .= present]
-        PackageAtDate eco name version -> ["ecosystem" .= eco, "name" .= name, "version" .= version]
+        PackageAtDate eco name version present -> ["ecosystem" .= eco, "name" .= name, "version" .= version, "present" .= present]
         ReleaseAtDate repo tag present -> ["repo" .= repo, "tag" .= tag, "present" .= present]
         RunResult run -> ["run_id" .= run]
         RunLines run from to -> ["run_id" .= run, "start_line" .= from, "end_line" .= to]
@@ -209,7 +210,8 @@ instance FromJSON ClaimInput where
       "TEXT_AT_REF" -> TextAtRef <$> o .: "repo" <*> o .: "path" <*> o .: "start_line" <*> o .: "end_line"
       "FILE_AT_REF" -> FileAtRef <$> o .: "repo" <*> o .: "path" <*> o .: "present"
       "NAME_AT_REF" -> NameAtRef <$> o .: "repo" <*> o .: "name" <*> o .: "present"
-      "PACKAGE_AT_DATE" -> PackageAtDate <$> o .: "ecosystem" <*> o .: "name" <*> o .: "version"
+      -- a claim written before absence could be cited has no such field
+      "PACKAGE_AT_DATE" -> PackageAtDate <$> o .: "ecosystem" <*> o .: "name" <*> o .: "version" <*> o .:? "present" .!= True
       "RELEASE_AT_DATE" -> ReleaseAtDate <$> o .: "repo" <*> o .: "tag" <*> o .: "present"
       "RUN_RESULT" -> RunResult <$> o .: "run_id"
       "RUN_LINES" -> RunLines <$> o .: "run_id" <*> o .: "start_line" <*> o .: "end_line"

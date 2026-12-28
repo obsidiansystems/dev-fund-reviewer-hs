@@ -131,14 +131,13 @@ refutePass root model budget caps transcript queued state
 investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
 investigateFirst facts =
   T.unlines
-    [ issueHeader issue
+    [ issueHeader context
     , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
     , "The criteria come from " <> sourceOf (contextSpec context) <> "."
     , "Start with read_milestone and get_code_checks."
     ]
   where
     context = factsContext facts
-    issue = contextIssue context
     items = specCriteria (contextSpec context)
 
 -- | Where the criteria come from, as a pass's first message names it.
@@ -159,7 +158,7 @@ runsFirst queued state
   | otherwise = Just (T.unlines rows)
   where
     rows =
-      [issueHeader issue]
+      [issueHeader (factsContext facts)]
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
         <> [block checksOrigin (T.intercalate "\n" (map checkRow (factsChecks facts)))]
@@ -169,7 +168,6 @@ runsFirst queued state
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
         <> verdictLines state
     facts = agentFacts state
-    issue = contextIssue (factsContext facts)
     runs = factsRuns facts
     (started, unstarted) = partition hasLog runs
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
@@ -223,7 +221,7 @@ queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTe
 refuteFirst :: [QueuedRun] -> AgentState -> Text
 refuteFirst queued state =
   T.unlines
-    ( [issueHeader (contextIssue (factsContext facts))]
+    ( [issueHeader (factsContext facts)]
         <> section "The runs, this review's own and the ones the first pass asked for (read_run_log):" (runRows queued (factsRuns facts))
         <> ["The verdicts to check, with the claims they cite. Try to break each one. Call confirm_verdict when it stands and revise_verdict when it does not. Then call finish."]
         <> verdictLines state

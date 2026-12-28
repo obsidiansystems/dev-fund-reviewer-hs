@@ -83,7 +83,7 @@ specsOf = contextSpec . factsContext
 firstMessage :: Facts -> [Ask] -> Text
 firstMessage facts asks =
   T.unlines
-    ( [ issueHeader (contextIssue (factsContext facts))
+    ( [ issueHeader (factsContext facts)
       , "Items to map: " <> T.intercalate ", " (map criterionId items) <> "."
       ]
         <> [ "The criteria come from " <> sourceOf (specsOf facts) <> "."
