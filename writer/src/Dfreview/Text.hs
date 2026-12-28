@@ -13,11 +13,14 @@ module Dfreview.Text
   , code
   , day
   , minute
+  , isoSeconds
   , sentenceList
   , upTo
   , more
   , mentioned
   , failureLine
+  , isHex
+  , showText
   ) where
 
 import Control.Exception (SomeException, fromException)
@@ -96,6 +99,11 @@ day = T.pack . formatTime defaultTimeLocale "%F"
 minute :: UTCTime -> Text
 minute = T.pack . formatTime defaultTimeLocale "%F %R UTC"
 
+-- | @2026-10-28T10:01:30Z@: an ISO time in whole seconds, a fraction of a
+-- second dropped.
+isoSeconds :: UTCTime -> Text
+isoSeconds = T.pack . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ"
+
 -- | @sentenceList ["a", "b", "c"] == "a, b and c"@
 sentenceList :: [Text] -> Text
 sentenceList = \case
@@ -131,3 +139,12 @@ failureLine failure = T.pack . takeWhile (/= '\n') $ case fromException failure 
     Client.TooManyRedirects _ -> "TooManyRedirects"
     _ -> show why
   _ -> show failure
+
+-- | Whether a text is exactly this many lower-case hex digits, as a hash or
+-- an id is written.
+isHex :: Int -> Text -> Bool
+isHex count text = T.length text == count && T.all (`T.elem` "0123456789abcdef") text
+
+-- | A value as 'show' writes it.
+showText :: Show a => a -> Text
+showText = T.pack . show

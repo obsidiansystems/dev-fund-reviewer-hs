@@ -17,6 +17,8 @@ import Control.Monad (filterM, forM, forM_)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -34,7 +36,7 @@ import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
-import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, evalRecordIssue, readRecord)
+import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
@@ -115,11 +117,11 @@ runDraw mseed mmerged = case (mseed, mmerged) of
         Right held -> do
           TIO.putStrLn ("seed: " <> heldOutSeed held)
           TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted (heldOutSizes held))) <> " accepted, " <> T.pack (show (sizesSentBack (heldOutSizes held))) <> " sent back")
-          TIO.putStrLn ("held out, accepted: " <> numbers (heldOutAccepted held))
-          TIO.putStrLn ("held out, sent-back: " <> numbers (heldOutSentBack held))
+          TIO.putStrLn ("held out, accepted: " <> numbers (forAccepted (heldOutDrawn held)))
+          TIO.putStrLn ("held out, sent-back: " <> numbers (forSentBack (heldOutDrawn held)))
           TIO.putStrLn ("guard: " <> numbers (heldOutGuard held))
-          TIO.putStrLn ("order, accepted: " <> numbers (heldOutOrderAccepted held))
-          TIO.putStrLn ("order, sent-back: " <> numbers (heldOutOrderSentBack held))
+          TIO.putStrLn ("order, accepted: " <> numbers (forAccepted (heldOutOrder held)))
+          TIO.putStrLn ("order, sent-back: " <> numbers (forSentBack (heldOutOrder held)))
 
 -- Guard -----------------------------------------------------------------
 
@@ -154,7 +156,7 @@ runBlind dir out = do
   input <- either (fail . T.unpack) pure (blindInputOf rec)
   frame <- frameOf
   salt <- newSalt
-  writeJson out (blindSheet salt input (stratumOfFrame frame (evalRecordIssue rec)) [])
+  writeJson out (blindSheet salt input (stratumOfFrame frame (recordIssue rec)) [])
 
 -- | Print the sha256 of a complete step 1 to publish. Given the comment
 -- that published it, the run folder and where step 2 goes, write step 2
@@ -200,8 +202,9 @@ runScore runsDir sheetsDir out = do
   ledger <- ledgerOf
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
+      keys = milestoneKeys frame ledger
   dirs <- subdirs runsDir
-  (scores, runs, revealed) <- unzip3 <$> forM dirs (scoreOne frame ledger sheetsDir)
+  (scores, runs, revealed) <- unzip3 <$> forM dirs (scoreOne frame keys sheetsDir)
   case sameIssueProblems runs of
     [] -> pure ()
     bad -> fail (T.unpack (T.intercalate "; " bad))
@@ -242,13 +245,14 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
--- | Score one run folder against its sheets. Gives the score of its
+-- | Score one run folder against its sheets, given each issue's milestone
+-- key ('milestoneKeys'). Gives the score of its
 -- verdicts, what the measurement's composition reads of it, and, when it has
 -- a second sheet, that with the counts of its lines.
-scoreOne :: Frame -> Ledger -> FilePath -> FilePath -> IO (MilestoneScore, Measured, Maybe (Measured, M1Counts))
-scoreOne frame ledger sheetsDir dir = do
+scoreOne :: Frame -> Map Int Text -> FilePath -> FilePath -> IO (MilestoneScore, Measured, Maybe (Measured, M1Counts))
+scoreOne frame keys sheetsDir dir = do
   rec <- readRun dir
-  let issue = evalRecordIssue rec
+  let issue = recordIssue rec
       delivered = listToMaybe [deliveryAt d | i <- frameIssues frame, frameIssueNumber i == issue, Just d <- [frameIssueDelivery i]]
   step1 <- readSheet sheetsDir issue "step1" >>= maybe (fail ("no step1 sheet for issue " <> show issue)) pure
   forM_ (cutoffProblem delivered (step1Cutoff step1) rec) (fail . T.unpack)
@@ -260,7 +264,7 @@ scoreOne frame ledger sheetsDir dir = do
   let measured =
         Measured
           { measuredIssue = issue
-          , measuredMilestone = milestoneKey frame ledger issue
+          , measuredMilestone = Map.lookup issue keys
           , measuredRevealed = isJust counts
           , measuredLocalnet = localnet
           , measuredStarter = recordStarter rec

@@ -388,9 +388,15 @@ test-suite spec
     Dfreview.Eval.LedgerSpec
     Dfreview.Eval.PlanSpec
     Dfreview.Eval.PoolSpec
+    Dfreview.Eval.OutcomeSpec
     Dfreview.Eval.RunSpec
+    Dfreview.Eval.Score.M1Spec
     Dfreview.Eval.ScoreSpec
+    Dfreview.Eval.Sheet.PublicationSpec
+    Dfreview.Eval.Sheet.RevealSpec
     Dfreview.Eval.SheetSpec
+    Dfreview.Eval.TestScore
+    Dfreview.Eval.TestSheet
     Dfreview.Evidence.ArtifactsSpec
     Dfreview.Evidence.ChecklistSpec
     Dfreview.Evidence.DecideSpec
@@ -471,6 +477,7 @@ test-suite spec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
     Dfreview.Spec.ProposalFileSpec
+    Dfreview.Spec.ProposalSpec
     Dfreview.Spec.RealProposalsSpec
     Dfreview.Spec.ReferenceSpec
     Dfreview.Spec.ScopeSpec

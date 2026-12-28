@@ -1,6 +1,6 @@
 module Dfreview.Eval.PlanSpec (spec) where
 
-import Data.Aeson (Value, eitherDecode, encode, toJSON)
+import Data.Aeson (eitherDecode, encode)
 import Data.Either (isLeft)
 import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Frame (Confidence (..), Stratum (..))
@@ -8,18 +8,6 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Eval.Draw.Plan" $ do
-  it "writes the default plan in the shape eval/heldout.json holds" $
-    Right (toJSON defaultPlan)
-      `shouldBe` ( eitherDecode
-                     "{\"total\":20,\"sentBackCap\":10,\"sentBackMin\":1,\
-                     \\"minConfidence\":{\"accepted\":\"high\",\"sent-back\":\"high\"},\
-                     \\"inScope\":[\"project\",\"da-187-monthly\"]}"
-                     :: Either String Value
-                 )
-
-  it "reads back the plan it writes" $
-    eitherDecode (encode defaultPlan) `shouldBe` Right defaultPlan
-
   it "finds nothing impossible in the default plan" $
     planProblems defaultPlan `shouldBe` []
 

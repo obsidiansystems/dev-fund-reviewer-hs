@@ -8,8 +8,14 @@ module Dfreview.Eval.Sheet
   , Problem (..)
   , SheetLink (..)
   , Step1 (..)
+  , blindSheetName
+  , blindSheetVersion
   , BlindInput (..)
+  , DeliveryComment (..)
   , blindInputOf
+  , blankCriterion
+  , criteriaSource
+  , deliveryCommentOf
   , blindSheet
   , newSalt
   , step1Gaps
@@ -21,17 +27,19 @@ import Crypto.Random (getRandomBytes)
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.ByteString qualified as BS
-import Data.List (nub, sort)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (sort)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Eval.Frame (Stratum (..), formatInstant)
-import Dfreview.Eval.Run (EvalRecord (..), evalRecordCutoff, evalRecordIssue)
-import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
+import Dfreview.Eval.Run (EvalRecord (..))
+import Dfreview.Json (digestOfJson, enumOptions, enumWord, recordOptions)
 import Dfreview.Markdown (Link (..), links)
+import Dfreview.Text (cut, showText)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), ReportComment (..), Spec (..), SpecSource (..), reportTime)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), ReportComment (..), Spec (..), SpecSource (..), reportTime)
 import GHC.Generics (Generic)
 
 -- | The grader's own verdict. 'GraderCannotVerify': even the grader cannot
@@ -122,6 +130,14 @@ data Step1 = Step1
 instance ToJSON Step1 where toJSON = genericToJSON (recordOptions "step1")
 instance FromJSON Step1 where parseJSON = genericParseJSON (recordOptions "step1")
 
+-- | The 'step1Sheet' of a blind sheet, which 'step1Gaps' checks.
+blindSheetName :: Text
+blindSheetName = "blind"
+
+-- | The 'step1Version' of a blind sheet, which 'step1Gaps' checks.
+blindSheetVersion :: Int
+blindSheetVersion = 1
+
 -- | What a blind sheet may read of a run record: nothing of the bot's
 -- output.
 data BlindInput = BlindInput
@@ -131,8 +147,17 @@ data BlindInput = BlindInput
   , blindCutoff :: Maybe Text
   , blindCriteriaSource :: Text
   , blindCriteria :: [SheetCriterion]
-  , blindDelivery :: [(Text, Text, Text)]
-  -- ^ Each delivery comment's address, time and body, for its links.
+  , blindDelivery :: [DeliveryComment]
+  }
+  deriving stock (Eq, Show)
+
+-- | A delivery comment as the blind sheet reads it: the body is only for
+-- its links.
+data DeliveryComment = DeliveryComment
+  { deliveryCommentUrl :: Text
+  , deliveryCommentTime :: Text
+  -- ^ As 'formatInstant' writes it.
+  , deliveryCommentBody :: Text
   }
   deriving stock (Eq, Show)
 
@@ -140,61 +165,63 @@ data BlindInput = BlindInput
 -- from the checks artifact, which every job reads; the verdicts and the
 -- evidence check's results do not reach the sheet.
 blindInputOf :: EvalRecord -> Either Text BlindInput
-blindInputOf rec = case recordChecks rec of
-  Nothing -> Left ("the run of " <> T.pack (show (evalRecordIssue rec)) <> " left no checks.json; run it again before grading")
-  Just checks ->
-    let ctx = checksContext checks
-        spec = contextSpec ctx
-        issue = contextIssue ctx
-        source = case specSource spec of
-          FromProposal -> "the approved proposal, as the checks job read it"
-          FromIssue why -> "the issue body, because " <> why
-        criteria =
-          [ SheetCriterion
-              { sheetCriterionId = criterionId c
-              , sheetCriterionKind = kindName (criterionKind c)
-              , sheetCriterionText = criterionText c
-              , sheetCriterionLine = Just (criterionLine c)
-              , sheetCriterionVerdict = Nothing
-              , sheetCriterionCheckable = Nothing
-              , sheetCriterionWhy = Nothing
-              , sheetCriterionQualityCall = Nothing
-              , sheetCriterionNote = ""
-              }
-          | c <- specCriteria spec
-          ]
-     in Right
-          BlindInput
-            { blindIssue = evalRecordIssue rec
+blindInputOf rec = maybe (Left noChecks) (Right . blindOf) (recordChecks rec)
+  where
+    noChecks = "the run of " <> showText (recordIssue rec) <> " left no checks.json; run it again before grading"
+    blindOf checks =
+      let ctx = checksContext checks
+          spec = contextSpec ctx
+          issue = contextIssue ctx
+       in BlindInput
+            { blindIssue = recordIssue rec
             , blindTitle = issueRefTitle issue
             , blindUrl = issueRefUrl issue
-            , blindCutoff = evalRecordCutoff rec
-            , blindCriteriaSource = source
-            , blindCriteria = criteria
-            , blindDelivery =
-                [ (reportUrl d, formatInstant (reportTime d), reportBody d)
-                | d <- contextDelivery ctx
-                ]
+            , blindCutoff = recordCutoff rec
+            , blindCriteriaSource = criteriaSource (specSource spec)
+            , blindCriteria = map blankCriterion (specCriteria spec)
+            , blindDelivery = map deliveryCommentOf (contextDelivery ctx)
             }
-  where
-    kindName = \case
-      Deliverable -> "deliverable"
-      Acceptance -> "acceptance"
+
+-- | A criterion as the sheet first holds it: the bot's text, and none of
+-- the grader's answers.
+blankCriterion :: Criterion -> SheetCriterion
+blankCriterion c =
+  SheetCriterion
+    { sheetCriterionId = criterionId c
+    , sheetCriterionKind = enumWord (criterionKind c)
+    , sheetCriterionText = criterionText c
+    , sheetCriterionLine = Just (criterionLine c)
+    , sheetCriterionVerdict = Nothing
+    , sheetCriterionCheckable = Nothing
+    , sheetCriterionWhy = Nothing
+    , sheetCriterionQualityCall = Nothing
+    , sheetCriterionNote = ""
+    }
+
+-- | Where the criteria came from, in the sheet's words.
+criteriaSource :: SpecSource -> Text
+criteriaSource = \case
+  FromProposal -> "the approved proposal, as the checks job read it"
+  FromIssue why -> "the issue body, because " <> why
+
+-- | A delivery comment as the blind sheet reads it.
+deliveryCommentOf :: ReportComment -> DeliveryComment
+deliveryCommentOf d = DeliveryComment{deliveryCommentUrl = reportUrl d, deliveryCommentTime = formatInstant (reportTime d), deliveryCommentBody = reportBody d}
 
 -- | The blind sheet: only what a 'BlindInput' holds, with the stratum and
 -- the flags the sheet tool worked out.
 blindSheet :: Text -> BlindInput -> Maybe Stratum -> [Text] -> Step1
 blindSheet salt b stratum flags =
   Step1
-    { step1Sheet = "blind"
-    , step1Version = 1
+    { step1Sheet = blindSheetName
+    , step1Version = blindSheetVersion
     , step1Issue = blindIssue b
     , step1Title = shortText (blindTitle b) 300
     , step1Url = blindUrl b
     , step1Cutoff = blindCutoff b
     , step1Stratum = stratum
     , step1CriteriaSource = blindCriteriaSource b
-    , step1Delivery = [(u, t) | (u, t, _) <- blindDelivery b]
+    , step1Delivery = [(deliveryCommentUrl d, deliveryCommentTime d) | d <- blindDelivery b]
     , step1Links =
         [ SheetLink
             { sheetLinkUrl = T.dropWhileEnd (== '/') (linkUrl link)
@@ -202,12 +229,12 @@ blindSheet salt b stratum flags =
             , sheetLinkComment = k
             , sheetLinkLine = linkLine link
             }
-        | (k, (_, _, body)) <- zip [1 ..] (blindDelivery b)
-        , link <- links body
+        | (k, d) <- zip [1 ..] (blindDelivery b)
+        , link <- links (deliveryCommentBody d)
         ]
     , step1Criteria = blindCriteria b
     , step1Problems = if stratum == Just SentBack then Just [] else Nothing
-    , step1Flags = sort (nub flags)
+    , step1Flags = sort (nubOrd flags)
     , step1Grader = ""
     , step1RecordedAt = ""
     , step1Salt = salt
@@ -224,7 +251,7 @@ newSalt = do
 -- with it maybe a whole stratum.
 step1Gaps :: Step1 -> [Text]
 step1Gaps s
-  | step1Sheet s /= "blind" || step1Version s /= 1 = ["not a step-1 sheet of dfreview eval sheet blind"]
+  | step1Sheet s /= blindSheetName || step1Version s /= blindSheetVersion = ["not a step-1 sheet of dfreview eval sheet blind"]
   | null (step1Criteria s) = ["criteria: none. A milestone has criteria: add the ones the bot did not read as X1, X2, and so on"]
   | otherwise = concatMap criterionGaps (step1Criteria s) <> problemsGaps (step1Problems s)
   where
@@ -245,8 +272,7 @@ step1Hash = digestOfJson
 -- | A text as one line a sheet holds: control characters and runs of
 -- white space become one space, and a long text is cut with an ellipsis.
 shortText :: Text -> Int -> Text
-shortText t n
-  | T.length t' <= n = t'
-  | otherwise = T.take (n - 1) t' <> "…"
+shortText t n = cut n (oneLine t)
   where
-    t' = T.unwords (T.words (T.map (\c -> if c < ' ' then ' ' else c) t))
+    -- 'T.words' splits on white space, not on every control character
+    oneLine = T.unwords . T.words . T.map (\c -> if c < ' ' then ' ' else c)

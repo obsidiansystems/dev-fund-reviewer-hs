@@ -44,10 +44,14 @@ import Dfreview.Eval.FrameSpec qualified
 import Dfreview.Eval.GateSpec qualified
 import Dfreview.Eval.GuardSpec qualified
 import Dfreview.Eval.LedgerSpec qualified
+import Dfreview.Eval.OutcomeSpec qualified
 import Dfreview.Eval.PlanSpec qualified
 import Dfreview.Eval.PoolSpec qualified
 import Dfreview.Eval.RunSpec qualified
+import Dfreview.Eval.Score.M1Spec qualified
 import Dfreview.Eval.ScoreSpec qualified
+import Dfreview.Eval.Sheet.PublicationSpec qualified
+import Dfreview.Eval.Sheet.RevealSpec qualified
 import Dfreview.Eval.SheetSpec qualified
 import Dfreview.Evidence.ArtifactsSpec qualified
 import Dfreview.Evidence.ChecklistSpec qualified
@@ -127,6 +131,7 @@ import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
 import Dfreview.Spec.ProposalFileSpec qualified
+import Dfreview.Spec.ProposalSpec qualified
 import Dfreview.Spec.RealProposalsSpec qualified
 import Dfreview.Spec.ReferenceSpec qualified
 import Dfreview.Spec.ScopeSpec qualified
@@ -208,8 +213,12 @@ main = hspec $ do
   Dfreview.Eval.LedgerSpec.spec
   Dfreview.Eval.PlanSpec.spec
   Dfreview.Eval.PoolSpec.spec
+  Dfreview.Eval.OutcomeSpec.spec
   Dfreview.Eval.RunSpec.spec
+  Dfreview.Eval.Score.M1Spec.spec
   Dfreview.Eval.ScoreSpec.spec
+  Dfreview.Eval.Sheet.PublicationSpec.spec
+  Dfreview.Eval.Sheet.RevealSpec.spec
   Dfreview.Eval.SheetSpec.spec
   Dfreview.Evidence.ArtifactsSpec.spec
   Dfreview.Evidence.ChecklistSpec.spec
@@ -289,6 +298,7 @@ main = hspec $ do
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec
   Dfreview.Spec.ProposalFileSpec.spec
+  Dfreview.Spec.ProposalSpec.spec
   Dfreview.Spec.RealProposalsSpec.spec
   Dfreview.Spec.ReferenceSpec.spec
   Dfreview.Spec.ScopeSpec.spec

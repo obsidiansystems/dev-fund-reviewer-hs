@@ -6,16 +6,15 @@
 module Dfreview.Eval.Run
   ( EvalRecord (..)
   , readRecord
-  , evalRecordIssue
-  , evalRecordCutoff
+  , recordOf
   , cutoffProblem
   ) where
 
 import Data.Text (Text)
-import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Data.Time.Format.ISO8601 (iso8601Show)
+import Dfreview.Eval.Frame (formatInstant)
 import Dfreview.Json (readJsonFile)
+import Dfreview.Text (showText)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Verdict (Assessment)
@@ -42,15 +41,6 @@ data EvalRecord = EvalRecord
   }
   deriving stock (Eq, Show)
 
--- | The issue the record is of.
-evalRecordIssue :: EvalRecord -> Int
-evalRecordIssue = recordIssue
-
--- | The cutoff the run was given, as an ISO time. The bot sees the issue
--- only up to it.
-evalRecordCutoff :: EvalRecord -> Maybe Text
-evalRecordCutoff = recordCutoff
-
 -- | Why a run did not see the milestone as its sheet did; 'Nothing' when
 -- it did. Its cutoff must be the one step 1 was made at and, where the
 -- frame has it, the time of the first delivery comment (eval/METHOD.md
@@ -59,36 +49,36 @@ cutoffProblem :: Maybe UTCTime -> Maybe Text -> EvalRecord -> Maybe Text
 cutoffProblem delivered sheetCutoff rec
   | recordCutoff rec /= sheetCutoff =
       Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", and step 1 " <> upTo sheetCutoff)
-  | Just at <- delivered
-  , recordCutoff rec /= Just (T.pack (iso8601Show at)) =
-      Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", not up to its first delivery comment at " <> T.pack (iso8601Show at))
+  | Just deliveredAt <- formatInstant <$> delivered
+  , recordCutoff rec /= Just deliveredAt =
+      Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", not up to its first delivery comment at " <> deliveredAt)
   | otherwise = Nothing
   where
-    issue = T.pack (show (recordIssue rec))
+    issue = showText (recordIssue rec)
     upTo = maybe "as it is now" ("up to " <>)
 
--- | Read one milestone's record from a run folder. A file a job did not
--- write stays 'Nothing'.
+-- | Read one milestone's record from a run folder: the IO around
+-- 'recordOf'. The first file that cannot be read gives the error.
 readRecord :: FilePath -> IO (Either Text EvalRecord)
 readRecord dir = do
   start <- readJsonFile (dir </> "start.json")
   checks <- readJsonFile (dir </> "checks.json")
   evidence <- readJsonFile (dir </> "evidence.json")
   posted <- readJsonFile (dir </> "verdicts.json")
-  pure $ case (start, checks, evidence, posted) of
-    (Left err, _, _, _) -> Left err
-    (_, Left err, _, _) -> Left err
-    (_, _, Left err, _) -> Left err
-    (_, _, _, Left err) -> Left err
-    (Right s, Right c, Right e, Right v) ->
-      Right
-        EvalRecord
-          { recordIssue = startIssue s
-          , recordCutoff = fmap (T.pack . iso8601Show) (startAsOf s)
-          , recordStarter = runStarter (startRun s)
-          , recordTeamStaff = runTeamStaff (startRun s) /= Just False
-          , recordChecks = Just c
-          , recordEvidence = Just e
-          , recordAssessment = Just v
-          , recordError = Nothing
-          }
+  pure (recordOf <$> start <*> checks <*> evidence <*> posted)
+
+-- | The record of a run, from what its start, checks, evidence check and
+-- verify job wrote. A start that does not record whether staff of either
+-- team started the run cannot show that none did, so it counts as staff.
+recordOf :: StartArtifact -> StaticAnalysisArtifact -> EvidenceArtifact -> Assessment -> EvalRecord
+recordOf start checks evidence assessment =
+  EvalRecord
+    { recordIssue = startIssue start
+    , recordCutoff = formatInstant <$> startAsOf start
+    , recordStarter = runStarter (startRun start)
+    , recordTeamStaff = runTeamStaff (startRun start) /= Just False
+    , recordChecks = Just checks
+    , recordEvidence = Just evidence
+    , recordAssessment = Just assessment
+    , recordError = Nothing
+    }

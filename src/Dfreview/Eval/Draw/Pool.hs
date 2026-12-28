@@ -10,7 +10,9 @@ module Dfreview.Eval.Draw.Pool
   , stratumOf
   , Pool (..)
   , pool
+  , poolStrata
   , Sizes (..)
+  , sizesPerStratum
   , eligibleCounts
   , drawSizes
   ) where
@@ -150,6 +152,14 @@ data Sizes = Sizes
 
 instance ToJSON Sizes where toJSON = genericToJSON (recordOptions "sizes")
 instance FromJSON Sizes where parseJSON = genericParseJSON (recordOptions "sizes")
+
+-- | The eligible issues of the pool, by stratum.
+poolStrata :: Pool -> PerStratum [FrameIssue]
+poolStrata p = PerStratum{forAccepted = poolAccepted p, forSentBack = poolSentBack p}
+
+-- | The sizes, by stratum.
+sizesPerStratum :: Sizes -> PerStratum Int
+sizesPerStratum z = PerStratum{forAccepted = sizesAccepted z, forSentBack = sizesSentBack z}
 
 -- | How many issues of each stratum the pool holds.
 eligibleCounts :: Pool -> Sizes

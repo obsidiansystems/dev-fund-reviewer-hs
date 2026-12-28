@@ -34,14 +34,6 @@ otherSeed = T.replicate 8 "4567ef90"
 
 spec :: Spec
 spec = describe "Dfreview.Eval.Draw" $ do
-  describe "stratumOf" $
-    it "admits a high-confidence label when the plan lowers sent-back to medium" $ do
-      let plan = defaultPlan{planMinConfidence = (planMinConfidence defaultPlan){forSentBack = Medium}}
-          sentBack = issue 1 Nothing LabelSentBack
-      stratumOf plan sentBack `shouldBe` Just SentBack
-      stratumOf plan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Just SentBack
-      stratumOf defaultPlan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Nothing
-
   describe "pool on the real frame and ledger" $ do
     it "gives 15 eligible accepted and 1 eligible sent-back issue" $ do
       f <- frame
@@ -58,29 +50,6 @@ spec = describe "Dfreview.Eval.Draw" $ do
       f <- frame
       l <- ledger
       either (\m -> T.isInfixOf "20 are needed" m `shouldBe` True) (\_ -> expectationFailure "expected Left") (draw seedHex f l)
-
-  describe "pool" $
-    it "refuses an issue when the ledger names another issue of its milestone, and says which one" $ do
-      let p = pool defaultPlan twinFrame emptyLedger{ledgerCategories = Map.singleton "backtest" (Category "r" Nothing (Just [1, 4]) Nothing Nothing Nothing)}
-      [(refusedNumber r, refusalName (refusedReason r), refusedDetail r) | r <- poolRefused p]
-        `shouldBe` [ (1, "excluded", Just ["backtest"])
-                   , (2, "same-milestone", Just ["1"])
-                   , (3, "same-milestone", Just ["4"])
-                   , (4, "excluded", Just ["backtest"])
-                   ]
-      map frameIssueNumber (poolSentBack p) `shouldBe` [5, 6]
-
-  describe "drawSizes" $ do
-    it "caps the sent-back stratum at 10 and fills accepted to 20" $
-      drawSizes defaultPlan (Sizes 30 14) `shouldBe` Right (Sizes 10 10)
-
-    it "errors when the pool holds no sent-back issue" $ do
-      let outcome = drawSizes defaultPlan (Sizes 30 0)
-      either (\m -> T.isInfixOf "no catch share" m `shouldBe` True) (\_ -> expectationFailure "expected Left") outcome
-
-    it "errors when the pool cannot fill 20" $ do
-      let outcome = drawSizes defaultPlan (Sizes 5 3)
-      either (\m -> T.isInfixOf "20 are needed" m `shouldBe` True) (\_ -> expectationFailure "expected Left") outcome
 
   describe "rank and order" $ do
     it "gives sha256 of seed:number" $
@@ -109,10 +78,9 @@ spec = describe "Dfreview.Eval.Draw" $ do
           case via (drawWith f l) of
             Left why -> expectationFailure (T.unpack why)
             Right d2 -> do
-              let chosen = heldOutAccepted d1 <> heldOutSentBack d1
-              heldOutAccepted d1 `shouldBe` heldOutAccepted d2
-              heldOutSentBack d1 `shouldBe` heldOutSentBack d2
-              heldOutAccepted d1 `shouldNotBe` heldOutAccepted d3
+              let chosen = concat (heldOutDrawn d1)
+              heldOutDrawn d1 `shouldBe` heldOutDrawn d2
+              forAccepted (heldOutDrawn d1) `shouldNotBe` forAccepted (heldOutDrawn d3)
               Set.disjoint (Set.fromList chosen) (excludedIssues l) `shouldBe` True
               sizesAccepted (heldOutSizes d1) + sizesSentBack (heldOutSizes d1) `shouldBe` 4
         _ -> expectationFailure "expected a draw"
@@ -123,7 +91,7 @@ spec = describe "Dfreview.Eval.Draw" $ do
       case drawWithPlan twinPlan seedHex f l of
         Left why -> expectationFailure (T.unpack why)
         Right d -> do
-          let drawn = heldOutAccepted d <> heldOutSentBack d
+          let drawn = concat (heldOutDrawn d)
               keyOf n = case [frameIssueMilestone i | i <- frameIssues f, frameIssueNumber i == n] of
                 (Just k : _) -> Just k
                 _ -> Nothing

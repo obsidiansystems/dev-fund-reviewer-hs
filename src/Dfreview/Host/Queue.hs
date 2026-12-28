@@ -39,8 +39,9 @@ import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, utctDay)
-import Dfreview.Host.Plan (commitRefusal, isHex)
+import Dfreview.Host.Plan (commitRefusal)
 import Dfreview.Json (recordOptions)
+import Dfreview.Text (isHex)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
 import GHC.Generics (Generic)
 

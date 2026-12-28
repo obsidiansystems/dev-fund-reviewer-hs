@@ -13,6 +13,7 @@ module Dfreview.Eval.Ledger
   , decodeLedger
 
     -- * The numbers an entry or a category names
+  , ledgerEntries
   , entryIssueNumbers
   , categoryIssueNumbers
 
@@ -118,6 +119,10 @@ decodeLedger path bytes = case eitherDecodeStrict' bytes of
   Right ledger -> case filter (< 0) (allNumbers ledger) of
     [] -> Right ledger
     negatives -> Left (T.pack path <> ": " <> T.intercalate "; " [T.pack (show n) <> ": not an issue number" | n <- negatives])
+
+-- | Every entry of every category, in the categories' order.
+ledgerEntries :: Ledger -> [LedgerEntry]
+ledgerEntries = concatMap (fold . categoryEntries) . Map.elems . ledgerCategories
 
 -- | The issues an entry excludes: its @issue@ and its @issues@. Its @via@
 -- only points at twins, and excludes nothing.

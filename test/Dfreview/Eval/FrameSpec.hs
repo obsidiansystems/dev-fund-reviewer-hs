@@ -1,8 +1,6 @@
 module Dfreview.Eval.FrameSpec (spec) where
 
-import Data.Aeson (FromJSON, ToJSON, eitherDecode, encode)
 import Data.ByteString.Char8 qualified as BC
-import Data.Either (isLeft)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Eval.Frame
@@ -28,20 +26,6 @@ spec = describe "Dfreview.Eval.Frame" $ do
     it "reads back what formatInstant writes" $ do
       let t = read "2026-06-30 13:03:42 UTC" :: UTCTime
       parseInstant (formatInstant t) `shouldBe` Just t
-
-  describe "the names of the enumerations" $ do
-    it "round-trips every kind" $ roundTrips [minBound .. maxBound :: Kind]
-    it "round-trips every label" $ roundTrips [minBound .. maxBound :: FrameLabel]
-    it "round-trips every confidence" $ roundTrips [minBound .. maxBound :: Confidence]
-    it "round-trips every stratum" $ roundTrips [minBound .. maxBound :: Stratum]
-
-    it "writes the names labels.json uses" $ do
-      encode Da187Monthly `shouldBe` "\"da-187-monthly\""
-      encode LabelSentBack `shouldBe` "\"sent-back\""
-      encode High `shouldBe` "\"high\""
-
-    it "refuses an unknown name" $
-      (eitherDecode "\"weekly\"" :: Either String Kind) `shouldSatisfy` isLeft
 
   describe "Confidence" $
     it "orders the surer label higher" $
@@ -71,9 +55,6 @@ spec = describe "Dfreview.Eval.Frame" $ do
     it "reads eval/labels.json" $ do
       frame <- readFrame "eval/labels.json"
       fmap (length . frameIssues) frame `shouldBe` Right 125
-
-roundTrips :: (Eq a, Show a, ToJSON a, FromJSON a) => [a] -> Expectation
-roundTrips = mapM_ (\x -> eitherDecode (encode x) `shouldBe` Right x)
 
 -- | A frame file with one project issue per number, in the given order.
 frameWith :: [Int] -> BC.ByteString

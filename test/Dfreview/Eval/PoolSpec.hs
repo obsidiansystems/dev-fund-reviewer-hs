@@ -3,6 +3,7 @@ module Dfreview.Eval.PoolSpec (spec) where
 import Data.Either (isLeft)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
@@ -49,8 +50,29 @@ spec = describe "Dfreview.Eval.Draw.Pool" $ do
       refusals [(issue 1){frameIssueKind = NotAMilestone, frameIssueDelivery = Nothing}] [("playbook", [1])]
         `shouldBe` [(1, RefExcluded, Just ["playbook"])]
 
+    it "refuses an issue when the ledger names another issue of its milestone, and says which one" $ do
+      let twins =
+            [issue n `onMilestone` key | (n, key) <- [(1, "12/1"), (2, "12/1"), (3, "13/1"), (4, "13/1")]]
+              <> [issue n `onMilestone` "14/1" `labelled` LabelSentBack | n <- [5, 6]]
+          p = poolOf twins [("backtest", [1, 4])]
+      [(refusedNumber r, refusalName (refusedReason r), refusedDetail r) | r <- poolRefused p]
+        `shouldBe` [ (1, "excluded", Just ["backtest"])
+                   , (2, "same-milestone", Just ["1"])
+                   , (3, "same-milestone", Just ["4"])
+                   , (4, "excluded", Just ["backtest"])
+                   ]
+      map frameIssueNumber (poolSentBack p) `shouldBe` [5, 6]
+
     it "keeps the frame's order" $
       map frameIssueNumber (poolAccepted (poolOf [issue 3, issue 1, issue 2] [])) `shouldBe` [3, 1, 2]
+
+  describe "stratumOf" $
+    it "admits a high-confidence label when the plan lowers sent-back to medium" $ do
+      let plan = defaultPlan{planMinConfidence = (planMinConfidence defaultPlan){forSentBack = Medium}}
+          sentBack = issue 1 `labelled` LabelSentBack
+      stratumOf plan sentBack `shouldBe` Just SentBack
+      stratumOf plan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Just SentBack
+      stratumOf defaultPlan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Nothing
 
   describe "drawSizes" $ do
     it "counts the eligible issues of a pool" $
@@ -66,6 +88,10 @@ spec = describe "Dfreview.Eval.Draw.Pool" $ do
     it "stops one accepted issue short, and with no sent-back issue" $ do
       drawSizes defaultPlan (Sizes 18 1) `shouldSatisfy` isLeft
       drawSizes defaultPlan (Sizes 30 0) `shouldSatisfy` isLeft
+
+    it "says why it stops" $ do
+      either (T.isInfixOf "no catch share") (const False) (drawSizes defaultPlan (Sizes 30 0)) `shouldBe` True
+      either (T.isInfixOf "20 are needed") (const False) (drawSizes defaultPlan (Sizes 5 3)) `shouldBe` True
 
 -- | The pool of the given issues under the default plan, with a ledger of
 -- the given categories and their issues.

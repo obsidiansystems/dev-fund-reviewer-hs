@@ -8,11 +8,13 @@ module Dfreview.Eval.Score.M1
   ( -- * The bar
     Count (..)
   , atBar
+  , barPercent
   , m1Bar
 
     -- * One milestone
   , M1Counts (..)
   , m1Milestone
+  , asBotLine
 
     -- * Totals
   , M1Totals (..)
@@ -20,15 +22,17 @@ module Dfreview.Eval.Score.M1
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
-import Data.List (find, nub)
-import Data.Maybe (isNothing)
+import Data.List (partition)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Eval.Outcome (acceptable, agrees, botOutcome, verdictFor)
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet (SheetCriterion (..), Step1 (..))
 import Dfreview.Eval.Sheet.Reveal (BotLine (..), JudgedLine (..), Judgment (..), LineKind (..), Step2 (..), botLines, linesHash, orderProblem, revealHash)
 import Dfreview.Json (recordOptions)
+import Dfreview.Text (showText)
 import Dfreview.Types.Verdict (Assessment (..))
 import GHC.Generics (Generic)
 
@@ -42,14 +46,25 @@ data Count = Count
 instance ToJSON Count where toJSON = genericToJSON (recordOptions "count")
 instance FromJSON Count where parseJSON = genericParseJSON (recordOptions "count")
 
--- | At least 85% correct, in whole numbers so that 102 of 120 meets 85%;
--- no line at all meets nothing.
-atBar :: Count -> Bool
-atBar c = countTotal c > 0 && countCorrect c * 100 >= countTotal c * 85
+-- | Counts add up field by field.
+instance Semigroup Count where
+  a <> b = Count{countCorrect = countCorrect a + countCorrect b, countTotal = countTotal a + countTotal b}
 
--- | The bar of the Milestone 1 row: 0.85.
+instance Monoid Count where
+  mempty = Count{countCorrect = 0, countTotal = 0}
+
+-- | The bar of the Milestone 1 row, in percent.
+barPercent :: Int
+barPercent = 85
+
+-- | At least 'barPercent' correct, in whole numbers so that 102 of 120
+-- meets 85%; no line at all meets nothing.
+atBar :: Count -> Bool
+atBar c = countTotal c > 0 && countCorrect c * 100 >= countTotal c * barPercent
+
+-- | The bar of the Milestone 1 row as a share: 0.85.
 m1Bar :: Double
-m1Bar = 0.85
+m1Bar = fromIntegral barPercent / 100
 
 -- | The three counts of one milestone's judged lines.
 data M1Counts = M1Counts
@@ -75,39 +90,46 @@ m1Milestone sheet reveal rec = case orderProblem sheet reveal of
   Nothing
     | step2LinesSha256 reveal /= linesHash (botLines rec) ->
         Left ("step 2 of " <> issue <> " is not the bot's revealed lines")
-    | step2LinesSha256 reveal /= linesHash (map revealed judged) ->
+    | step2LinesSha256 reveal /= linesHash (map asBotLine judged) ->
         Left ("step 2 of " <> issue <> " does not hold the lines its reveal showed: a line was taken out, added or changed since")
     | step2RevealSha256 reveal /= revealHash reveal ->
         Left ("step 2 of " <> issue <> " is not as its reveal wrote it: what the reveal recorded changed since")
     | otherwise -> Right counts
   where
-    issue = T.pack (show (step1Issue sheet))
-    revealed l = BotLine{botLineId = judgedLineId l, botLineKind = judgedLineKind l, botLineItem = judgedLineItem l, botLineText = judgedLineText l}
+    issue = showText (step1Issue sheet)
     verdicts = maybe [] assessmentVerdicts (recordAssessment rec)
+    criteria = Map.fromList [(sheetCriterionId c, c) | c <- step1Criteria sheet]
     goodJudgment l = judgedLineJudgment l `elem` [Just JudgmentCorrect, Just JudgmentNotUseful]
+    -- a verdict line without an item, or on no criterion of step 1, is wrong
     verdictCorrect l =
-      goodJudgment l && case judgedLineItem l of
-        Nothing -> False
-        Just item -> case find ((== item) . sheetCriterionId) (step1Criteria sheet) of
-          Nothing -> False
-          Just ref -> agrees (acceptable ref) (botOutcome (verdictFor verdicts item))
+      goodJudgment l
+        && fromMaybe
+          False
+          ( do
+              item <- judgedLineItem l
+              ref <- Map.lookup item criteria
+              pure (agrees (acceptable ref) (botOutcome (verdictFor verdicts item)))
+          )
     judged = step2Lines reveal
-    verdictLines = [l | l <- judged, judgedLineKind l == VerdictLine]
-    evidenceLines = [l | l <- judged, judgedLineKind l /= VerdictLine]
-    missingCriteria =
-      [ c
-      | c <- step1Criteria sheet
-      , not (any (\l -> judgedLineItem l == Just (sheetCriterionId c)) verdictLines)
-      ]
-    verdictCount = Count{countCorrect = length (filter verdictCorrect verdictLines), countTotal = length verdictLines + length missingCriteria}
-    evidenceCount = Count{countCorrect = length (filter goodJudgment evidenceLines), countTotal = length evidenceLines}
+    -- every line that is not a verdict's: evidence, gate and check lines
+    (verdictLines, otherLines) = partition ((== VerdictLine) . judgedLineKind) judged
+    withVerdictLine = Set.fromList (mapMaybe judgedLineItem verdictLines)
+    missingCriteria = length [c | c <- step1Criteria sheet, sheetCriterionId c `Set.notMember` withVerdictLine]
+    verdictCount = Count{countCorrect = length (filter verdictCorrect verdictLines), countTotal = length verdictLines + missingCriteria}
+    otherCount = Count{countCorrect = length (filter goodJudgment otherLines), countTotal = length otherLines}
     counts =
       M1Counts
-        { m1CountAll = sumCounts [verdictCount, evidenceCount]
+        { m1CountAll = verdictCount <> otherCount
         , m1CountVerdicts = verdictCount
-        , m1CountEvidence = evidenceCount
+        , m1CountEvidence = otherCount
         , m1CountUnjudged = length [l | l <- judged, isNothing (judgedLineJudgment l)]
         }
+
+-- | The bot's line a judged line was revealed from: the line without the
+-- grader's judgment and note, which is what step 2's hash of its lines
+-- covers.
+asBotLine :: JudgedLine -> BotLine
+asBotLine l = BotLine{botLineId = judgedLineId l, botLineKind = judgedLineKind l, botLineItem = judgedLineItem l, botLineText = judgedLineText l}
 
 -- | The totals of the Milestone 1 measurement: the three readings of the
 -- bar, and what is still unjudged.
@@ -138,14 +160,11 @@ m1Totals counts =
     , m1TotalsVerdictsMeetBar = atBar verdictCount
     , m1TotalsEvidenceMeetsBar = atBar evidenceCount
     , m1TotalsUnjudged = sum (map m1CountUnjudged counts)
-    , m1TotalsBarsDiverge = length (nub bars) > 1
+    , m1TotalsBarsDiverge = or bars && not (and bars)
     }
   where
-    allCount = sumCounts (map m1CountAll counts)
-    verdictCount = sumCounts (map m1CountVerdicts counts)
-    evidenceCount = sumCounts (map m1CountEvidence counts)
+    allCount = foldMap m1CountAll counts
+    verdictCount = foldMap m1CountVerdicts counts
+    evidenceCount = foldMap m1CountEvidence counts
+    -- the readings diverge when some meet the bar and some do not
     bars = map atBar [allCount, verdictCount, evidenceCount]
-
--- | The sum of counts.
-sumCounts :: [Count] -> Count
-sumCounts cs = Count{countCorrect = sum (map countCorrect cs), countTotal = sum (map countTotal cs)}

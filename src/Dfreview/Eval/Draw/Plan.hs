@@ -25,7 +25,13 @@ data PerStratum a = PerStratum
   { forAccepted :: a
   , forSentBack :: a
   }
-  deriving stock (Eq, Show, Functor)
+  deriving stock (Eq, Show, Functor, Foldable)
+
+-- | Pairs the strata field by field: @f <$> sizes <*> issues@ applies each
+-- stratum's function to the same stratum's value.
+instance Applicative PerStratum where
+  pure x = PerStratum x x
+  PerStratum f g <*> PerStratum x y = PerStratum (f x) (g y)
 
 -- | The value of one stratum.
 forStratum :: Stratum -> PerStratum a -> a

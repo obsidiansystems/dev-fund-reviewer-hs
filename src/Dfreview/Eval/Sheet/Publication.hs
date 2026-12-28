@@ -6,6 +6,7 @@ module Dfreview.Eval.Sheet.Publication
   ( Publication (..)
   , commentPath
   , publicationOf
+  , holdsHash
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -17,6 +18,7 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Eval.Sheet (Step1 (..), step1Hash)
 import Dfreview.GitHub (Comment (..), issueCommentPath)
 import Dfreview.Json (recordOptions)
+import Dfreview.Text (showText)
 import GHC.Generics (Generic)
 
 -- | The comment that held step 1's sha256, and the later of the times
@@ -45,8 +47,13 @@ publicationOf :: Step1 -> Text -> Comment -> Either Text Publication
 publicationOf s1 url comment
   | commentUrl comment /= url =
       Left ("GitHub gives the comment at " <> commentUrl comment <> ", not at " <> url <> ": give the comment's own address")
-  | hash `notElem` T.split (not . isHexDigit) (T.toLower (commentBody comment)) =
-      Left ("the comment " <> url <> " does not hold " <> hash <> ", the sha256 of step 1 of " <> T.pack (show (step1Issue s1)) <> ": post it there first")
+  | not (holdsHash hash (commentBody comment)) =
+      Left ("the comment " <> url <> " does not hold " <> hash <> ", the sha256 of step 1 of " <> showText (step1Issue s1) <> ": post it there first")
   | otherwise = Right Publication{publicationUrl = url, publicationAt = max (commentCreatedAt comment) (commentUpdatedAt comment)}
   where
     hash = step1Hash s1
+
+-- | Whether a text holds the hash as a whole run of hex digits, in either
+-- case: not as a part of a longer one.
+holdsHash :: Text -> Text -> Bool
+holdsHash hash = elem hash . T.split (not . isHexDigit) . T.toLower

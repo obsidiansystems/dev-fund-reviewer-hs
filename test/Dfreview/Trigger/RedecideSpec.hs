@@ -73,6 +73,22 @@ spec = describe "redecide" $ do
   it "forces an uncharged measurement whatever the trigger, with no comment" $
     redecide baseWho ByCommand (Just "grantee") Nothing Measure
       `shouldBe` measured ByCommand (Just "grantee")
+
+  it "forces an uncharged measurement for every trigger" $
+    [redecide baseWho trigger (Just "grantee") Nothing Measure | trigger <- [minBound .. maxBound]]
+      `shouldBe` [measured trigger (Just "grantee") | trigger <- [minBound .. maxBound]]
+
+  it "starts a measurement whatever the issue's facts: not a milestone, closed, or its report already reviewed" $ do
+    let reviewedNow = baseWho{whoState = (emptyState 7){stateReportHash = Just (whoReportHash baseWho)}}
+    [redecide who ByDaily Nothing Nothing Measure | who <- [baseWho{whoMilestone = False}, baseWho{whoOpen = False}, reviewedNow]]
+      `shouldBe` replicate 3 (measured ByDaily Nothing)
+
+  it "says who started a measurement, or only that it is one, and keeps the comment the dispatch names" $ do
+    let reasonOf decision = case decision of
+          Start request -> Just (requestReason request, requestCommentId request)
+          _ -> Nothing
+    reasonOf (redecide baseWho ByManual Nothing Nothing Measure) `shouldBe` Just ("Measurement run", Nothing)
+    reasonOf (redecide baseWho ByCommand (Just "grader") (Just (42, "/verify")) Measure) `shouldBe` Just ("Measurement run by `grader`", Just 42)
   where
     refuse code reason reaction = No (Refusal code reason reaction)
     said reason links base = case base of
