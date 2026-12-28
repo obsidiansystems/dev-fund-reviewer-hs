@@ -3,7 +3,8 @@ module Dfreview.PageSpec (spec) where
 import Data.Aeson (Value (..), object, (.=))
 import Data.Text (Text)
 import Dfreview.Http (Response (..))
-import Dfreview.Page (answeredPage, htmlToText, oembedAddress, openPage, videoPage)
+import Dfreview.Page (answeredPage, htmlToText, oembedAddress, openPage, pageText, videoPage)
+import Dfreview.Page.VideoSpec (dayOf, descriptionOf, watchPage)
 import Dfreview.StandIn (Call (..), asking, webReader)
 import Test.Hspec
 
@@ -17,15 +18,34 @@ spec = do
     it "says why a page that was not found or is not text has nothing to read" $ do
       answeredPage page{responseStatus = 404} `shouldBe` Left "the page was not found (404)"
       answeredPage page{responseContentType = "image/png"} `shouldBe` Left "the page is not text (image/png)"
+  let asked = "/oembed?format=json&url=https://youtu.be/abc"
+      told = (200, object ["title" .= ("Go workshop" :: Text), "author_name" .= ("Acme" :: Text)])
+      -- a redirect to no address, so the read itself fails
+      failing = (302, "/%zz")
+  describe "pageText" $ do
+    let reading answer watched url = asking (\call -> if callPath call == asked then answer else watched) (\gh -> pageText (webReader gh) url)
+        ownPage = String (watchPage [dayOf "Jul 14, 2026", descriptionOf "We build a wallet."])
+    it "adds the day and the description from a video's own page to its title and channel, and gives those alone when that page does not answer or holds neither" $ do
+      let video text = (Right ("https://youtu.be/abc", text), [asked, "/watch?hl=en&v=abc"])
+      reading told (200, ownPage) "https://youtu.be/abc" `shouldReturn` video "Go workshop\nAcme\nJul 14, 2026\nWe build a wallet."
+      reading told failing "https://youtu.be/abc" `shouldReturn` video "Go workshop\nAcme"
+      reading told (429, "Too many requests") "https://youtu.be/abc" `shouldReturn` video "Go workshop\nAcme"
+    it "adds the day and the description also when YouTube does not say what the video is, and its page is opened like any other" $ do
+      let answers call
+            | callPath call == asked = (401, Null)
+            | callPath call == "/abc" = (200, "Go workshop - YouTube")
+            | otherwise = (200, ownPage)
+      asking answers (\gh -> pageText (webReader gh) "https://youtu.be/abc")
+        `shouldReturn` (Right ("https://youtu.be/abc", "Go workshop - YouTube\nJul 14, 2026\nWe build a wallet."), [asked, "/abc", "/watch?hl=en&v=abc"])
+    it "asks no more about a video that is not there, nor about any other page" $ do
+      reading (404, Null) (200, ownPage) "https://youtu.be/abc" `shouldReturn` (Left "the page was not found (404)", [asked])
+      reading told (200, "The guide.") "https://team.example/abc" `shouldReturn` (Right ("https://team.example/abc", "The guide."), ["/abc"])
   describe "openPage" $
     it "asks YouTube about a video first, opens the page when it does not say or cannot be asked, and opens any other page alone" $ do
       let opening answer url = asking (\call -> if callPath call == asked then answer else (200, Null)) (\gh -> fmap responseBody <$> openPage (webReader gh) url)
-          asked = "/oembed?format=json&url=https://youtu.be/abc"
-          told = (200, object ["title" .= ("Go workshop" :: Text), "author_name" .= ("Acme" :: Text)])
       opening told "https://youtu.be/abc" `shouldReturn` (Right "Go workshop\nAcme", [asked])
       opening (401, Null) "https://youtu.be/abc" `shouldReturn` (Right "null", [asked, "/abc"])
-      -- a redirect to no address, so the read itself fails
-      opening (302, "/%zz") "https://youtu.be/abc" `shouldReturn` (Right "null", [asked, "/abc"])
+      opening failing "https://youtu.be/abc" `shouldReturn` (Right "null", [asked, "/abc"])
       opening told "https://team.example/abc" `shouldReturn` (Right "null", ["/abc"])
   describe "oembedAddress" $
     it "asks about a video on YouTube by its ID alone, and about no channel, playlist, embedded video or other site" $ do
