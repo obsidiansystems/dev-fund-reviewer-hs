@@ -51,7 +51,7 @@ The commands are tested as text. Plans for every language have also run in conta
 
 ## Phase A of the parity plan
 
-Everything here was written in one sitting and has only unit tests of its pure parts, apart from what dry runs have since used: LocalNet in a session, the template `cargo_run`, a run's variables from `localnet.env`, and AT-TRACE on a linked Actions run. `Sandbox.SessionSpec` also runs a session with its LocalNet on a stand-in for Docker. Read it with the same suspicion as the first-draft code.
+Everything here was written in one sitting and has only unit tests of its pure parts, apart from what dry runs have since used: LocalNet in a session, the template `cargo_run`, a run's variables from `localnet.env`, and AT-TRACE on a linked Actions run. Measurement runs have used the issue's title and body under a cutoff. `Sandbox.SessionSpec` also runs a session with its LocalNet on a stand-in for Docker. Read it with the same suspicion as the first-draft code.
 
 - **LocalNet** (`Sandbox.Localnet.Attach`, `Sandbox.Localnet.Provision`, `Sandbox.Session`). A run on LocalNet used to join LocalNet's own network. It now joins a second internal network (`10.233.N.0/24`), to which only canton, splice and nginx are connected at fixed addresses. The session creates that network before `docker compose up` and removes it after `down`, because Docker will not remove a network that containers are on. Seen on a test machine with LocalNet 0.9.3: that `docker network connect --ip` takes an address outside the network's `--ip-range`; that `docker ps -q --filter label=com.docker.compose.service=…` finds exactly one container per service; that the format string reads Postgres's address; and that `forwarders.sh` starts under gVisor.
 - **The probe decides** (`Attach.probeProblem`). No run uses a LocalNet unless the probe exits 0, prints at least one `ok` line and no `FAIL` line.
@@ -229,7 +229,7 @@ From the same list the start rebuilds an issue's own run count when the bot comm
 
 ## Test counts, compared with the prototype's (Phase E)
 
-`Sandbox.Output.testCounts` reads how many tests passed, failed and were skipped from the log of a test run. Every log that the prototype's tests give to its own function of that name was recorded, with the counts the prototype reads: 330 logs (`test/fixtures/output/`, whose README says how they are made).
+`Sandbox.Output.Counts.testCounts` reads how many tests passed, failed and were skipped from the log of a test run. Every log that the prototype's tests give to its own function of that name was recorded, with the counts the prototype reads: 330 logs (`test/fixtures/output/`, whose README says how they are made).
 
 The bot's reader agreed on 173 of the 330. It read nothing from vitest, node:test, mocha or sbt, which together are most of what a TypeScript or Scala delivery prints. It did not take off the prefix that pnpm, Yarn or turbo puts before each line of a workspace's output. It counted some lines of Gradle, cargo and jest twice, and read Go's line for each package as a test.
 
@@ -263,7 +263,7 @@ The writer and the modules it imports are now a package of their own, `writer/`,
 
 ## Modules brought under 250 lines
 
-Eight modules were split by moving declarations, with no change to any of them: `Config` (into `Config.Limits`, `Config.Prices`, `Config.Rules`), `Eval.Score` (`Eval.Outcome`, `Eval.Score.M1`), `Eval.Draw` (`Eval.Draw.Plan`, `Eval.Draw.Pool`), `Agent.Tools.Read` and `Agent.Tools.Decide` (`Agent.Tools.Common`, `Agent.Tools.Answers`, `Agent.Tools.Verdicts`), `Board.GitHub` (`Board.GitHub.Answers`), `Evidence.Checklist` (`Evidence.Checklist.Words`) and `Evidence.Signals.Kinds` (`Evidence.Signals.Assurances`). `Agent.Loop` and `People.Org` came under the limit through the changes described above.
+Eight modules were split by moving declarations, with no change to any of them: `Config` (into `Config.Limits`, `Config.Prices`, `Config.Rules`), `Eval.Score` (`Eval.Outcome`, `Eval.Score.M1`), `Eval.Draw` (`Eval.Draw.Plan`, `Eval.Draw.Pool`), `Agent.Tools.Read` and `Agent.Tools.Decide` (`Agent.Tools.Common`, `Agent.Tools.Answers`, `Agent.Tools.Verdicts`), `Board.GitHub` (`Board.GitHub.Answers`), `Evidence.Checklist` (`Evidence.Checklist.Words`) and `Evidence.Signals.Kinds` (`Evidence.Signals.Assurances`). `Agent.Loop` and `People.Org` came under the limit through the changes described above. Some of these modules have grown over it again.
 
 ## Reviews of twelve past milestones, compared with the prototype's
 

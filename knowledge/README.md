@@ -1,6 +1,6 @@
 # Knowledge pack
 
-The agent reads every file in `knowledge/canton/` as part of its system prompt. The pack's sha256 is in each run's manifest: `instructions.knowledgeSha256` is the pack as the model's passes were given it, and `trees.knowledge` is this folder's digest, which is there also for a run that called no model.
+The agent reads every file in `knowledge/canton/` as part of its system prompt. This folder's sha256 is in each run's manifest, as `instructions.knowledge`, also for a run that called no model.
 
 | File | What it covers |
 |---|---|
@@ -14,9 +14,9 @@ The agent reads every file in `knowledge/canton/` as part of its system prompt. 
 
 ## How it was made
 
-Each file was researched by an AI assistant from official sources only (docs.canton.network, the Canton and Splice repositories, docs.sync.global, the Fund's repository and the CIPs), with the source of every statement in square brackets: in its paragraph, list or table, or in the block right after it. What a file says of its own scope, and its guidance on how to check a claim, which follows from those statements, cite none; `test/repository/knowledge-sources.test.ts` names each such block and the hosts a source may be on, so a statement added without a source fails the tests. A second AI pass opened each cited source and corrected or removed what it could not confirm. A person still has to read the pack before it is used for any measured run.
+Each file was researched by an AI assistant from official sources only (docs.canton.network, the Canton and Splice repositories, docs.sync.global, the Fund's repository and the CIPs), with the source of every statement in square brackets: in its paragraph, list or table, or in the block right after it. What a file says of its own scope, and its guidance on how to check a claim, which follows from those statements, cite none. No test here checks that a new statement has a source. A second AI pass opened each cited source and corrected or removed what it could not confirm. A person still has to read the pack before it is used for any measured run.
 
-Then the pack was cut to the agent's scope: traffic, rewards and Featured App activity are out of scope, and usage numbers (users, transactions, traffic) are listed for a person, not assessed. Examples from FTP's own milestones were removed, and so were the faults found on the milestones the bot was developed on and the names of their deliveries: `test/repository/instructions-delivery-names.test.ts` holds every instruction file to a list of those names.
+Then the pack was cut to the agent's scope: traffic, rewards and Featured App activity are out of scope, and usage numbers (users, transactions, traffic) are listed for a person, not assessed. Examples from FTP's own milestones were removed, and so were the faults found on the milestones the bot was developed on and the names of their deliveries.
 
 ## Issues the playbook was built from
 

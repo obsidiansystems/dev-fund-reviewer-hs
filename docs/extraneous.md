@@ -16,9 +16,9 @@ The same reasoning recurs, so it is stated once here:
 ## 1. The hand-written Markdown parser, HTML tokenizer and Unicode tables
 
 - **What it did:** `markdown/*` (6,500 lines), the HTML tokenizer in `refs.ts` (about 950 lines), the 2,125-name entity table and generated Unicode range and case-fold tables. Together they re-implemented GitHub's Markdown rendering so the bot could tell which text a person sees, which is hidden, and what a link's target is.
-- **Why extraneous:** GitHub renders Markdown with `cmark-gfm` and publishes it. The Haskell bot calls that library (`Dfreview.Markdown`, 197 lines). A re-implementation can only be as right as the original or worse, and FTP's own triage rates this code as about 10% essential and "the single largest source of delete-able code".
+- **Why extraneous:** GitHub renders Markdown with `cmark-gfm` and publishes it. The Haskell bot calls that library (`Dfreview.Markdown`). A re-implementation can only be as right as the original or worse, and FTP's own triage rates this code as about 10% essential and "the single largest source of delete-able code".
 - **What covers the risk:** the parser GitHub itself uses, plus `Post.Policy.linkProblems`, which parses the finished comment and fails the job on any link it did not expect.
-- **What would change this:** a text that `cmark-gfm` and github.com render differently in a way that hides or shows text. GitHub applies a sanitizer after `cmark-gfm`; the Haskell bot treats all raw HTML as not shown, which errs toward flagging.
+- **What would change this:** a text that `cmark-gfm` and github.com render differently in a way that hides or shows text. GitHub applies a sanitizer after `cmark-gfm`. The Haskell bot has none, and reads the words of raw HTML without the tags.
 
 ## 2. Holding every text to GitHub's rendered page
 
@@ -67,7 +67,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What they did:** `verify/wording.ts` (1,176 lines) checked each sentence the bot writes: a table of look-alike Unicode characters, grammar to tell "works" the verb from "works" the noun, dash rules and guards against slow regular expressions. `verify/absence.ts` (949 lines) proved a name absent from code using per-language comment lexers, down to JavaScript regex literals.
 - **Why extraneous:** the rule is P: "The report never recommends approval." The threat is that hidden text makes the model write a recommendation that slips past a word list by using look-alike letters. That requires the model to follow an injected instruction and to encode its output, in a sentence of at most 200 characters, shown beside its sources, to a reviewer who knows the bot does not decide. FTP's triage rates the file as 25% essential and calls the rest "adversarial paranoia".
-- **What covers the risk:** a list of banned words and phrases, a ban on links and mentions, and escaping of everything posted. C6 of the parity plan adds Unicode NFKC folding, which covers most look-alikes in a few lines.
+- **What covers the risk:** a list of banned words and phrases, a ban on links and mentions, and escaping of everything posted. The check reads a sentence after Unicode's compatibility decomposition and refuses a letter outside ASCII, so it needs no table of look-alikes.
 - **For the absence search:** a name that appears only in a comment a reader sees is still reported as present, with its line. The reviewer sees where. Lexing eleven languages to say "absent" more often adds little.
 - **What would change this:** a posted report in which a banned word got through.
 
@@ -110,7 +110,7 @@ The same reasoning recurs, so it is stated once here:
 
 ## 15. The size of the test suite
 
-The prototype has 222,000 lines of tests, 2.4 times its source. Most of them pin the features above: exact wording of notes, the parser against recorded pages, each refusal string. They do not transfer, because the code they pin is gone. The Haskell tests (8,200 lines) cover pure functions whose behaviour a caller would notice.
+The prototype has 222,000 lines of tests, 2.4 times its source. Most of them pin the features above: exact wording of notes, the parser against recorded pages, each refusal string. They do not transfer, because the code they pin is gone. The Haskell tests cover pure functions whose behaviour a caller would notice.
 
 That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: more parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
 
@@ -134,7 +134,7 @@ That is not an argument that the Haskell bot is tested enough; it is not. The mi
 | MS-DEADLINE, REF-QUOTE, RULES-STALE, coverage, local report | 1,500 | Extraneous |
 | Verdict parts, gaps, overlaps | 900 | Extraneous: the proposal specifies one verdict |
 | Baseline at grant approval | 320 | Arguable: old code presented as new |
-| Wording grammar and confusables; absence lexers | 1,500 | Extraneous once NFKC folding is added |
+| Wording grammar and confusables; absence lexers | 1,500 | Extraneous: the check refuses look-alike letters |
 | Comment masking, LFS, `export-ignore` | 3,000 | Extraneous; test in Phase E |
 | Host re-plan and compare | 300 | Extraneous: no commands in the plan |
 | Refused variables, X.509, YAML checker | 800 | Extraneous |
