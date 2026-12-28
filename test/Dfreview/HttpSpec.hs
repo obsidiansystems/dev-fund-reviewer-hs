@@ -49,6 +49,9 @@ spec = do
     it "refuses a redirect to an address of another scheme than http and https" $
       reading (const (302, "ftp://other.example/docs")) "https://93.184.216.34/start"
         `shouldReturn` (Left "not an address: ftp://other.example/docs", ["/start"])
+    it "reads nothing at an address with a word before it" $
+      reading moved "POST https://93.184.216.34/old"
+        `shouldReturn` (Left "not an address: POST https://93.184.216.34/old", [])
     it "reads a page of a host by its name, and refuses a host with one address that is not public, and one that no lookup finds" $ do
       let at addresses = asking (const (200, Null)) (\gh -> httpGet (webReader gh){httpAddresses = const addresses} "https://team.example/docs")
           refused = (Left "the address is not a public one: https://team.example/docs", [])

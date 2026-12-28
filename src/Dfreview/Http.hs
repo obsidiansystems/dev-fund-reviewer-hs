@@ -30,7 +30,7 @@ import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
 import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
-import Network.URI (escapeURIString, isAllowedInURI, parseURIReference, relativeTo, uriToString)
+import Network.URI (escapeURIString, isAllowedInURI, parseURI, parseURIReference, relativeTo, uriToString)
 import System.Timeout (timeout)
 
 data Http = Http
@@ -80,7 +80,7 @@ httpGetWith http waits address = do
   started <- getMonotonicTime
   go (started + fromIntegral (httpSeconds http)) (5 :: Int) address
   where
-    go deadline hops url = case Client.parseRequest (T.unpack url) of
+    go deadline hops url = case getRequest url of
       Nothing -> pure (Left ("not an address: " <> url))
       Just request -> do
         public <- isPublicHost http (TE.decodeUtf8 (Client.host request))
@@ -120,6 +120,12 @@ httpGetWith http waits address = do
                         , responseContentType = maybe "" TE.decodeUtf8Lenient (lookup "Content-Type" responseHeaders)
                         }
     mayPass (status, _, _, _) = statusIn downloadRetryStatuses status
+
+-- | The request that reads an address, or 'Nothing' when it is none. The
+-- client's own reader of addresses takes a word in capitals before one for
+-- the request's method, so the address is parsed here.
+getRequest :: Text -> Maybe Client.Request
+getRequest url = parseURI (escapeURIString isAllowedInURI (T.unpack url)) >>= Client.requestFromURI
 
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
 readCapped limit response = do
