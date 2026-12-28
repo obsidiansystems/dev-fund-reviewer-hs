@@ -5,7 +5,7 @@ module Dfreview.HttpSpec (spec) where
 
 import Control.Monad (filterM, forM_)
 import Data.Aeson (Value (..))
-import Dfreview.Http (Http (..), Response (..), httpGet, httpGetWith, isPublicAddress, newHttp, redirectTarget)
+import Dfreview.Http (Http (..), Response (..), escapedPath, httpGet, httpGetWith, isPublicAddress, newHttp, redirectTarget)
 import Dfreview.StandIn (Call (..), asking, literalAddress, webReader)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -25,6 +25,9 @@ spec = do
       redirectTarget answered "/r\xc3\xa9sum\xc3\xa9 of%20us" `shouldBe` Just "https://team.example/r%C3%A9sum%C3%A9%20of%20us"
     it "does not follow what is not UTF-8 text or no address" $
       map (redirectTarget answered) ["/\xff", "/%zz"] `shouldBe` [Nothing, Nothing]
+  describe "escapedPath" $
+    it "keeps the slashes of a path, and escapes in its parts a space, a bracket, an at sign, a hash and a letter outside ASCII" $
+      escapedPath "docs/r\xe9sum\xe9 (v2)/@acme#1.md" `shouldBe` "docs/r%C3%A9sum%C3%A9%20%28v2%29/%40acme%231.md"
   describe "isPublicAddress" $ do
     it "refuses the unspecified, private, carrier-grade NAT, loopback and link-local ranges of IPv4 and all from multicast up, from first address to last, and no address beside them" $ do
       let refused = ["0.0.0.0", "0.255.255.255", "10.0.0.0", "10.255.255.255", "100.64.0.0", "100.127.255.255", "127.0.0.0", "127.255.255.255", "169.254.0.0", "169.254.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.0", "192.168.255.255", "224.0.0.0", "255.255.255.255"]

@@ -9,6 +9,7 @@ module Dfreview.Http
   , httpGetWith
   , redirectTarget
   , escapedPart
+  , escapedPath
   , isPublicAddress
   ) where
 
@@ -143,6 +144,10 @@ redirectTarget request bytes = do
 -- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
 escapedPart :: Text -> Text
 escapedPart = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
+
+-- | A path in an address, with each of its parts escaped and its slashes kept.
+escapedPath :: Text -> Text
+escapedPath = T.intercalate "/" . map escapedPart . T.splitOn "/"
 
 -- | The addresses of a host, by a name lookup.
 addressesOf :: Text -> IO [SockAddr]

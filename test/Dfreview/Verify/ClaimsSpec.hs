@@ -9,6 +9,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (Root (..), ThirdParties (..), loadThirdParties)
+import Dfreview.Http (escapedPath)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
@@ -47,7 +48,7 @@ spec = do
       forM_ [("docs/\x2699-setup.md", "docs/\x2699\xFE0F-setup.md"), ("docs/guide.md", "docs/guide.md")] $ \(asked, own) -> do
         claim <- expectRight =<< verifyClaim named facts (TextAtRef "acme/widget" asked 1 1)
         claimQuote claim `shouldBe` Just (T.pack (show own))
-        claimSources claim `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/" <> own <> "?plain=1#L1-L1"]
+        claimSources claim `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/" <> escapedPath own <> "?plain=1#L1-L1"]
 
   describe "FILE_AT_REF" $ do
     it "counts a folder in the tree as present" $ do
@@ -88,7 +89,7 @@ spec = do
     it "finds a file or a folder by the path a reader sees, present or absent, and links the tree's own path of a file" $ do
       let named = sources{sourceFiles = const (Just ["\x2699\xFE0F/setup.md"])}
       file <- expectRight =<< verifyClaim named facts (FileAtRef "acme/widget" "\x2699/setup.md" True)
-      claimSources file `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/\x2699\xFE0F/setup.md"]
+      claimSources file `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/" <> escapedPath "\x2699\xFE0F/setup.md"]
       folder <- expectRight =<< verifyClaim named facts (FileAtRef "acme/widget" "\x2699" True)
       claimSources folder `shouldBe` [tree]
       verifyClaim sources facts (FileAtRef "acme/widget" "docs/gui\x200B\&de.md" False)

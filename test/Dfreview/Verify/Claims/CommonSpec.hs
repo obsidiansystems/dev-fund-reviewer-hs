@@ -28,9 +28,11 @@ spec = do
       targetRepo <$> targetOf facts{factsContext = (factsContext facts){contextTargets = [Target "Acme/Widget" "abc123" "tag v1.0.0" False True []]}} "acme/widget" `shouldBe` Just "Acme/Widget"
 
   describe "blobUrl" $ do
-    it "escapes a space, a question mark and a hash in the path" $
+    it "escapes in the path every character that ends an address or a line, and keeps the slashes" $ do
       blobUrl "acme/widget" "abc123" "docs/C# notes/what next?.txt" (Just (3, 4))
         `shouldBe` "https://github.com/acme/widget/blob/abc123/docs/C%23%20notes/what%20next%3F.txt#L3-L4"
+      blobUrl "acme/widget" "abc123" "tests/a\n# b>.ts" Nothing
+        `shouldBe` "https://github.com/acme/widget/blob/abc123/tests/a%0A%23%20b%3E.ts"
 
     it "asks for GitHub's plain view for lines of a file it renders, whatever the case of its ending, and not for the whole file" $ do
       let address = blobUrl "acme/widget" "a1b2c3"

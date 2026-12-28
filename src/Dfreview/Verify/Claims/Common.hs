@@ -39,6 +39,7 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
+import Dfreview.Http (escapedPath)
 import Dfreview.Markdown (renderedPath, shownChars, shownFile)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
@@ -78,12 +79,10 @@ blobUrl repo sha path range =
     <> "/blob/"
     <> sha
     <> "/"
-    <> encoded
+    <> escapedPath path
     <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
     plainView = if renderedPath path then "?plain=1" else ""
-    encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
-    encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
