@@ -10,8 +10,8 @@
 --
 -- The gate passes on either sign. It raises a flag when someone else moved
 -- the milestone into an endorsed column and no champion has commented, and
--- when there is no sign at all. It answers "unknown" when no champion is
--- known or when there is nothing to compare: no report and no board.
+-- when there is a report but no sign at all. It answers "unknown" when no
+-- champion is known, and when there is neither a sign nor a report.
 module Dfreview.Gates.Champion
   ( ChampionSettings (..)
   , ChampionFacts (..)

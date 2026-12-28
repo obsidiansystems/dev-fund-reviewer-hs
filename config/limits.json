@@ -1,5 +1,5 @@
 {
-  "comment": "The limits that apply to one review. Those of a month are in month and are explained there. All other values are provisional and will be replaced by measured values before the Milestone 1 measurement. Once a limit of a review is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
+  "comment": "The limits that apply to one review. Those of a month are in month and are explained there. The limits of a review are provisional until measured ones replace them. The tolerance is the one that docs/design.md sets. Once a limit of a review is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
   "review": {
     "minutes": 120,
     "runsPerDay": 3,

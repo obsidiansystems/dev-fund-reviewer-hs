@@ -5,10 +5,12 @@
 # it with the gate's sources. A gate the bot does not know, settings
 # it cannot read, or a read from GitHub that fails give unknown.
 #
-# The committee changes this file by pull request. Names in quotes are exact
-# names read from GitHub on 2026-10-28. Regular expressions use Perl syntax
-# (PCRE2) and match without case. The bot only reads: it never posts a GitVote
-# command, never reacts to a vote and never changes a label.
+# The committee changes this file by pull request. A merged change counts only
+# once the Fund's workflows pin a commit that has it (docs/deploy.md, "Updating
+# the bot"). Names in quotes are exact names read from GitHub on 2026-10-28.
+# Regular expressions use Perl syntax (PCRE2) and match without case. The bot
+# only reads: it never posts a GitVote command, never reacts to a vote and never
+# changes a label.
 #
 # No issue or PR number of the Fund repository is written here, not even in
 # a comment: the held-out eval guards this folder. Examples are described in

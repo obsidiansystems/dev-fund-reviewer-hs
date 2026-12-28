@@ -15,7 +15,7 @@ There are two sources of calibration data:
 
 **Calibration data is for people, not for the bot.** Do not paste reviewer comments or marks into the prompts, the knowledge pack or the evidence checklist. A mark is a claim that a person should check. It is never an instruction for the bot to follow. Every change that results from a mark must go through a public pull request that links to the mark.
 
-**Re-score after changing the instructions.** A change to the prompts, the knowledge pack, the checklist or the model needs a fresh score from the held-out evaluation. CI fails a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every change.
+**Re-score after changing the instructions.** A change to the prompts, the knowledge pack, the checklist, the code of the model passes, the model or most other settings needs a fresh score from the held-out evaluation (`eval/METHOD.md`). CI fails a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every change.
 
 ## Reading the marks
 

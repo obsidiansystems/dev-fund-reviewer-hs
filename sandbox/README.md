@@ -21,7 +21,9 @@ Each run is two containers from the same image. Both run under gVisor, as an unp
 1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy.
 2. The second container builds, tests and runs with no network at all. A run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
 
-Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline has passed.
+The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt. It builds no Haskell, and so nothing of this repository.
+
+Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline is 15 minutes past.
 
 ## The commands
 
@@ -44,10 +46,10 @@ Every command except `check` and `keygen` must be run as root. None of them rest
 
 ## Setting up a host from scratch
 
-Run these steps as root. The setup needs about 40 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
+The machine must be x86-64, since the bot and its images build for nothing else. Step 3 installs gVisor with `apt`, so the machine must run Debian or Ubuntu, or have gVisor's `runsc` already. Run these steps as root. The setup needs about 40 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
 
 1. Install Docker 26 or newer. Do not use the snap package.
-2. Install Nix. A new installation has flakes switched off, so add the line `experimental-features = nix-command flakes` to `/etc/nix/nix.conf`. Then install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. This provides `dfreview-host`, together with the settings and pins of that commit. To install another commit later, first remove this one from the profile (`nix profile remove`), since Nix refuses a second package with the same files.
+2. Install Nix. A new installation has flakes switched off, so add the line `experimental-features = nix-command flakes` to `/etc/nix/nix.conf`. Then install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. Take the commit that the Fund's workflows name in `REVIEWER_SHA`, since the service refuses the plans of any other. This provides `dfreview-host`, together with the settings and pins of that commit. To install another commit later, first remove this one from the profile (`nix profile remove`), since Nix refuses a second package with the same files.
 3. Install gVisor: `dfreview-host setup runsc`. On bare metal with `/dev/kvm`, also run `dfreview-host setup kvm`.
 4. Create the slice: `dfreview-host setup slice`. The limits it writes suit a machine with 16 CPUs and 64 GiB of memory. On a smaller machine, write `/etc/systemd/system/dfreview.slice` yourself with lower limits; the setup keeps a slice that exists.
 5. Create the egress network: `dfreview-host setup network --input-drop 1`. The option records this host's choice about one extra firewall rule, which drops what the egress network sends to the host itself. Choose `0` only if the host's owner allows no rule outside Docker's `DOCKER-USER` chain.
@@ -55,9 +57,9 @@ Run these steps as root. The setup needs about 40 GB of free disk without LocalN
 7. Install the maintenance units: `dfreview-host setup units`.
 8. If reviews will use LocalNet, run `dfreview-host setup localnet`.
 9. Run `dfreview-host setup service`. This creates `/etc/dfreview/host.env` from the example file, generates the signing key at `/etc/dfreview/host-key`, installs the systemd unit, and prints the key's public entry. It does not start the service.
-10. In `/etc/dfreview/host.env`, set `DFREVIEW_HOST_AUDIENCE` to the value of the variable with the same name in the Fund's repository. The value in the example file is a placeholder.
+10. In `/etc/dfreview/host.env`, set `DFREVIEW_HOST_AUDIENCE` to the value of the variable with the same name in the Fund's repository. The value in the example file is a placeholder. The service takes plans only from the repository that `DFREVIEW_HOST_REPOSITORY_ID` and `DFREVIEW_HOST_OWNER_ID` name there. The example file holds the ids of the Fund's repository and its owner. On a host that has served a test repository, set both to those and restart the service.
 11. Publish the key. Open a pull request against the bot's repository that adds the printed entry (`id` and `publicKey`) to the `keys` list in `config/test-host.json`. Reviews ignore this host's results until the Fund's workflows use a commit that lists the key. Install that commit on the host too (step 2).
-12. Start the service: `systemctl enable --now dfreview-host.service`.
+12. Start the service: `systemctl enable --now dfreview-host.service`. Its log (`journalctl -u dfreview-host.service`) names the commit that it was built from, and gives the reason for each plan that it refuses.
 13. Put a TLS reverse proxy in front of the service. The service listens on the loopback port named in its settings. The proxy must forward `/v1/plans`, `/v1/plans/<id>` and `/v1/plans/<id>/logs/<name>`, and let a request of 8 MiB through.
 14. Run `dfreview-host check`.
 
@@ -126,3 +128,4 @@ The bot was built there with Nix. After every session but the one that was kille
 | A dry run of issue 554 with the model, its builds and tests on this host | The comment lists three runs with their logs: the repository's own `cargo test` (100 tests passed, 28 of them only printed that they skipped), and the two that the model asked for, the tests with every feature (113 and 29) and the live tests on LocalNet (23 and 20). The model cost USD 4.84. |
 | The service, as a systemd unit | It listens on the machine itself only, behind a TLS proxy that forwards the paths of step 13. A request from outside without a token got 401, and one for a plan that nobody sent 404. `config/test-host.json` lists its key. |
 | A review on GitHub, in a test repository with the model off | Its sandbox job sent the plan with the token that GitHub gave it. The tests of a Python project (762) and a Go project (1) passed, and the assess and verify jobs accepted the result that the host signed. |
+| Reviews on GitHub in that repository with the model on | In three reviews the host ran the tests of both projects, and in one of them two more runs that the model asked for. In a measurement run it made six runs of the project of issue 554, three of them on LocalNet: an example, and two with 23 and 5 tests, of which 16 and none only printed that they skipped their work. All six passed. The jobs accepted every signed result. |

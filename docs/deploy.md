@@ -15,12 +15,12 @@ Both workflows build the bot with Nix at a pinned commit (`REVIEWER_SHA`) and th
 
 ## Steps
 
-1. Move the bot's repository to `canton-foundation/dev-fund-reviewer`, name its default branch `main` and make it public, so that the workflows can build the bot from there (`REVIEWER_REPOSITORY`). Protect `main`: every change must go through a reviewed pull request and must pass the `build` job of the CI workflow. Switch on private vulnerability reporting in the repository's security settings, since `SECURITY.md` sends reporters there.
+1. Obsidian moves the bot's repository to `canton-foundation/dev-fund-reviewer`, with an account that may create repositories there. Name its default branch `main` and make it public, so that the workflows can build the bot from there (`REVIEWER_REPOSITORY`). Give both teams access to it again, since they maintain it. Protect `main`: every change must go through a reviewed pull request and must pass the `build` job of the CI workflow. Switch on private vulnerability reporting in the repository's security settings, since `SECURITY.md` sends reporters there.
 2. In the Fund's repository, create the three environments described below. Restrict each one to the `main` branch.
 3. Create and install the GitHub App as described below.
 4. In the Fund's repository, create the label that starts a review, under a name of your choice. Set the repository variables described below. Set `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX` to `off` until the model key and the test host are ready.
 5. Add the lists of people under `.github/dev-fund-reviewer/`.
-6. Add both workflow files in a single pull request, copied from the latest commit on the bot's `main`. Set `REVIEWER_SHA` in both to the full SHA of that commit. Then disable `dfreview-events.yml` in the Actions tab, since from the merge on it starts reviews, which post comments.
+6. Add both workflow files in a single pull request, copied from the latest commit on the bot's `main`. Set `REVIEWER_SHA` in both to the full SHA of that commit. The organization must allow the actions that they use, which are GitHub's own and `cachix/install-nix-action`. Then disable `dfreview-events.yml` in the Actions tab, since from the merge on it starts reviews, which post comments.
 7. The teams pay for the model and give you its key, which belongs to a workspace with a spending limit. Store it in the `dfreview-model` environment. Then delete `DFREVIEW_AGENT`. When the test host is ready, set the two variables of `dfreview-sandbox` ("The test host" below) and delete `DFREVIEW_SANDBOX`. The daily pass does not repeat a review posted before that while its report is unchanged, so have a listed reviewer start it again with `/verify`.
 8. Make the first run described below. When it is good, enable `dfreview-events.yml` again. If it was off for more than a day, start the reviews of the reports posted or changed meanwhile with `/verify`, since the daily pass looks back 48 hours only.
 
@@ -41,6 +41,8 @@ The bot reads these lists from the default branch only, so a pull request cannot
 /.github/workflows/dfreview-events.yml @canton-foundation/admins
 /.github/workflows/dfreview-review.yml @canton-foundation/admins
 ```
+
+A list that the bot cannot read stops it, such as one that is not valid YAML, or a `reviewers.yml` that writes a login with its `@` or includes a `sig-directory.md` that has moved. The runs of both workflows then fail in their first job, the log of that job names the mistake, and nothing is posted. So look at the next run in the Actions tab after each change.
 
 ## Environments
 
@@ -99,7 +101,7 @@ The host runs `dfreview-host`. This service holds an Ed25519 signing key. It hol
 
 The host tests one review at a time, and a review waits for its result until 95 minutes after its start. Several reviews started at once can therefore end with no builds or tests. Each then says so, and a `/verify` starts it again.
 
-`DFREVIEW_HOST_URL` is the host's HTTPS address, which Obsidian gives you. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. Set it to the same address and tell Obsidian, since the host's own settings must hold the same value (`sandbox/README.md`, step 10).
+`DFREVIEW_HOST_URL` is the host's HTTPS address, which Obsidian gives you. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. Set it to the same address and tell Obsidian, since the host's own settings must hold the same value (`sandbox/README.md`, step 10). Tell them the commit in `REVIEWER_SHA` too. The host must be installed at that commit (step 2 there), or it refuses every plan, and reviews use no build or test results.
 
 ## The first run
 
@@ -114,27 +116,31 @@ This run does not use the App. The first review does, in the job `start-write`.
 
 ## What starts a review
 
-A review starts when the grantee posts a delivery report on an open milestone issue. It also starts when the grantee, the milestone's champion or a listed reviewer edits the report, comments `/verify` or adds the label. A delivery report is one of these:
+A review starts when the grantee posts a delivery report on an open milestone issue. It also starts when the grantee, the milestone's champion or a listed reviewer edits the report, comments `/verify` or adds the label. Adding a label takes the triage role in the repository. On a closed issue the grantee cannot start a review, and one that somebody else starts there tags nobody and leaves the board as it is. Anyone with write access to the repository can start one by hand too, in the Actions tab as in the first run, with `mode` left at `review`. A delivery report is one of these:
 
 - a comment with more than 300 characters besides quoted lines, a word about the delivery, such as "delivered" or "released", and a link;
 - the issue's own text, when it says that something was delivered and has at least two links. The comments are then not read as the report.
+
+An issue counts as a milestone's when it has the label `milestone-tracking` or its title names a milestone, unless it has the label `proposal-tracking` or is marked as a scope amendment or an uplift vote. Nobody can start a review on an amendment or an uplift vote. The monthly reports of the maintenance grants have neither the label `milestone-tracking` nor a milestone in the title. On such an issue only a listed reviewer can start a review, since the bot finds no champion when the title names no milestone.
 
 At 05:23 UTC every day, the daily pass looks at the open milestone issues that changed in the last 48 hours. It starts a review of each report that is new or changed since its last review, at most 50. It fails and starts none when 500 or more open issues and pull requests changed in that time. No more than 30 reviews run on one day (`reviewsPerDay` in `config/limits.json`), and the grantee starts at most three of them on one issue, edits of the report included (`runsPerDay`). The next daily pass looks again at the reports left over. A `/verify` over the limit has to be repeated the next day.
 
 ## Updating the bot
 
-To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one. The new commit must be on the bot's protected `main` branch, and the same pull request copies both workflow files from it again. The test host is then installed at the new commit (`sandbox/README.md`, step 2) and its service restarted. Until then it refuses every plan, and reviews use no build or test results.
+To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one. The new commit must be on the bot's protected `main` branch, and the same pull request copies both workflow files from it again. Tell Obsidian the new commit, so that they install the test host at it (`sandbox/README.md`, step 2) and restart its service. Until then it refuses every plan, and reviews use no build or test results.
 
-A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model needs a score from the held-out evaluation that is within the allowed tolerance (`eval/METHOD.md`, section 8). The bot's CI holds back a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every such change, so read these folders in the diff.
+The bot's settings belong to the pinned commit too, the committee's gate list (`config/gates.yml`) among them. A change to one that is merged in the bot's repository counts in the Fund's reviews only after such an update.
 
-Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs build the whole bot. No binary cache is set up, so every job compiles first. On GitHub's runner the whole bot with its tests took seven minutes to build and the writer two and a half. In a test repository a review with the model off took 40 minutes from its first job to its comment, with the tests of each build left out.
+A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`), to the code of its model passes (`src/Dfreview/Agent/`), or to its model and most of its other settings (`config/`) needs a score from the held-out evaluation that is within the allowed tolerance (`eval/METHOD.md`, section 8). The bot's CI holds back a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every such change, so read these folders in the diff.
+
+Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs that run the bot's code build the whole bot. No binary cache is set up, so each of these jobs compiles first. The jobs `dispatch` and `sandbox` build nothing. On GitHub's runner the whole bot with its tests took seven minutes to build and the writer two and a half. In a test repository a review with the model off took 40 minutes from its first job to its comment, with the tests of each build left out.
 
 With everything it needs at run time, a build of the whole bot takes about 110 MiB and one of the writer about 80 MiB.
 
 ## Switching off, going back and replacing a key
 
-- **Off:** in the Actions tab, disable both workflows and cancel the runs that are still going. After more than a day off, start the reviews of the reports posted or changed meanwhile with `/verify`. The next daily pass can be a day away, and it looks back 48 hours only.
-- **Back:** revert the pull request of the last update, and install the test host at the commit that `REVIEWER_SHA` then names.
+- **Off:** in the Actions tab, disable both workflows and cancel the runs that are still going. The job `publish` of a cancelled review runs all the same. It posts the review if that is finished, and otherwise writes on the issue that the run could not finish. To stop every write at once, an owner of the organization first suspends the App's installation. After more than a day off, start the reviews of the reports posted or changed meanwhile with `/verify`. The next daily pass can be a day away, and it looks back 48 hours only.
+- **Back:** revert the pull request of the last update, and tell Obsidian the commit that `REVIEWER_SHA` then names, so that they install the test host at it.
 - **The App's key:** generate a new private key on the App's settings page, replace the secret `DFREVIEW_APP_PRIVATE_KEY`, and delete the old key on that page.
 - **The model key:** ask the teams for a new one and replace the secret `ANTHROPIC_API_KEY`. The teams delete the old one.
 - **The test host's key:** Obsidian replaces it (`sandbox/README.md`, "Replacing the signing key").
