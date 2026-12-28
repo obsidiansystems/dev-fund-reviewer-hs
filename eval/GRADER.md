@@ -171,10 +171,10 @@ The score stops, and says why, if a run's cutoff is not that of its step 1 or of
 What it prints:
 
 - The first four lines are the held-out evaluation's figures: agreement per criterion, and the sent-back milestones caught. They are not the Milestone 1 score.
-- `Milestone 1: <correct> of <total> correct`, and whether that meets the 85.0% bar. The total is every line of the milestones that count. A verdict line is correct when you judged it `correct` or `not_useful` and its verdict agrees with your step 1. Any other line is correct when you judged it `correct` or `not_useful`. A criterion that the bot gave no verdict counts as one wrong verdict line. The bar is met when `correct * 100 >= total * 85`.
+- `Milestone 1: <correct> of <total> correct`, and whether that meets the 85.0% bar. The total is every line of the milestones that count. A verdict line is correct when you judged it `correct` or `not_useful` and its verdict agrees with your step 1. Any other line is correct when you judged it `correct` or `not_useful`. A criterion that the bot gave no verdict counts as one wrong verdict line. The bar is met when `correct * 100 >= total * 85`. The two lines under it say the same of the verdict lines alone and of the other lines alone.
 - `measurement: ...: enough for the Milestone 1 row`, or `not enough`, with each reason under it: the own milestone missing, too few milestones of other grants or with LocalNet steps, milestones that do not count and why, milestones without step 2, no draw yet. The teams make the draw (`eval/METHOD.md`, sections 3 to 5), and you can grade before it. When it is made, score again with `DFREVIEW_ROOT` set to the folder of a newer checkout, since the program reads `eval/heldout.json` as it was at the commit you built.
 
-`summary.json` holds the same. Under `m1` it also gives the verdict lines alone and the other lines alone; `barsDiverge` is `true` when the three readings disagree on the bar.
+`summary.json` holds the same. Under `m1`, `barsDiverge` is `true` when the three readings disagree on the bar.
 
 ## This grant's own milestone
 

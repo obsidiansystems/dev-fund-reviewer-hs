@@ -7,7 +7,7 @@ import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Outcome (Outcome (..), acceptable, agrees)
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Score
-import Dfreview.Eval.Score.M1 (Count (..), M1Counts (..), M1Totals (..), atBar, m1Bar, m1Milestone, m1Totals)
+import Dfreview.Eval.Score.M1 (Count (..), M1Counts (..), M1Totals (..), atBar, m1Bar, m1Lines, m1Milestone, m1Totals, percent)
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), Step2 (..), revealSheet)
@@ -176,6 +176,20 @@ spec = describe "Dfreview.Eval.Score" $ do
       m1TotalsBarsDiverge totals `shouldBe` True
       m1TotalsUnjudged totals `shouldBe` 2
       m1TotalsBarsDiverge (m1Totals [counts{m1CountAll = Count{countCorrect = 10, countTotal = 10}, m1CountVerdicts = Count{countCorrect = 4, countTotal = 4}}]) `shouldBe` False
+
+  describe "m1Lines" $
+    it "says of every line, of the verdict lines alone and of the other lines alone how many are correct and whether that meets the bar" $ do
+      let counts = M1Counts{m1CountAll = Count{countCorrect = 43, countTotal = 48}, m1CountVerdicts = Count{countCorrect = 2, countTotal = 7}, m1CountEvidence = Count{countCorrect = 41, countTotal = 41}, m1CountUnjudged = 0}
+      m1Lines (m1Totals [counts])
+        `shouldBe` [ "Milestone 1: 43 of 48 correct, meets the 85.0% bar"
+                   , "  verdict lines alone: 2 of 7 correct, does not meet the 85.0% bar"
+                   , "  other lines alone: 41 of 41 correct, meets the 85.0% bar"
+                   ]
+      m1Lines (m1Totals []) `shouldBe` map (<> ": 0 of 0 correct, does not meet the 85.0% bar") ["Milestone 1", "  verdict lines alone", "  other lines alone"]
+
+  describe "percent" $
+    it "gives a share to a tenth of a percent" $
+      map percent [0, 0.85, 43 / 48, 1] `shouldBe` ["0.0%", "85.0%", "89.6%", "100.0%"]
 
   describe "scoreMilestone" $ do
     it "pairs each criterion of step 1 with the bot's verdict on it, and one without a verdict never agrees" $

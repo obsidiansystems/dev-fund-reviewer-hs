@@ -36,7 +36,7 @@ import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
 import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
-import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
+import Dfreview.Eval.Score.M1 (M1Counts, m1Lines, m1Milestone, m1Totals, percent)
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication (commentPath, publicationOf)
 import Dfreview.Eval.Sheet.Reveal
@@ -290,18 +290,7 @@ report s = do
   TIO.putStrLn ("agreement, overall: " <> maybe "not computable" percent (summaryOverall s))
   let (k, n) = summaryCaught s
   TIO.putStrLn ("caught " <> T.pack (show k) <> " of " <> T.pack (show n) <> " sent-back milestones")
-  case summaryM1 s of
-    Nothing -> TIO.putStrLn "Milestone 1: not scored (no step-2 sheets)"
-    Just t ->
-      TIO.putStrLn
-        ( "Milestone 1: "
-            <> countText (m1TotalsAll t)
-            <> " correct, "
-            <> (if m1TotalsMeetsBar t then "meets" else "does not meet")
-            <> " the "
-            <> percent m1Bar
-            <> " bar"
-        )
+  mapM_ TIO.putStrLn (maybe ["Milestone 1: not scored (no step-2 sheets)"] m1Lines (summaryM1 s))
   case summaryComposition s of
     Nothing -> pure ()
     Just made -> do
@@ -319,8 +308,6 @@ report s = do
       mapM_ (TIO.putStrLn . ("  " <>)) (compositionProblems made)
   where
     rateText m = maybe "no criteria" (\r -> percent r <> " (" <> T.pack (show (metricsAgree m)) <> " of " <> T.pack (show (metricsCriteria m)) <> ")") (metricsRate m)
-    countText c = T.pack (show (countCorrect c)) <> " of " <> T.pack (show (countTotal c))
-    percent r = T.pack (show (fromIntegral (round (r * 1000) :: Int) / 10 :: Double)) <> "%"
 
 -- Gate ------------------------------------------------------------------
 
