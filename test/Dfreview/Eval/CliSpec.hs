@@ -11,7 +11,12 @@ takes :: [String] -> Bool
 takes args = isJust (getParseResult (execParserPure defaultPrefs (info evalCommand mempty) args))
 
 spec :: Spec
-spec = describe "Dfreview.Eval.Cli" $
+spec = describe "Dfreview.Eval.Cli" $ do
+  describe "draw" $
+    it "takes a merge time or a seed, alone or with the file to write the draw to" $
+      map takes [["draw", "--merged-at", "2026-12-01T00:00:00Z"], ["draw", "--merged-at", "2026-12-01T00:00:00Z", "--out", "heldout.json"], ["draw", "--seed", "ab"], ["draw", "--seed", "ab", "--out", "heldout.json"]]
+        `shouldBe` [True, True, True, True]
+
   describe "sheet reveal" $ do
     let step1 = ["sheet", "reveal", "--step1", "step1.json"]
         published = ["--published", "https://github.com/example/repo/issues/1#issuecomment-1"]

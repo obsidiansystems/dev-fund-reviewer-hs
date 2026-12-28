@@ -1,9 +1,9 @@
 -- | The @dfreview eval@ command: the tools around the held-out eval, one
 -- subcommand each. @pool@ prints the eligible issues of each stratum and
--- the sizes; @draw@ prints the draw for a seed; @guard@ reads the guarded
--- folders; @sheet@ writes a grader's sheet; @score@ scores a run; @gate@
--- holds a score to the baseline. Exit codes: 0 on a pass or nothing to do,
--- 1 on a failure, 2 when the gate cannot compare.
+-- the sizes; @draw@ prints the draw for a seed and can write it to a file;
+-- @guard@ reads the guarded folders; @sheet@ writes a grader's sheet;
+-- @score@ scores a run; @gate@ holds a score to the baseline. Exit codes: 0
+-- on a pass or nothing to do, 1 on a failure, 2 when the gate cannot compare.
 module Dfreview.Eval.Cli (evalCommand) where
 
 import Dfreview.Eval.Commands (runBlind, runDraw, runGate, runGuard, runPool, runReveal, runScore)
@@ -28,6 +28,7 @@ drawCommand =
   runDraw
     <$> optional (strOption (long "seed" <> metavar "HEX" <> help "The seed: the beacon round's randomness"))
     <*> optional (strOption (long "merged-at" <> metavar "TIME" <> help "Take the seed from the beacon round one day after this merge time"))
+    <*> optional (strOption (long "out" <> metavar "FILE" <> help "Also write the draw here, in the form of eval/heldout.json"))
 
 guardCommand :: Parser (IO ())
 guardCommand =

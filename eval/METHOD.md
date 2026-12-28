@@ -171,8 +171,8 @@ Until `eval/heldout.json` exists there is nothing to guard, and the guard succee
 | Command | What it does |
 |---|---|
 | `dfreview eval pool` | Prints the eligible issues in each stratum, the sizes, and the reason each other issue was left out. |
-| `dfreview eval draw --seed HEX` | Prints the draw for the given seed. |
-| `dfreview eval draw --merged-at TIME` | Fetches the beacon round one day after `TIME` and prints its draw. |
+| `dfreview eval draw --seed HEX [--out FILE]` | Prints the draw for the given seed. With `--out` it also writes it to the file. |
+| `dfreview eval draw --merged-at TIME [--out FILE]` | Fetches the beacon round one day after `TIME` and prints its draw. With `--out eval/heldout.json` it also writes that file. |
 | `dfreview eval guard [ROOT] [--heldout FILE]` | Exits with status 1 if a held-out issue is referred to, and 0 otherwise. |
 | `dfreview eval sheet blind --run DIR --out FILE` | Writes the step 1 sheet from a run folder, without the bot's verdicts. |
 | `dfreview eval sheet reveal --step1 FILE` | Prints the hash of a complete step 1, to post in a comment on GitHub. It refuses if step 1 is incomplete. |

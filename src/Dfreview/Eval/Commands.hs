@@ -97,9 +97,10 @@ runPool = do
 -- Draw ------------------------------------------------------------------
 
 -- | Print the draw for a seed, or for the beacon round one day after a
--- merge time.
-runDraw :: Maybe Text -> Maybe Text -> IO ()
-runDraw mseed mmerged = case (mseed, mmerged) of
+-- merge time. Given a file, write the draw there too, as
+-- @eval/heldout.json@ holds it.
+runDraw :: Maybe Text -> Maybe Text -> Maybe FilePath -> IO ()
+runDraw mseed mmerged out = case (mseed, mmerged) of
   (Just seed, _) -> printDraw seed
   (_, Just merged) -> do
     at <- maybe (fail "not an ISO time with Z or an offset") pure (parseInstant merged)
@@ -120,6 +121,7 @@ runDraw mseed mmerged = case (mseed, mmerged) of
           TIO.putStrLn ("guard: " <> numbers (heldOutGuard held))
           TIO.putStrLn ("order, accepted: " <> numbers (heldOutOrderAccepted held))
           TIO.putStrLn ("order, sent-back: " <> numbers (heldOutOrderSentBack held))
+          forM_ out (`writeJson` held)
 
 -- Guard -----------------------------------------------------------------
 
