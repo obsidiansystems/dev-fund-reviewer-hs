@@ -6,8 +6,8 @@
 -- whitespace is collapsed. The title is kept, since a page that a script
 -- builds may hold no other words. A page that is not text, or that did not
 -- answer with a success status, is an error in words. The page of a video on
--- YouTube is its title, its channel, its day and its description, as the
--- site gives them.
+-- YouTube is its title, its channel, its day and its description, and that of
+-- a post on X is its words, its author and its day, as the sites give them.
 module Dfreview.Page (pageText, openPage, oembedAddress, videoPage, answeredPage, htmlToText) where
 
 import Data.Aeson (FromJSON (..), decodeStrict', withObject, (.:))
@@ -17,6 +17,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TEE
 import Dfreview.Http (Http, Response (..), httpGet)
+import Dfreview.Page.Post (postAddress, postPage)
 import Dfreview.Page.Video (videoDetails)
 import Dfreview.Regex (Regex, capture, regexI)
 import Text.HTML.TagSoup (Tag (..), parseTags)
@@ -39,16 +40,17 @@ pageText http url = do
 
 -- | GET a web page. A video's page on YouTube may name no video to a reader
 -- without scripts, and answers also when there is no such video, so the site
--- is asked about the video first. When it does not say, the page is opened
--- like any other.
+-- is asked about the video first. X is asked for a post in the same way,
+-- since the post's page shows such a reader nothing. When the site does not
+-- say, the page is opened like any other.
 openPage :: Http -> Text -> IO (Either Text Response)
-openPage http url = case oembedAddress url of
-  Nothing -> opened
-  Just address -> do
-    answer <- httpGet http address
-    maybe opened (pure . Right) (either (const Nothing) (videoPage url) answer)
+openPage http url
+  | Just address <- oembedAddress url = askedAt address (fmap Right . videoPage url)
+  | Just address <- postAddress url = askedAt address (postPage url)
+  | otherwise = opened
   where
     opened = httpGet http url
+    askedAt address page = httpGet http address >>= maybe opened pure . either (const Nothing) page
 
 -- | The oEmbed address at which YouTube tells what a video is, given the
 -- address of the video's page; 'Nothing' for any other page.

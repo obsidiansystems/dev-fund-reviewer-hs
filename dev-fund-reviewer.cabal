@@ -189,6 +189,7 @@ library
     Dfreview.Marks.Issue
     Dfreview.MonthlyTotals
     Dfreview.Page
+    Dfreview.Page.Post
     Dfreview.Page.Pull
     Dfreview.Page.Video
     Dfreview.People
@@ -434,6 +435,7 @@ test-suite spec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
     Dfreview.MonthlyTotalsSpec
+    Dfreview.Page.PostSpec
     Dfreview.Page.PullSpec
     Dfreview.Page.VideoSpec
     Dfreview.PageSpec

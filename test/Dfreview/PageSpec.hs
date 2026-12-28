@@ -2,6 +2,7 @@ module Dfreview.PageSpec (spec) where
 
 import Data.Aeson (Value (..), object, (.=))
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Http (Response (..))
 import Dfreview.Page (answeredPage, htmlToText, oembedAddress, openPage, pageText, videoPage)
 import Dfreview.Page.VideoSpec (dayOf, descriptionOf, watchPage)
@@ -40,13 +41,20 @@ spec = do
     it "asks no more about a video that is not there, nor about any other page" $ do
       reading (404, Null) (200, ownPage) "https://youtu.be/abc" `shouldReturn` (Left "the page was not found (404)", [asked])
       reading told (200, "The guide.") "https://team.example/abc" `shouldReturn` (Right ("https://team.example/abc", "The guide."), ["/abc"])
-  describe "openPage" $
+  describe "openPage" $ do
+    let opening answer url = asking (\call -> if "/oembed?" `T.isPrefixOf` callPath call then answer else (200, Null)) (\gh -> fmap responseBody <$> openPage (webReader gh) url)
     it "asks YouTube about a video first, opens the page when it does not say or cannot be asked, and opens any other page alone" $ do
-      let opening answer url = asking (\call -> if callPath call == asked then answer else (200, Null)) (\gh -> fmap responseBody <$> openPage (webReader gh) url)
       opening told "https://youtu.be/abc" `shouldReturn` (Right "Go workshop\nAcme", [asked])
       opening (401, Null) "https://youtu.be/abc" `shouldReturn` (Right "null", [asked, "/abc"])
       opening failing "https://youtu.be/abc" `shouldReturn` (Right "null", [asked, "/abc"])
       opening told "https://team.example/abc" `shouldReturn` (Right "null", ["/abc"])
+    it "asks X for a post first, says when X gives none, and opens the page when X does not say or cannot be asked" $ do
+      let postAsked = "/oembed?omit_script=1&url=https://x.com/acme/status/123"
+          openingPost answer = opening answer "https://x.com/acme/status/123"
+      openingPost (200, object ["html" .= ("<p>Widget 1.2 is out.</p>" :: Text)]) `shouldReturn` (Right "<p>Widget 1.2 is out.</p>", [postAsked])
+      openingPost (404, Null) `shouldReturn` (Left "X gave no post for this address (404)", [postAsked])
+      openingPost (403, Null) `shouldReturn` (Right "null", [postAsked, "/acme/status/123"])
+      openingPost failing `shouldReturn` (Right "null", [postAsked, "/acme/status/123"])
   describe "oembedAddress" $
     it "asks about a video on YouTube by its ID alone, and about no channel, playlist, embedded video or other site" $ do
       map
