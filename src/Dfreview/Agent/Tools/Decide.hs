@@ -27,6 +27,7 @@ import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
+import Dfreview.Agent.RunSettings (unsetSettings)
 import Dfreview.Agent.State (AgentState (..), dropAsk, nextRunId, queueRun, sameRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, block, jsonField, readingOrigin, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
@@ -275,7 +276,9 @@ requestRunTool =
           Just target -> do
             let repo = targetRepo target
             text <- maybe (pure Nothing) (stepText state repo) step
-            pure (either ((,) state . failure) id (queue state repo input step text))
+            case queue state repo input step text of
+              Left why -> pure (state, failure why)
+              Right (queued, run) -> (queued,) . runAnswer state run <$> unsetSettings (agentSources state) run
     )
   where
     queue state repo input step text = do
@@ -308,21 +311,22 @@ requestRunTool =
           run = fresh{queuedId = queuedId (fromMaybe fresh earlier)}
       when (isNothing earlier && length runs >= runLimit) $ Left ("at most " <> T.pack (show runLimit) <> " runs per review")
       cited <- citedStep run step text
-      Right (queueRun run cited state, runAnswer state run)
+      Right (queueRun run cited state, run)
     -- One NAME=VARIABLE pair of the env field.
     pairOf word = case T.breakOn "=" word of
       (name, rest) | not (T.null name), Just source <- T.stripPrefix "=" rest -> Right (name, source)
       _ -> Left (word <> " is not a NAME=VARIABLE pair")
 
--- | The answer to a run, given the state before it is queued: its id,
--- whether it takes the place of the same run asked for before, and what
--- becomes of it.
-runAnswer :: AgentState -> QueuedRun -> Value
-runAnswer state QueuedRun{queuedId = ident} =
-  object
+-- | The answer to a run, given the state before it is queued and what
+-- 'unsetSettings' says of it: its id, whether it takes the place of the same
+-- run asked for before, what becomes of it, and what it leaves unset.
+runAnswer :: AgentState -> QueuedRun -> Maybe Text -> Value
+runAnswer state QueuedRun{queuedId = ident} unset =
+  object $
     [ "run_id" .= ident
     , "note" .= (replacing <> runNote <> "; this pass cannot.")
     ]
+      <> ["unset" .= settings | Just settings <- [unset]]
   where
     replacing
       | ident `elem` map queuedId (agentQueued state) = "This takes the place of the same run that you asked for before. "

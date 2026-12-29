@@ -17,7 +17,8 @@
 -- asks and hands over those it dropped, and ends only once each criterion
 -- that needs evidence has a status; a run is queued only for a delivered
 -- repository, with the line that its step cites, and takes the place of the
--- same run asked for before.
+-- same run asked for before; the answer names the settings that a run on
+-- LocalNet leaves unset.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
@@ -511,6 +512,11 @@ spec = do
         `shouldBe` [queuedAs ident "" | ident <- ["a1", "a2", "a3", "a4"]]
           <> [failure "at most 4 runs per review", queuedAs "a1" "This takes the place of the same run that you asked for before. "]
 
+    it "names in its answer the settings that a run on LocalNet leaves unset, until the same run is asked for with them" $ do
+      let live env = [("template", "cargo_test"), ("args", "--test live"), ("localnet", "true"), ("env", env), ("step", said (TextAtRef "acme/widget" "README.md" 3 3))]
+      (_, answers) <- requestAll (map live ["", "WIDGET_PARTY=LOCALNET_ALICE_PARTY", "WIDGET_URL=LOCALNET_APP_PROVIDER_GRPC_URL"])
+      map (T.isInfixOf "tests/live.rs of acme/widget: WIDGET_URL" . said) answers `shouldBe` [True, True, False]
+
 criteria :: [Criterion]
 criteria =
   [ Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 1}
@@ -637,9 +643,10 @@ requestAll asked = mapAccumM (toolRun requestRunTool) state [object [key .= valu
     state = emptyState (holding [("acme/widget", files)]) facts{factsContext = delivered} True
     delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal <!-- or make deploy -->"}}, contextDelivery = [reportComment 1 "make report <!-- or make deploy -->"], contextLater = [reportComment 2 "make later"], contextTargets = [widget]}
     files =
-      [ ("README.md", "make file\nmake demo <!-- or make deploy --> and make dev\x200Bnet\n")
+      [ ("README.md", "make file\nmake demo <!-- or make deploy --> and make dev\x200Bnet\ncargo test --test live\n")
       , ("demo.sh", "#!/bin/sh\nmake demo # <!-- or make deploy -->\n")
       , ("docs/to\xFE0Fur.md", "make tour\n")
+      , ("tests/live.rs", "let url = env::var(\"WIDGET_URL\")?;\n")
       ]
 
 -- | The delivered repository.
