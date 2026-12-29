@@ -1,9 +1,10 @@
 -- | The tools that read: the milestone texts, the delivery report, the
--- code checks, the delivered code, the registries, GitHub's releases, the
--- web, Scan and the run logs. Every tool answers with JSON. Text that the
--- team, the delivered code, a test log or the web controls goes inside a
--- @<data>@ block, without what a reader of it on GitHub does not see, so
--- that the model reads it as evidence and never as instructions.
+-- code checks, the delivered code and what changed in it ('listChangesTool'),
+-- the registries, GitHub's releases, the web, Scan and the run logs. Every
+-- tool answers with JSON. Text that the team, another account, the delivered
+-- code, a test log or the web controls goes inside a @<data>@ block, without
+-- what a reader of it on GitHub does not see, so that the model reads it as
+-- evidence and never as instructions.
 module Dfreview.Agent.Tools.Read
   ( readMilestoneTool
   , readReportTool
@@ -21,6 +22,7 @@ module Dfreview.Agent.Tools.Read
   ) where
 
 import Data.Aeson (object, (.=))
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -28,13 +30,16 @@ import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, listCap, milestoneAnswer, pageAnswer, pageCap, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
+import Dfreview.Agent.Tools.Changes (listChangesTool)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
+import Dfreview.Checks.Report (othersCap)
+import Dfreview.Checks.Url (decodeSegment, hasDotPart, pathParts, repoOf)
 import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Verify.Claims.Common (shownSource)
+import Dfreview.Verify.Claims.Common (shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Dfreview.Workspace (searchCap, skipFolders)
 import Text.Read (readMaybe)
@@ -50,6 +55,7 @@ readTools =
   , searchCodeTool
   , registryVersionsTool
   , githubReleasesTool
+  , listChangesTool
   , readPageTool
   , scanRequestTool
   , readRunLogTool
@@ -57,22 +63,24 @@ readTools =
 
 -- The tools -----------------------------------------------------------
 
--- | The milestone: the items to judge, the issue body and the proposal.
+-- | The milestone: the items to judge, the issue body, the proposal and the
+-- day on which it was merged.
 readMilestoneTool :: Tool AgentState
 readMilestoneTool =
   toolOf
     "read_milestone"
-    "The milestone items to judge, the issue body and the proposal, each line numbered, so that a claim can cite them."
+    "The milestone items to judge, the issue body and the proposal, each line numbered, so that a claim can cite them, and the day on which the proposal was merged."
     []
     False
     (\state _ -> pure (state, milestoneAnswer (agentFacts state)))
 
--- | The delivery report: the report comments and the grantee's later comments, numbered by line.
+-- | The delivery report and the grantee's later comments, and the comments
+-- that other accounts posted before the report, numbered by line.
 readReportTool :: Tool AgentState
 readReportTool =
   toolOf
     "read_report"
-    "The delivery report with line numbers: the report comments and the grantee's later comments, so a REPORT_TEXT claim can cite them."
+    ("The delivery report with line numbers: the report comments and the grantee's later comments, so a REPORT_TEXT claim can cite them. Under others, the comments that other accounts posted on the issue before the report, so a COMMENT_TEXT claim can cite them. When these have more than " <> T.pack (show othersCap) <> " characters together, each is cut at an equal share.")
     []
     False
     (\state _ -> pure (state, reportAnswer (agentFacts state)))
@@ -174,7 +182,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    ("Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown. The page of a pull request starts with the files that it changes. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
+    ("Read any page of a delivered repository on GitHub, such as that of a commit or a pull request, or a web page whose https address appears whole in " <> addressPlaces <> ", and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown. The page of a pull request starts with the files that it changes, and that of a comparison of two versions with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
     ["url"]
     False
     ( \state input -> do
@@ -188,18 +196,20 @@ readPageTool =
     )
 
 -- | Why the model may not open an address, or 'Nothing' when it may. The
--- address must be https and appear whole in what a reader of the
--- milestone sees (the issue, the proposal, the delivery report and the
--- grantee's later comments) or in a page already read. Another issue,
--- pull request or discussion of the Fund's repository is never opened:
--- it is another milestone or proposal, and in a measurement it could show
--- how that milestone was judged.
+-- address must be https. It must be that of a page of a delivered repository
+-- on GitHub, so that the model can go from a commit to its pull request, or
+-- appear whole in what a reader of the milestone sees (the issue, the
+-- proposal, the delivery report, the grantee's later comments and those of
+-- other accounts before the report) or in a page already read. Another issue,
+-- pull request or discussion of the Fund's repository is never opened: it is
+-- another milestone or proposal, and in a measurement it could show how that
+-- milestone was judged.
 pageRefusal :: Facts -> Set Text -> Text -> Maybe Text
 pageRefusal facts seen url
   | not ("https://" `T.isPrefixOf` url) = Just "it opens https addresses only"
   | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
-  | not (Set.member url seen || url `elem` concatMap addressesIn milestoneTexts) =
-      Just "the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
+  | not (delivered || Set.member url seen || url `elem` concatMap addressesIn milestoneTexts) =
+      Just ("it is no page of a delivered repository on GitHub, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole in " <> addressPlaces)
   | otherwise = Nothing
   where
     context = factsContext facts
@@ -207,10 +217,24 @@ pageRefusal facts seen url
     milestoneTexts =
       issueRefBody (contextIssue context)
         : maybe [] (\p -> [proposalText p]) (specProposal (contextSpec context))
-          <> map reportBody (contextDelivery context <> contextLater context)
+          <> map reportBody (contextDelivery context <> contextLater context <> contextOthers context)
+    -- the bot's comment prints the address of a page that a claim quotes, so
+    -- one that the model makes up has the form of an address in a text, with
+    -- no words after it, though it may end in a mark that could end a
+    -- sentence, as that of a folder __tests__ does; a step up the path, also
+    -- an escaped one, could lead out of the repository
+    delivered =
+      isJust (targetOf facts =<< repoOf url)
+        && addressesIn url == [withoutEndMarks url]
+        && not (hasDotPart (pathParts (T.replace "%2e" "." (decodeSegment (T.toLower url)))))
     otherFundThread = case captures fundThread url of
       Just [number] -> readMaybe (T.unpack number) /= Just own
       _ -> "api.github.com/repos/canton-foundation/canton-dev-fund/" `T.isInfixOf` T.toLower url
+
+-- | The places where 'pageRefusal' looks for an address, as the description of
+-- @read_page@ and the refusal name them.
+addressPlaces :: Text
+addressPlaces = "the issue, the proposal, the delivery report, another account's comment before it or a page already read"
 
 -- | The https addresses a text holds, each whole: up to white space or a
 -- character that cannot end an address, without a closing full stop,

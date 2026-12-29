@@ -8,7 +8,7 @@ import Dfreview.Types.Claim (ClaimInput (..), PackageVersion (..), VerifiedClaim
 import Dfreview.Verify.Claims.Facts (verifyPackage, verifyRelease, verifyScanFact)
 import Dfreview.Verify.Claims.Repo (verifyFile, verifyName, verifyText)
 import Dfreview.Verify.Claims.Runs (verifyCodeCheck, verifyRunLines, verifyRunResult)
-import Dfreview.Verify.Claims.Texts (onlySearchesMade, verifyNotVerifiable, verifyReportText, verifySpecText, verifyUrlText)
+import Dfreview.Verify.Claims.Texts (onlySearchesMade, verifyCommentText, verifyNotVerifiable, verifyReportText, verifySpecText, verifyUrlText)
 import Dfreview.Verify.Sources (Facts, Sources)
 
 -- | Open the location a claim names and say what is there, or why the claim
@@ -24,7 +24,9 @@ verifyClaim sources facts input = case input of
   RunResult runId -> verifyRunResult sources facts input runId
   RunLines runId from to -> verifyRunLines sources facts input runId from to
   UrlText url quote -> verifyUrlText sources facts input url quote
+  DeliveredPage url quote -> verifyUrlText sources facts input url quote
   ReportText commentId from to -> verifyReportText sources facts input commentId from to
+  CommentText commentId from to -> verifyCommentText sources facts input commentId from to
   SpecText doc from to -> verifySpecText sources facts input doc from to
   ScanFact path pointer -> verifyScanFact sources facts input path pointer
   CodeCheck finding -> verifyCodeCheck sources facts input finding

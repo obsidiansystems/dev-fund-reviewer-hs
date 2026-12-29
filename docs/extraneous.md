@@ -2,7 +2,7 @@
 
 `docs/comparison.md` marks some features of FTP's prototype as extraneous: the approved proposal does not ask for them, and they do not protect the review enough to justify their cost. This page argues each case. `docs/parity-plan.md` covers everything else the Haskell bot lacks.
 
-Each entry says what the feature did, what it cost, why the bot does not need it, what covers the risk it guarded against, and what evidence would change the judgement. Two entries are marked **arguable** (the gates-only refresh in entry 3, and entry 7): the case for dropping them is weaker, and they should be the first to revisit. Entry 16 was the third, and its cheap form is back.
+Each entry says what the feature did, what it cost, why the bot does not need it, what covers the risk it guarded against, and what evidence would change the judgement. One entry is marked **arguable**, the gates-only refresh in entry 3: the case for dropping it is weaker, and it should be the first to revisit. Entries 7 and 16 were marked so too, and their cheap forms are back.
 
 Quotes marked P are from the approved proposal. Line counts are of the prototype's source, without tests.
 
@@ -56,12 +56,12 @@ The same reasoning recurs, so it is stated once here:
 - **What covers the risk:** the reason line, and the cited claims under each verdict.
 - **What would change this:** graders reporting that "partly met" hides which half was met.
 
-## 7. Comparing the delivery with the code at grant approval — arguable
+## 7. Comparing the delivery with the code at grant approval — back in its cheap form
 
 - **What it did:** `review/baseline.ts` (319 lines) found the commit a delivered repository was at when the grant was approved and listed the files that changed since, so a claim could be marked as resting on code that existed before the grant.
 - **Why it was dropped:** the proposal does not ask whether work is new, only whether each criterion is met by the delivered work. Finding the baseline is unreliable (many repositories are created after approval, or moved), and the prototype's triage notes "many null cases".
-- **Why this is arguable:** a team presenting old code as a milestone's delivery is a real way to get paid for nothing, and a reviewer cannot easily see it. This is the dropped feature with the strongest case for a return.
-- **What would bring it back, cheaply:** one code check, not a claim attribute: for each delivered repository, the share of delivered files unchanged since the proposal PR merged, reported as a fact for the reviewer.
+- **Why it is back:** about a third of the approved proposals have a deliverable that begins with a word such as add, extend, improve or upgrade. The delivered code alone does not show whether that happened, so old code can pass for the milestone's work.
+- **What is back:** a tool with which the model asks for that list (`Agent.Tools.Changes`), and no claim attribute. This entry used to name a code check as the cheap way back, the share of delivered files unchanged since the proposal was merged. Such a share says nothing about a single criterion, and the list names the files. `list_changes` gives GitHub's own comparison of two versions of a delivered repository: the files, each with how many lines it gained and lost, and the commits. When the model names no versions, it compares the last commit dated before the day on which the proposal was merged with the delivered commit. The committer sets that date, so the list shows the model where to look, and a claim that quotes it is the team's word, which supports no Met alone. A repository whose first commit is dated later has no such commit, and the tool says so.
 
 ## 8. Decision-word grammar, confusables tables and comment lexers in the wording check
 
@@ -133,7 +133,7 @@ That is not an argument that the Haskell bot is tested enough; it is not. The mi
 | Grantees by commit authorship | 200 | Extraneous: `/verify @login` |
 | MS-DEADLINE, REF-QUOTE, RULES-STALE, coverage, local report | 1,500 | Extraneous |
 | Verdict parts, gaps, overlaps | 900 | Extraneous: the proposal specifies one verdict |
-| Baseline at grant approval | 320 | Arguable: old code presented as new |
+| Baseline at grant approval | 320 | Back in its cheap form: a tool lists what changed since, and no rule of code rests on it |
 | Wording grammar and confusables; absence lexers | 1,500 | Extraneous: the check refuses look-alike letters |
 | Comment masking, LFS, `export-ignore` | 3,000 | Extraneous; test in Phase E |
 | Host re-plan and compare | 300 | Extraneous: no commands in the plan |

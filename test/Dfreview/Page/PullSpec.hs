@@ -1,18 +1,19 @@
--- | Tests of the files that the page of a pull request starts with.
+-- | Tests of the files that the page of a pull request starts with, and of
+-- the files and commits that the page of a comparison starts with.
 module Dfreview.Page.PullSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), toJSON, (.=))
+import Data.Aeson (Result (..), Value (..), fromJSON, object, toJSON, (.=))
 import Data.Aeson.Types (Pair)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Page.Pull (withPullFiles)
+import Dfreview.Page.Pull (comparisonLines, withChangedFiles)
 import Dfreview.StandIn (Answers, Call (..), asking, proposalPull, recorded)
 import Test.Hspec
 
 spec :: Spec
-spec =
-  describe "withPullFiles" $ do
+spec = do
+  describe "withChangedFiles" $ do
     let textOf answers = snd . fst <$> pageAt pullUrl answers
         listed = "Files changed\nsrc/widget.ts: added, 12 additions, 0 deletions\nREADME.md: modified, 1 addition, 3 deletions\n\nAdd the widget"
     it "starts the page of a merged or a closed pull request with its files, what became of each and how many lines it gained and lost" $
@@ -43,11 +44,39 @@ spec =
     it "leaves the page as it is when GitHub gives no pull request or no list of its files" $
       forM_ asked $ \lost ->
         textOf (\call -> if callPath call == lost then (500, Null) else changing 1 merged [widgetFile] call) `shouldReturn` "Add the widget"
+    it "starts the page of a comparison with its files and its commits, and leaves the page as it is when GitHub does not give them" $ do
+      let address = "https://github.com/acme/widget/compare/%40acme/widget%401.0.0%2B1...main?expand=1"
+          starting answer = pageAt address (const answer)
+          compared = ["/repos/acme/widget/compare/%40acme/widget%401.0.0%2B1...main"]
+      starting (200, comparing [readmeFile] [widgetCommit])
+        `shouldReturn` ((address, "Files changed\nREADME.md: modified, 1 addition, 3 deletions\n\nCommits\n0123456789ab Add the widget (#7)\n\nAdd the widget"), compared)
+      starting (404, Null) `shouldReturn` ((address, "Add the widget"), compared)
 
--- | A page at this address with the files of its pull request, when GitHub
--- answers so, and the paths that GitHub was asked for.
+  describe "comparisonLines" $ do
+    let linesOf files commits = comparisonLines <$> fromJSON (comparing files commits)
+    it "lists the files as those of a merged pull request, and then the commits, each by the start of its hash and the first line of its message" $
+      linesOf [widgetFile, readmeFile] [widgetCommit, readmeCommit]
+        `shouldBe` Success
+          [ "Files changed"
+          , "src/widget.ts: added, 12 additions, 0 deletions"
+          , "README.md: modified, 1 addition, 3 deletions"
+          , ""
+          , "Commits"
+          , "0123456789ab Add the widget (#7)"
+          , "fedcba987654 Describe it"
+          ]
+    it "names no file and no commit when the two versions are the same" $
+      linesOf [] [] `shouldBe` Success ["Files changed", "", "Commits"]
+    it "says before the commits how many older ones GitHub does not list" $ do
+      let listed = "0123456789ab Add the widget (#7)"
+          afterFiles total = drop 2 . comparisonLines <$> fromJSON (object ["files" .= ([] :: [Value]), "commits" .= [widgetCommit], "total_commits" .= (total :: Int)])
+      map afterFiles [1, 2, 251]
+        `shouldBe` map Success [["Commits", listed], ["Commits", "1 older commit", listed], ["Commits", "250 older commits", listed]]
+
+-- | A page at this address with the files of its pull request or of its
+-- comparison, when GitHub answers so, and the paths that GitHub was asked for.
 pageAt :: Text -> Answers -> IO ((Text, Text), [Text])
-pageAt address answers = asking answers (\gh -> withPullFiles gh (address, "Add the widget"))
+pageAt address answers = asking answers (\gh -> withChangedFiles gh (address, "Add the widget"))
 
 -- | The address of a pull request's page.
 pullUrl :: Text
@@ -69,6 +98,15 @@ changing count fields files call
 merged, closed :: [Pair]
 merged = ("merged_at" .= String "2026-11-02T00:00:00Z") : closed
 closed = ["state" .= String "closed"]
+
+-- | GitHub's comparison with these files and these commits.
+comparing :: [Value] -> [Value] -> Value
+comparing files commits = object ["files" .= files, "commits" .= commits, "total_commits" .= length commits]
+
+-- | Two commits, as GitHub lists them.
+widgetCommit, readmeCommit :: Value
+widgetCommit = recorded "{\"sha\": \"0123456789abcdef0123456789abcdef01234567\", \"commit\": {\"message\": \"Add the widget (#7)\\n\\nIt closes #3.\"}}"
+readmeCommit = recorded "{\"sha\": \"fedcba9876543210fedcba9876543210fedcba98\", \"commit\": {\"message\": \"Describe it\"}}"
 
 -- | Two files, as GitHub lists them.
 widgetFile, readmeFile :: Value

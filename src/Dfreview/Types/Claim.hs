@@ -156,8 +156,15 @@ data ClaimInput
     RunLines Text Int Int
   | -- | A quote on a web page: address, quote.
     UrlText Text Text
+  | -- | A quote on a web page that is itself what an item asks for, such as a
+    -- hosted manual, or on another project's page that shows an integration or
+    -- a use: address, quote.
+    DeliveredPage Text Text
   | -- | Lines of a delivery comment: comment id (0 is the issue body), first and last line.
     ReportText Int Int Int
+  | -- | Lines of a comment that another account posted on the issue before
+    -- the report: comment id, first and last line.
+    CommentText Int Int Int
   | -- | Lines of the issue body or the proposal.
     SpecText SpecDoc Int Int
   | -- | A value in a Scan answer: request path, JSON pointer.
@@ -179,7 +186,9 @@ claimType = \case
   RunResult{} -> "RUN_RESULT"
   RunLines{} -> "RUN_LINES"
   UrlText{} -> "URL_TEXT"
+  DeliveredPage{} -> "DELIVERED_PAGE"
   ReportText{} -> "REPORT_TEXT"
+  CommentText{} -> "COMMENT_TEXT"
   SpecText{} -> "SPEC_TEXT"
   ScanFact{} -> "SCAN_FACT"
   CodeCheck{} -> "CODE_CHECK"
@@ -197,7 +206,9 @@ instance ToJSON ClaimInput where
         RunResult run -> ["run_id" .= run]
         RunLines run from to -> ["run_id" .= run, "start_line" .= from, "end_line" .= to]
         UrlText url quote -> ["url" .= url, "quote" .= quote]
+        DeliveredPage url quote -> ["url" .= url, "quote" .= quote]
         ReportText comment from to -> ["comment" .= comment, "start_line" .= from, "end_line" .= to]
+        CommentText comment from to -> ["comment" .= comment, "start_line" .= from, "end_line" .= to]
         SpecText doc from to -> ["source" .= doc, "start_line" .= from, "end_line" .= to]
         ScanFact path pointer -> ["path" .= path, "pointer" .= pointer]
         CodeCheck finding -> ["finding" .= finding]
@@ -216,7 +227,9 @@ instance FromJSON ClaimInput where
       "RUN_RESULT" -> RunResult <$> o .: "run_id"
       "RUN_LINES" -> RunLines <$> o .: "run_id" <*> o .: "start_line" <*> o .: "end_line"
       "URL_TEXT" -> UrlText <$> o .: "url" <*> o .: "quote"
+      "DELIVERED_PAGE" -> DeliveredPage <$> o .: "url" <*> o .: "quote"
       "REPORT_TEXT" -> ReportText <$> o .: "comment" <*> o .: "start_line" <*> o .: "end_line"
+      "COMMENT_TEXT" -> CommentText <$> o .: "comment" <*> o .: "start_line" <*> o .: "end_line"
       "SPEC_TEXT" -> SpecText <$> o .: "source" <*> o .: "start_line" <*> o .: "end_line"
       "SCAN_FACT" -> ScanFact <$> o .: "path" <*> o .: "pointer"
       "CODE_CHECK" -> CodeCheck <$> o .: "finding"
@@ -239,7 +252,8 @@ data Trust
   | -- | The team wrote it or could have: the report, their repository's
     -- pages, an issue, a wiki.
     Grantee
-  | -- | Any other web page.
+  | -- | Any other web page, and a comment by an account that the review does
+    -- not know.
     Web
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
@@ -250,7 +264,9 @@ instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
 -- when it opens the source, and the verdict rules go by it.
 data Standing
   = -- | A fact the bot read or ran itself, at a time the team cannot
-    -- choose. Only such a fact can support a Met verdict.
+    -- choose. For a page that is itself what an item asks for, it is that
+    -- the bot read the quoted words there on the day of the review. Only
+    -- such a fact can support a Met verdict.
     Observed
   | -- | The source shows a failure: a check that did not pass, a run that
     -- failed, a version published after the report.

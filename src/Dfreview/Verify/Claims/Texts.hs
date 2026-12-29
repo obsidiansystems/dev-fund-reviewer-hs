@@ -1,23 +1,32 @@
 -- | Claims about text a person wrote: a quote on a web page, lines of a
--- delivery comment, lines of the issue or the proposal, and the claim that
--- something cannot be verified. Report text and page text are the team's
--- word unless the page can only be written by a listed third party.
+-- delivery comment or of another account's, lines of the issue or the
+-- proposal, and the claim that something cannot be verified. Report text and
+-- page text are the team's word unless the page can only be written by a
+-- listed third party. For a page that is itself what an item asks for, it is
+-- a fact that the bot read the words there.
 module Dfreview.Verify.Claims.Texts
   ( verifyUrlText
   , verifyReportText
+  , verifyCommentText
   , verifySpecText
   , verifyNotVerifiable
   , onlySearchesMade
   ) where
 
 import Data.Char (isDigit)
+import Data.List (find)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Checks.Url (linksRepo)
+import Dfreview.Config (fundRepo)
+import Dfreview.Http (plainAddress)
+import Dfreview.Markdown (ownText, shownChars, visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId, contextRepos)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Network.URI (URI (..), URIAuth (..))
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
 -- hold it, read with white space collapsed and case kept. Both are read
@@ -34,20 +43,37 @@ verifyUrlText sources facts input url quote
           Nothing -> pure (Left ("the quote is not on the page " <> url))
           Just span' -> do
             trust <- pageTrust sources facts url answered
-            let standing = if trust == Independent then Observed else Stated
-            pure
-              ( Right
-                  ( verified
-                      input
-                      trust
-                      standing
-                      ("the page holds the quoted words: " <> url)
-                      (quoteText span')
-                      [url]
-                  )
-              )
+            pure $ do
+              standing <- pageStanding facts input trust [url, answered]
+              pure (verified input trust standing ("the page holds the quoted words: " <> url) (quoteText span') [url])
   where
     shown = shownChars quote
+
+-- | What a quote can support on a page of these addresses, the one cited
+-- and the one that answered after redirects. On a page that only tells
+-- about the work it is a fact when the page is a known third party's. On a
+-- page that is itself what an item asks for, it is a fact that the bot read
+-- the words there. A page of the Fund's repository or of a delivered one is
+-- refused as such a page, since other claims read those.
+pageStanding :: Facts -> ClaimInput -> Trust -> [Text] -> Either Text Standing
+pageStanding facts input trust addresses = case input of
+  DeliveredPage{}
+    | any (`linksRepo` pages) (fundRepo : contextRepos (factsContext facts)) ->
+        Left "a DELIVERED_PAGE claim quotes no page of the Fund's repository or of a delivered one: cite a delivered file with TEXT_AT_REF, a release with RELEASE_AT_DATE and any other page there with URL_TEXT"
+    | otherwise -> Right Observed
+  _ -> Right (if trust == Independent then Observed else Stated)
+  where
+    -- GitHub serves a repository's raw files, the changes of a pull request and its API's answers from hosts of their own
+    pages = map (onSite . T.toLower) (mapMaybe hostAndPath addresses)
+    onSite =
+      T.replace "raw.githubusercontent.com" "github.com"
+        . T.replace "patch-diff.githubusercontent.com/raw/" "github.com/"
+        . T.replace "api.github.com/repos/" "github.com/"
+    -- without the user, the port or the last full stop that an address can add to its host
+    hostAndPath url = do
+      address <- plainAddress url
+      server <- uriAuthority address
+      pure (T.dropWhileEnd (== '.') (T.pack (uriRegName server)) <> T.pack (uriPath address))
 
 -- | Lines of a delivery comment, or of a later comment by the grantee. The
 -- summary names the comment by its 'commentName'.
@@ -60,6 +86,19 @@ verifyReportText _ facts input commentId from to =
       pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     context = factsContext facts
+
+-- | Lines of a comment that another account posted on the issue before the
+-- report. They are that account's word, and the summary names the account.
+-- The review does not know whose it is: the team can have a second account.
+verifyCommentText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
+verifyCommentText _ facts input commentId from to = pure $ do
+  comment <- maybe (Left noComment) Right (find ((== commentId) . reportId) (contextOthers (factsContext facts)))
+  -- a line that the comment quotes from someone else is not that account's word
+  (summary, quote) <- quotedLines from to ("a comment by " <> reportAuthor comment) (ownText (reportBody comment))
+  own <- maybe (Left "the cited lines hold no words of that account's own") Right quote
+  pure (verified input Web Stated summary (Just own) [reportUrl comment])
+  where
+    noComment = "comment " <> T.pack (show commentId) <> " is not one that another account posted before the report"
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)

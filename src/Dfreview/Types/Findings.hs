@@ -95,10 +95,10 @@ stepClaim = withObject "claim" $ \o -> do
   onlyFields written o
   pure claim
 
--- | The kinds of claim a finding does not cite: a web page, a Scan answer,
--- and a claim that names no place.
+-- | The kinds of claim a finding does not cite: a web page, a comment of
+-- another account, a Scan answer, and a claim that names no place.
 notCited :: [Text]
-notCited = ["URL_TEXT", "SCAN_FACT", "NOT_VERIFIABLE"]
+notCited = ["URL_TEXT", "DELIVERED_PAGE", "COMMENT_TEXT", "SCAN_FACT", "NOT_VERIFIABLE"]
 
 -- | Fail at the first field of an object that is not one of these, so that
 -- a field the bot does not read is never passed over.

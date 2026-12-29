@@ -24,6 +24,7 @@ module Dfreview.Checks.Url
   , pagesRepo
   , sameRepo
   , linksInto
+  , linksRepo
 
     -- * An address in a text
   , bareUrlPattern
@@ -68,8 +69,11 @@ data LinkKind
     LinkIssueComment Text Int
   | -- | A GitHub Actions run: repository, run id.
     LinkActionRun Text Int
-  | -- | Another page of a repository on GitHub, such as its wiki, a
-    -- discussion or a comparison: repository.
+  | -- | GitHub's comparison of two versions: repository, and what the
+    -- address gives after @compare@, such as @v1.0.0...v1.1.0@.
+    LinkCompare Text Text
+  | -- | Another page of a repository on GitHub, such as its wiki or a
+    -- discussion: repository.
     LinkPage Text
   | -- | A package page on npm.
     LinkNpm Text
@@ -95,6 +99,7 @@ linkRepo = \case
   LinkIssue repo _ -> Just repo
   LinkIssueComment repo _ -> Just repo
   LinkActionRun repo _ -> Just repo
+  LinkCompare repo _ -> Just repo
   LinkPage repo -> Just repo
   _ -> Nothing
 
@@ -246,6 +251,10 @@ sameRepo a b = T.toLower a == T.toLower b
 linksInto :: Text -> [Text] -> [Text]
 linksInto repo = filter (maybe False (sameRepo repo) . repoOf)
 
+-- | Whether one of these links goes into the repository.
+linksRepo :: Text -> [Text] -> Bool
+linksRepo repo = not . null . linksInto repo
+
 kindOf :: Text -> [Text] -> Text -> LinkKind
 kindOf host segments fragment =
   case host of
@@ -289,9 +298,10 @@ kindOf host segments fragment =
         "actions" : "runs" : number : _
           | Just n <- readSome number -> LinkActionRun repo n
           | otherwise -> LinkWeb
+        "compare" : parts | versions@(_ : _) <- fileParts parts, not (hasDotPart versions) -> LinkCompare repo (joinPath versions)
         _ -> LinkPage repo
 
-    -- a file's name is written with percent escapes
+    -- a file's name and a version are written with percent escapes
     fileParts = map percentDecoded . pathParts . joinPath
 
     registryKind make word (word' : name : version : _)
@@ -338,8 +348,8 @@ decodeSegment =
     . T.replace "%2F" "/"
     . T.replace "%2f" "/"
 
--- | A part of a file's path, or the name of a section, with the rest of its
--- percent escapes decoded, each once; one that does not decode to UTF-8 is
--- kept as written.
+-- | A part of a file's path, the name of a section or the versions of a
+-- comparison, with the rest of its percent escapes decoded, each once; one
+-- that does not decode to UTF-8 is kept as written.
 percentDecoded :: Text -> Text
 percentDecoded part = fromRight part (TE.decodeUtf8' (urlDecode False (TE.encodeUtf8 part)))

@@ -1,13 +1,14 @@
 -- | "Dfreview.Types.Milestone": the context, as later jobs read it back
--- from @checks.json@, and how the review finds a comment in it and names it.
+-- from @checks.json@, the day on which its proposal was merged, and how the
+-- review finds a comment in it and names it.
 module Dfreview.Types.MilestoneSpec (spec) where
 
-import Data.Aeson (Key, ToJSON (..), Value (..), eitherDecode, encode)
+import Data.Aeson (Key, Object, ToJSON (..), Value (..), eitherDecode, encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy (ByteString)
 import Data.Text (Text)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), ReportComment (..), SpecSource (..), commentName, commentWithId)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), commentName, commentWithId, contextMergeDay)
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
@@ -26,12 +27,22 @@ spec = describe "Dfreview.Types.Milestone" $ do
   it "reads a context an older build wrote, with no others, as one with none" $
     eitherDecode (withoutField "others" aContext) `shouldBe` Right aContext{contextOthers = []}
 
+  it "reads a context an older build wrote, with only the author and the address of each of its others, as one with none" $ do
+    let bare = object ["author" .= String "acme-pay", "url" .= String "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-3"]
+    eitherDecode (changed (KeyMap.insert "others" (toJSON [bare, bare])) aContext) `shouldBe` Right aContext{contextOthers = []}
+
   it "reads a proposal an older build wrote, with no grant, as one with none" $
     eitherDecode (withoutField "grant" openProposal) `shouldBe` Right openProposal
 
   it "reads a criterion an older build wrote, with no raw, as one with none" $
     eitherDecode "{\"id\": \"A1\", \"kind\": \"acceptance\", \"line\": 1, \"text\": \"The tool runs.\"}"
       `shouldBe` Right M.Criterion{M.criterionId = "A1", M.criterionKind = M.Acceptance, M.criterionText = "The tool runs.", M.criterionRaw = Nothing, M.criterionLine = 1}
+
+  describe "contextMergeDay" $
+    it "gives the day on which the proposal was merged, and none for a proposal that is not merged or without one" $ do
+      let mergeDay proposal = contextMergeDay aContext{contextSpec = (contextSpec aContext){M.specProposal = proposal}}
+      map mergeDay [Just openProposal{M.proposalMergedAt = Just (posixSecondsToUTCTime 86_400)}, Just openProposal, Nothing]
+        `shouldBe` [Just "1970-01-02", Nothing, Nothing]
 
   describe "commentWithId" $
     it "finds a comment of the report or a later one by its id, and none for an id that neither has" $
@@ -47,8 +58,12 @@ spec = describe "Dfreview.Types.Milestone" $ do
 
 -- | A record as a build older than this field wrote it.
 withoutField :: ToJSON a => Key -> a -> ByteString
-withoutField field record = encode $ case toJSON record of
-  Object written -> Object (KeyMap.delete field written)
+withoutField = changed . KeyMap.delete
+
+-- | A record as an older build wrote it, whose fields differ by this change.
+changed :: ToJSON a => (Object -> Object) -> a -> ByteString
+changed change record = encode $ case toJSON record of
+  Object written -> Object (change written)
   other -> other
 
 -- | A context with a report, a later comment and one comment by another
@@ -60,7 +75,7 @@ aContext =
     , contextSpec = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
     , contextDelivery = [aComment 1 "The SDK is delivered."]
     , contextLater = [aComment 2 "It is tagged v1.0.0."]
-    , contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]
+    , contextOthers = [(aComment 3 "We run the SDK."){reportAuthor = "acme-pay"}]
     , contextTargets = []
     }
 

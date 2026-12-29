@@ -48,7 +48,6 @@ import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
   , IssueRef
-  , OtherComment
   , Proposal (..)
   , ReportComment (..)
   , Spec (..)
@@ -76,7 +75,7 @@ data ChecksInput = ChecksInput
   , ciReports :: [ReportComment]
   , ciUnlinked :: [Text]
   , ciLaterComments :: [ReportComment]
-  , ciOthers :: [OtherComment]
+  , ciOthers :: [ReportComment]
   , ciRepos :: [Text]
   , ciReposPastLimit :: [Text]
   -- ^ The other delivered repositories, past the limit, which no check reads.

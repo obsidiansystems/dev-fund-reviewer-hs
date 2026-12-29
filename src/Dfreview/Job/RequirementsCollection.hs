@@ -28,7 +28,6 @@ import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
   , IssueState (..)
-  , OtherComment
   , ReportComment (..)
   , Spec
   , reportTime
@@ -59,7 +58,7 @@ data CollectedRequirements = CollectedRequirements
   -- ^ The delivery report comments alone, for the gates.
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
-  , reqsOthers :: [OtherComment]
+  , reqsOthers :: [ReportComment]
   -- ^ Comments posted before the delivery report by accounts other than a
   -- bot, a grantee, the champion or a listed reviewer.
   , reqsUnlinked :: [Text]
@@ -219,8 +218,8 @@ data ChecksData = ChecksData
   -- ^ The delivery report alone, for the gates: a later comment with a link is no change of the report.
   , cdLaterComments :: [ReportComment]
   -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
-  , cdOthers :: [OtherComment]
-  -- ^ Who else commented before the report, where an adopter may have confirmed.
+  , cdOthers :: [ReportComment]
+  -- ^ What other accounts posted before the report, where an adopter may have confirmed.
   , cdRepos :: [Text]
   -- ^ Where to look for the delivered code.
   , cdReposPastLimit :: [Text]

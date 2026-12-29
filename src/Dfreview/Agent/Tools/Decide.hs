@@ -64,8 +64,10 @@ claimForms =
   , ("A release or tag that a delivered repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
   , ("The outcome of a run in the test environment, by its id", "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}")
   , (mostLinesOf "a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
-  , ("A quote on a web page you read", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
+  , ("A quote on a web page you read that only tells about the work", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
+  , ("A quote on a web page you read that is itself what an item asks for, such as a hosted manual, a live service, an article, or another project's repository, merged pull request or page that shows an integration or a use (no page of the Fund's repository or of a delivered one)", "{\"type\":\"DELIVERED_PAGE\",\"url\":\"https://docs.example.org\",\"quote\":\"the words that show the part asked for\"}")
   , (mostLinesOf "a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , (mostLinesOf "a comment that another account posted before the report (that account's word), by the comment's id", "{\"type\":\"COMMENT_TEXT\",\"comment\":123456,\"start_line\":1,\"end_line\":4}")
   , (mostLinesOf "the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
   , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
   , ("A code check, by its finding id", "{\"type\":\"CODE_CHECK\",\"finding\":\"1e4bb1\"}")
@@ -107,11 +109,15 @@ recordClaimTool =
 
 -- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
 unopenedPage :: AgentState -> ClaimInput -> Maybe Text
-unopenedPage state = \case
-  UrlText url _ -> do
-    why <- pageRefusal (agentFacts state) (agentPageLinks state) url
-    pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
-  _ -> Nothing
+unopenedPage state claim = do
+  url <- quotedPage
+  why <- pageRefusal (agentFacts state) (agentPageLinks state) url
+  pure ("a " <> claimType claim <> " claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
+  where
+    quotedPage = case claim of
+      UrlText url _ -> Just url
+      DeliveredPage url _ -> Just url
+      _ -> Nothing
 
 -- The run ------------------------------------------------------------
 

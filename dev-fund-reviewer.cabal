@@ -66,6 +66,7 @@ library
     Dfreview.Agent.Passes
     Dfreview.Agent.State
     Dfreview.Agent.Tools.Answers
+    Dfreview.Agent.Tools.Changes
     Dfreview.Agent.Tools.Common
     Dfreview.Agent.Tools.Decide
     Dfreview.Agent.Tools.Read
@@ -352,6 +353,7 @@ test-suite spec
     Dfreview.Agent.StateSpec
     Dfreview.Agent.TestModel
     Dfreview.Agent.Tools.AnswersSpec
+    Dfreview.Agent.Tools.ChangesSpec
     Dfreview.Agent.Tools.CommonSpec
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec

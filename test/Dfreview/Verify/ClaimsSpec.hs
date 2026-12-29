@@ -405,6 +405,54 @@ spec = do
       verifyClaim sources facts (UrlText "https://example.org/gone" "uses the Widget daily")
         `shouldReturn` Left "the page could not be read"
 
+  describe "DELIVERED_PAGE" $ do
+    -- a claim on a page that every address leads to, at the address that @answering@ makes of it
+    let quoted answering given url =
+          verifyClaim sources{sourcePage = \asked -> pure (Right (answering asked, "The lab uses the Widget daily."))} given (DeliveredPage url "uses the Widget daily")
+    it "reads words on a page as a fact, whoever can write the page" $ do
+      forM_
+        [ ("https://example.org/page", Independent)
+        , ("https://docs.acme.example/start", Web)
+        , ("https://github.com/thirdparty/project/pull/12", Grantee)
+        ]
+        $ \(url, trust) -> do
+          claim <- expectRight =<< quoted id facts url
+          (claimTrust claim, claimStanding claim) `shouldBe` (trust, Observed)
+          claimQuote claim `shouldBe` Just "uses the Widget daily"
+          claimSources claim `shouldBe` [url]
+    it "refuses a page of the Fund's repository or of a delivered one, however its address is written, and says how to cite it" $ do
+      forM_
+        [ "https://github.com/canton-foundation/canton-dev-fund/issues/7"
+        , "https://github.com/acme/widget"
+        , "https://github.com/acme/late/wiki"
+        , "https://www.github.com/Acme/Widget.git"
+        , "https://github.com/acme/widget?tab=readme-ov-file#install"
+        , "https://Raw.GitHubusercontent.com/acme/widget/main/openapi.yaml"
+        , "https://patch-diff.githubusercontent.com/raw/acme/widget/pull/7.diff"
+        , "https://API.GitHub.com/repos/acme/widget/releases/latest"
+        , "https://github.com:443/acme/widget"
+        , "https://reader@github.com/acme/widget"
+        , "https://github.com./acme/widget"
+        , "https://github.com/acme/%77idget"
+        , "https://github.com/other/../acme/widget"
+        ]
+        $ \url -> quoted id facts url `shouldReturn` notDelivered
+    it "refuses an address that leads into a delivered repository, or out of one" $ do
+      quoted (const "https://github.com/acme/widget") facts "https://docs.acme.example/start" `shouldReturn` notDelivered
+      quoted (const "https://docs.acme.example/start") facts "https://github.com/acme/widget" `shouldReturn` notDelivered
+    it "reads a page of a repository that is not delivered, also of one whose name only begins like a delivered one's, and the site of a delivered one" $ do
+      forM_
+        [ (factsWithoutTargets, "https://github.com/acme/widget")
+        , (facts, "https://github.com/acme/widget-docs")
+        , (facts, "https://acme.github.io/widget/")
+        ]
+        $ \(given, url) -> do
+          claim <- expectRight =<< quoted id given url
+          claimStanding claim `shouldBe` Observed
+    it "refuses a quote the page does not hold" $ do
+      verifyClaim sources facts (DeliveredPage "https://example.org/page" "not anywhere on this page")
+        `shouldReturn` Left "the quote is not on the page https://example.org/page"
+
   describe "REPORT_TEXT" $ do
     it "reads lines of the delivery comment as the team's word" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
@@ -427,6 +475,26 @@ spec = do
       map claimSummary [report, second, later] `shouldBe` ["lines 1 to 2 of the delivery report", "line 1 of delivery comment 2", "line 1 of the grantee's later comment of 2026-10-06"]
     it "refuses a comment that is not the grantee's" $ do
       refused =<< verifyClaim sources facts (ReportText 99 1 1)
+
+  describe "COMMENT_TEXT" $ do
+    it "reads lines of another account's comment as that account's word" $ do
+      claim <- expectRight =<< verifyClaim sources facts (CommentText 8 1 1)
+      claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Web
+      claimQuote claim `shouldBe` Just "We run the Widget in our wallet."
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-8"]
+    it "does not quote a line the comment quotes from someone else" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextOthers = [adopterComment{reportBody = "We run it.\n> The Widget is live on MainNet.\n\nEvery day."}]}} (CommentText 8 1 4)
+      claimQuote claim `shouldBe` Just "We run it.\n\n\nEvery day."
+    it "refuses lines that hold only what the comment quotes from someone else" $
+      verifyClaim sources facts{factsContext = reviewContext{contextOthers = [adopterComment{reportBody = "> The Widget is live on MainNet.\n\nWe run it."}]}} (CommentText 8 1 2)
+        `shouldReturn` Left "the cited lines hold no words of that account's own"
+    it "refuses the delivery report, and a comment that the issue did not have before it" $ do
+      forM_ [0, 99] $ \ident ->
+        verifyClaim sources facts (CommentText ident 1 1)
+          `shouldReturn` Left ("comment " <> T.pack (show ident) <> " is not one that another account posted before the report")
+    it "refuses lines the comment does not have" $ do
+      refused =<< verifyClaim sources facts (CommentText 8 2 3)
 
   describe "SPEC_TEXT" $ do
     it "reads lines of the issue body" $ do
@@ -737,7 +805,9 @@ summaries =
   , (RunResult "a2", "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed")
   , (RunLines "a1" 1 2, "lines 1 to 2 of the log of run a1")
   , (UrlText "https://example.org/page" "uses the Widget daily", "the page holds the quoted words: https://example.org/page")
+  , (DeliveredPage "https://acme.example/docs" "uses the Widget daily", "the page holds the quoted words: https://acme.example/docs")
   , (ReportText 0 1 2, "lines 1 to 2 of the delivery report")
+  , (CommentText 8 1 2, "lines 1 to 2 of a comment by acme-pay")
   , (SpecText IssueBody 1 1, "line 1 of the issue body")
   , (ScanFact "/v1/contracts/abc" "/count", "Scan GET /v1/contracts/abc: /count is 3")
   , (CodeCheck (findingId filesCheck), "MS-FILES passed (acme/widget@aaaaaaaaaaaa): the check ran")
@@ -857,6 +927,14 @@ facts =
 factsWithoutReport :: Facts
 factsWithoutReport = facts{factsContext = reviewContext{contextDelivery = []}}
 
+-- | The facts of a review of a milestone that delivers no repository.
+factsWithoutTargets :: Facts
+factsWithoutTargets = facts{factsContext = reviewContext{contextTargets = []}}
+
+-- | The answer to a DELIVERED_PAGE claim on a page that other claims read.
+notDelivered :: Either Text VerifiedClaim
+notDelivered = Left "a DELIVERED_PAGE claim quotes no page of the Fund's repository or of a delivered one: cite a delivered file with TEXT_AT_REF, a release with RELEASE_AT_DATE and any other page there with URL_TEXT"
+
 -- | The facts of a review whose milestone this proposal sets out.
 factsWithProposal :: Proposal -> Facts
 factsWithProposal given = facts{factsContext = reviewContext{contextSpec = (contextSpec reviewContext){Milestone.specProposal = Just given}}}
@@ -889,7 +967,7 @@ reviewContext =
     , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []
     , contextDelivery = [deliveryReport]
     , contextLater = []
-    , contextOthers = []
+    , contextOthers = [adopterComment]
     , contextTargets =
         [ Target "acme/widget" sha "tag v1.0.0" False True []
         , Target "acme/late" (T.replicate 40 "b") "branch head" True False []
@@ -899,6 +977,10 @@ reviewContext =
 
 deliveryReport :: ReportComment
 deliveryReport = ReportComment 0 "alice" (time 2026 10 5) Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1" "Delivery report\nWe shipped it."
+
+-- | What an adopter posted on the issue the day before the report.
+adopterComment :: ReportComment
+adopterComment = ReportComment 8 "acme-pay" (time 2026 10 4) Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-8" "We run the Widget in our wallet.\nSince September."
 
 proposal :: Proposal
 proposal =

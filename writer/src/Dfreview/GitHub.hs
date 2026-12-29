@@ -21,6 +21,7 @@ module Dfreview.GitHub
   , ghRaw
   , ghExists
   , comparisonPath
+  , comparisonStatusPath
   , ComparisonStatus (..)
   , TreeAnswer (..)
   , getTree
@@ -355,12 +356,17 @@ ghExists gh path = do
     Left GhNotFound -> Right False
     Left err -> Left err
 
+-- | The path of GitHub's comparison of two versions of a repository, which
+-- are given as in the address of its page: @v1.0.0...v1.1.0@.
+comparisonPath :: Text -> Text -> Text
+comparisonPath repo versions = "repos/" <> repo <> "/compare/" <> versions
+
 -- | The path of GitHub's comparison of two commits or branches, which says
 -- how the second stands to the first. A branch is given by its name with
 -- the escapes of an address. The second page of a comparison one commit a
 -- page long has no list of files, so the answer stays small.
-comparisonPath :: Text -> Text -> Text -> Text
-comparisonPath repo first second = "repos/" <> repo <> "/compare/" <> first <> "..." <> second <> "?per_page=1&page=2"
+comparisonStatusPath :: Text -> Text -> Text -> Text
+comparisonStatusPath repo first second = comparisonPath repo (first <> "..." <> second) <> "?per_page=1&page=2"
 
 -- | How the second of two commits stands to the first, in the words of
 -- @status@ in GitHub's comparison of them.
