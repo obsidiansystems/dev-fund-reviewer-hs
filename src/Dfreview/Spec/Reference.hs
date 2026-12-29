@@ -20,24 +20,37 @@ module Dfreview.Spec.Reference
 import Data.Char (isAlpha, isAsciiLower, isDigit)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (unsnoc)
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
-import Dfreview.Regex (Regex, allCaptures, captures, firstGroups, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, allCaptures, capture, captures, firstGroups, matches, regex, regexI, replaceAll)
 import Text.Read (readMaybe)
 
 -- | The PRs an issue names: the @#N@ of its title first, then every
 -- @canton-dev-fund\/pull\/N@ or @canton-dev-fund\/issues\/N@ link its body shows.
--- Each number appears once, at most three.
+-- Each number appears once, at most three. When there are none, it is the
+-- number of two to four digits right before the title's word "milestone", as in
+-- @Wallet Kit V2 97 - Milestone 2@.
 proposalPrs :: Text -> Text -> [Int]
 proposalPrs title body =
-  take 3 (nubOrd (titlePrs <> bodyPrs))
+  if null marked then inTitle barePattern else take 3 (nubOrd marked)
   where
-    titlePrs = maybe [] (mapMaybe readInt) (listToMaybe (allCaptures (regexI "#(\\d+)") title))
+    marked = inTitle markedPattern <> bodyPrs
+    -- the number in the first match of a pattern with one group
+    inTitle pattern = maybeToList (readInt =<< capture pattern title)
     bodyPrs =
       concatMap (mapMaybe readInt) (allCaptures (regexI "canton-dev-fund/(?:pull|issues)/(\\d+)") (Md.visible body))
     readInt = readMaybe . T.unpack
+
+-- | A PR's number as GitHub writes it, after a @#@.
+markedPattern :: Regex
+markedPattern = regex "#(\\d+)"
+
+-- | A number with nothing before it that would make it a version or a part of a
+-- word, then the word "milestone", with a dash or a colon between them or none.
+barePattern :: Regex
+barePattern = regexI ("(?<![\\w.-])(\\d{2,4})\\s*[-–—:]?\\s*\\b" <> milestoneWord <> "\\b")
 
 -- | The first PR an issue names, which is the one the loader reads first.
 proposalPr :: Text -> Text -> Maybe Int
