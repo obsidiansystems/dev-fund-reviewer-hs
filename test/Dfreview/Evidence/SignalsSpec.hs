@@ -455,6 +455,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       let sentence = "The crates.io release is not yet out, " <> T.replicate 20 "and more words " <> "follow."
       readme sentence `shouldBe` No ("The README still says the work is to come, on line 1: \"" <> T.take 159 sentence <> "…\".")
 
+    it "names the repository of each stale README once it read several" $ do
+      let stale = "The SDK is ready.\n\nThe npm release is not yet out."
+      docsMatch [("acme/cli", "The CLI is ready."), ("acme/sdk", stale)] []
+        `shouldBe` No "The README of acme/sdk still says the work is to come, on line 3: \"The npm release is not yet out.\"."
+      docsMatch [("acme/cli", "The crates.io release is not yet out."), ("acme/sdk", stale)] []
+        `shouldBe` No "The README of acme/cli still says the work is to come, on line 1: \"The crates.io release is not yet out.\". The README of acme/sdk still says the work is to come, on line 3: \"The npm release is not yet out.\"."
+
     it "finds nothing stale in an empty README" $
       readme "" `shouldBe` Yes "a README with no stale status line"
 

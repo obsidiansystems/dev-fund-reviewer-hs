@@ -11,6 +11,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Artifacts
+import Dfreview.Evidence.Checklist (ChecklistItem (..))
+import Dfreview.Evidence.Checklist.Words (Signal (..))
+import Dfreview.Evidence.TestAsk (docsEntry)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -336,12 +339,14 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
           `shouldSatisfy` isLeft
 
   describe "judgeDrop" $
-    it "takes accepted claims on the report, a page, a code check or the milestone's own words, and at least one" $ do
-      let accepted = Map.fromList [(ident, aClaim ident input) | (ident, input) <- [("aaa111", comment0 1 1), ("bbb222", SpecText ProposalText 4 5), ("ccc333", TextAtRef "acme/sdk" "src/Main.hs" 1 5), ("ddd444", UrlText "https://acme.example/docs" "The guide."), ("eee555", CodeCheck "f0f0f0")]]
-      judgeDrop accepted ["aaa111", "bbb222", "ddd444", "eee555"] `shouldBe` Right ()
-      judgeDrop accepted [] `shouldSatisfy` refusedWith "at least one accepted claim"
-      judgeDrop accepted ["zzz999"] `shouldSatisfy` refusedWith "not accepted claims: zzz999"
-      judgeDrop accepted ["aaa111", "ccc333"] `shouldSatisfy` refusedWith "TEXT_AT_REF claims are not used here"
+    it "takes accepted claims on the report, a page, a code check or the milestone's own words, those on a file's lines only for the item whose ask quotes a README, and at least one" $ do
+      let accepted = Map.fromList [(ident, aClaim ident input) | (ident, input) <- [("aaa111", comment0 1 1), ("bbb222", SpecText ProposalText 4 5), ("ccc333", TextAtRef "acme/sdk" "README.md" 301 301), ("ddd444", UrlText "https://acme.example/docs" "The guide."), ("eee555", CodeCheck "f0f0f0"), ("fff666", FileAtRef "acme/sdk" "LICENSE" True)]]
+      judgeDrop docsEntry accepted ["aaa111", "bbb222", "ddd444", "eee555"] `shouldBe` Right ()
+      judgeDrop docsEntry{itemPresentIf = [SignalDocsMatch]} accepted ["aaa111", "ccc333"] `shouldBe` Right ()
+      judgeDrop docsEntry accepted ["ccc333"] `shouldSatisfy` refusedWith "TEXT_AT_REF claims are not used here"
+      judgeDrop docsEntry accepted [] `shouldSatisfy` refusedWith "at least one accepted claim"
+      judgeDrop docsEntry accepted ["zzz999"] `shouldSatisfy` refusedWith "not accepted claims: zzz999"
+      judgeDrop docsEntry accepted ["aaa111", "fff666"] `shouldSatisfy` refusedWith "FILE_AT_REF claims are not used here"
 
 -- | One line of the first comment, by its number.
 line :: Int -> Text

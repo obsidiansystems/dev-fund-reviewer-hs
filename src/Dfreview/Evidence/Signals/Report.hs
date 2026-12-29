@@ -419,11 +419,12 @@ testFilePattern =
 -- | The README agrees with the code: no sentence of a README that says a
 -- release or a milestone is still to come, and no failed MS-NAMES
 -- check. The reason gives all that is wrong: first the README's sentence,
--- with its line and quote, then a pointer to the failed checks, which the
--- comment lists as findings of their own. Names the docs give and the code
--- does not read are told apart from names the tests need and the docs
--- leave out. Code cannot tell when a check of the names is unverified, or
--- when it read no README and checked no names.
+-- with its line and quote, and with its repository when several READMEs
+-- were read, then a pointer to the failed checks, which the comment lists
+-- as findings of their own. Names the docs give and the code does not
+-- read are told apart from names the tests need and the docs leave out.
+-- Code cannot tell when a check of the names is unverified, or when it
+-- read no README and checked no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
@@ -432,14 +433,16 @@ docsMatch facts
   | otherwise = Yes "a README with no stale status line"
   where
     wrong =
-      [staleSaid | not (null stale)]
+      [staleSaid repo stale | (repo, readme) <- Map.toList readmes, let stale = staleLines readme, not (null stale)]
         <> ["The docs and the code do not agree on environment variable names; " <> see unlike | not (null unlike)]
         <> ["The README and the report leave out environment variables the tests need; " <> see leftOut | not (null leftOut)]
-    staleSaid = "The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
+    staleSaid repo stale = "The README" <> ofRepo repo <> " still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
+    -- one README alone needs no name
+    ofRepo repo = if Map.size readmes > 1 then " of " <> repo else ""
+    readmes = factsReadmes facts
     see failed = "see " <> plural (length failed) "MS-NAMES finding" <> "."
     names = checksOf facts "MS-NAMES"
     (leftOut, unlike) = partition ((== Just Undocumented) . checkCode) (filter ((== Fail) . checkStatus) names)
-    stale = concatMap staleLines (Map.elems (factsReadmes facts))
     unverified = (== Unverified) . checkStatus
     staleLines readme =
       [ T.pack (show line) <> ": \"" <> cut 160 sentence <> "\""

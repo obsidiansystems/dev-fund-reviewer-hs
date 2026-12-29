@@ -41,6 +41,8 @@ import Data.Text qualified as T
 import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName, pathLabels, sharedEnding)
 import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo, shortPulls)
 import Dfreview.Config (fundRepo)
+import Dfreview.Evidence.Checklist (ChecklistItem (..))
+import Dfreview.Evidence.Checklist.Words (Signal (..))
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, linesOutsideCode, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Regex qualified as R
@@ -509,11 +511,13 @@ mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "DELIVERED_PAGE", "CODE_CHECK"]
 observingRules :: [Text]
 observingRules = ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-REF", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
 
--- | Why the completeness pass may not drop an ask with these claims. The
--- reason can lie in the milestone's own words, so its lines count here.
-judgeDrop :: Map Text VerifiedClaim -> [Text] -> Either Text ()
-judgeDrop _ [] = Left "cite at least one accepted claim that shows why the report need not add it"
-judgeDrop accepted claims = citable ("SPEC_TEXT" : mapClaimKinds) accepted claims
+-- | Why the completeness pass may not drop the ask of an item with these
+-- claims. The reason can lie in the milestone's own words, so its lines count
+-- here. The lines of a file count only for the item on the docs, whose ask
+-- quotes those of a README.
+judgeDrop :: ChecklistItem -> Map Text VerifiedClaim -> [Text] -> Either Text ()
+judgeDrop _ _ [] = Left "cite at least one accepted claim that shows why the report need not add it"
+judgeDrop item accepted claims = citable (["TEXT_AT_REF" | SignalDocsMatch `elem` itemPresentIf item] <> ["SPEC_TEXT"] <> mapClaimKinds) accepted claims
 
 -- | Whether the claims are ones that code accepted, each of a kind that may
 -- be cited here, or why not.

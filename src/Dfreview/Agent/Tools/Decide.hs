@@ -362,13 +362,11 @@ dropAskTool =
     ( \state input ->
         let item = textField input "item"
             claims = T.words (textField input "claims")
-            asked = map (itemId . askItem) (agentAsks state)
-         in pure $
-              if item `notElem` asked
-                then (state, refusal ("no ask " <> item <> " among those of this review"))
-                else case judgeDrop (agentClaims state) claims of
-                  Left why -> (state, refusal why)
-                  Right () -> (dropAsk DroppedAsk{droppedItem = item, droppedClaims = claims} state, accepted)
+         in pure $ case find ((== item) . itemId) (map askItem (agentAsks state)) of
+              Nothing -> (state, refusal ("no ask " <> item <> " among those of this review"))
+              Just asked -> case judgeDrop asked (agentClaims state) claims of
+                Left why -> (state, refusal why)
+                Right () -> (dropAsk DroppedAsk{droppedItem = item, droppedClaims = claims} state, accepted)
     )
 
 -- | End the evidence pass, refused while a criterion that needs evidence

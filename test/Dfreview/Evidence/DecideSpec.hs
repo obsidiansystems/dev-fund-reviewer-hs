@@ -9,6 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..), ChecklistItem (..), loadChecklist)
 import Dfreview.Evidence.Decide (Ask (..), asksOf, decide, stopsReview)
+import Dfreview.Evidence.Signals (factsOf)
 import Dfreview.Job.Checks (atGuess)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -396,7 +397,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     let guessed = theContext{contextTargets = [aGuessedTarget]}
         droppingFrom made items = decide list guessed [] (Just made{evidenceMapDropped = [DroppedAsk{droppedItem = item, droppedClaims = ["d1e001"]} | item <- items]})
         dropping = droppingFrom aFinishedMap
-        asked = map (itemId . askItem) . asksOf list
+        asked = map (itemId . askItem) . asksOf list (factsOf guessed [])
         stopping = map checkedId . missingItems
     asked (dropping []) `shouldBe` ["EC-01", "EC-02", "EC-06"]
     asked (dropping ["EC-02"]) `shouldBe` ["EC-01", "EC-06"]
@@ -404,12 +405,15 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     stopping (dropping ["EC-G1"]) `shouldBe` stopping (dropping [])
     [(checkedState item, checkedWhy item) | item <- completenessItems (dropping ["EC-02"]), checkedId item == "EC-02"] `shouldBe` [(Present, Nothing)]
 
-  it "asks the model about every missing item that does not block, but for the four that a code check settles" $ do
+  it "asks the model about every missing item that does not block, but for the three that a code check settles, and the one on the docs once a check of the variables failed" $ do
     list <- theChecklist
     let missed item = CheckedItem{checkedId = itemId item, checkedTitle = itemTitle item, checkedState = Missing, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = itemAsk item}
         everyMiss = Completeness{completenessNoReport = False, completenessItems = map missed (checklistItems list), completenessCriteria = [], completenessChecklist = checklistVersion list}
-        shown = map (itemId . askItem) (asksOf list everyMiss)
-    [itemId item | item <- checklistItems list, itemId item `notElem` shown] `shouldBe` ["EC-G3", "EC-03", "EC-04", "EC-07"]
+        shown checks = map (itemId . askItem) (asksOf list (factsOf theContext checks) everyMiss)
+        settled checks = [itemId item | item <- checklistItems list, itemId item `notElem` shown checks]
+        names status = check mempty "MS-NAMES" status "acme/sdk" "The README tells users to set PARTY."
+    map settled [[], [names Pass], [names Unverified]] `shouldBe` replicate 3 ["EC-G3", "EC-03", "EC-04"]
+    settled [names Pass, names Fail] `shouldBe` ["EC-G3", "EC-03", "EC-04", "EC-07"]
 
   it "decides an item whose kind does not apply as NotApplicable" $ do
     list <- theChecklist
