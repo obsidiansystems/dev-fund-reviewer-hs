@@ -21,7 +21,7 @@ module Dfreview.Sandbox.Project
 
 import Data.Char (isAlphaNum, isAscii)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (isPrefixOf, nubBy, sortOn, stripPrefix, (\\))
+import Data.List (isInfixOf, isPrefixOf, nubBy, sortOn, stripPrefix, (\\))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
@@ -193,11 +193,14 @@ foldersWithProject paths = nubBy holds (filter project (folders paths))
 -- | The folders with a project that the review does not build by itself, given
 -- those of the Daml packages that it builds and every path of a repository:
 -- the folders of the other Daml packages, and those of 'foldersWithProject'
--- that 'projectFolders' does not take.
+-- that 'projectFolders' does not take. One in a folder @src\/test@ is left
+-- out, since it holds what the tests of another project build or read.
 foldersNotBuilt :: [FilePath] -> Set FilePath -> [FilePath]
-foldersNotBuilt built paths = nubOrd ((packages \\ built) <> (foldersWithProject paths \\ projectFolders paths))
+foldersNotBuilt built paths = nubOrd (filter (not . inTests) ((packages \\ built) <> others))
   where
     packages = [folder | folder <- folders paths, holdsFile paths folder "daml.yaml"]
+    others = foldersWithProject paths \\ projectFolders paths
+    inTests folder = ["src", "test"] `isInfixOf` splitDirectories folder
 
 -- | The folders of a repository that the review may take, given its paths:
 -- the fewest path parts first, then by name. A hidden folder is not taken,

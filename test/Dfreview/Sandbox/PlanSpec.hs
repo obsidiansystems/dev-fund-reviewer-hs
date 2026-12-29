@@ -520,13 +520,17 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       let taken root = length (packageFolders (filesWith [(path, "") | path <- root <> [name : "/daml.yaml" | name <- ['a' .. 'k']]]))
       map taken [[], ["multi-package.yaml"]] `shouldBe` [10, 11]
 
-  describe "foldersNotBuilt" $
+  describe "foldersNotBuilt" $ do
     it "gives each folder once whose Daml package or other project the review does not build by itself, and none of the same kind as the root, whose own build may take it in, but for a Go module and a Node project with a lock file" $ do
       let left built = foldersNotBuilt built . Set.fromList
       left ["app"] ["app/daml.yaml", "api/go.mod"] `shouldBe` []
       left ["app"] ["app/daml.yaml", "lib/daml.yaml", "lib/go.mod", "a/go.mod", "b/go.mod", "c/go.mod", "d/go.mod"] `shouldBe` ["lib", "d"]
       left [] ["go.mod", "package.json", "api/go.mod", "cli/Cargo.toml", "web/package.json", "web/yarn.lock"] `shouldBe` ["api", "cli", "web"]
       left [] ["pom.xml", "build.gradle.kts", "app/build.gradle", "core/pom.xml"] `shouldBe` []
+
+    it "leaves out the folders in src/test, which hold what the tests of another project build, and no other folder in one named src or test" $
+      foldersNotBuilt [] (Set.fromList ["pom.xml", "src/test/daml/dep/daml.yaml", "app/src/test/cli/Cargo.toml", "test/e2e/go.mod", "app/src/main/daml.yaml"])
+        `shouldBe` ["app/src/main", "test/e2e"]
 
   describe "insideRepository" $
     it "takes a plain path inside the repository, and none that is empty or absolute, steps back up or holds a character that is not safe on a command line" $ do
