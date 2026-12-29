@@ -102,8 +102,9 @@ spec = do
     it "counts the review's own build and tests of a Cabal project" $
       buildCommand "cabal build all; cabal test all" `shouldBe` True
 
-    it "counts a build that first exports a variable" $
+    it "counts a build that first exports a variable, or several" $ do
       buildCommand "export CI=1 && cargo build --offline" `shouldBe` True
+      buildCommand "export A=\"$B\" && export C=\"$D\" && cd 'contracts' && dpm build" `shouldBe` True
 
     it "does not count cargo test or dpm test as a build" $ do
       buildCommand "cargo test --offline --workspace -- --show-output" `shouldBe` False

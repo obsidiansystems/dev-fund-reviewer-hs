@@ -150,7 +150,8 @@ data PlannedRun = PlannedRun
   , plannedRepo :: Text
   , plannedSha :: Text
   , plannedCommand :: Text
-  -- ^ The project's own command, as the comment shows it: @cargo test@.
+  -- ^ The project's own command, as the comment shows it: @cargo test@. The
+  -- variables that a run on LocalNet sets stand before it.
   , plannedFetch :: Text
   -- ^ Phase 1, through the proxy: clone at the commit, or make an empty
   -- project, and download dependencies without running their scripts.
