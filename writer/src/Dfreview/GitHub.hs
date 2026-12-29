@@ -39,6 +39,7 @@ module Dfreview.GitHub
   , Comment (..)
   , PullState (..)
   , Pull (..)
+  , issuePath
   , getIssue
   , issueCommentPath
   , getComment
@@ -540,9 +541,14 @@ instance FromJSON Pull where
         , pullChangedFiles = changedFiles
         }
 
+-- | The API's path of an issue, by its number. GitHub's list of issues holds
+-- the pull requests too.
+issuePath :: Text -> Int -> Text
+issuePath repo number = "repos/" <> repo <> "/issues/" <> T.pack (show number)
+
 -- | An issue of a repository (@owner/name@) by its number.
 getIssue :: GitHub -> Text -> Int -> IO (Either GhError Issue)
-getIssue gh repo number = ghGet gh ("repos/" <> repo <> "/issues/" <> T.pack (show number))
+getIssue gh repo number = ghGet gh (issuePath repo number)
 
 -- | The API's path of a comment on an issue or a pull request, by its id.
 issueCommentPath :: Text -> Int -> Text
@@ -554,7 +560,7 @@ getComment gh repo ident = ghGet gh (issueCommentPath repo ident)
 
 -- | All comments of an issue, oldest first; at most 1,000.
 getComments :: GitHub -> Text -> Int -> IO (Either GhError [Comment])
-getComments gh repo number = ghGetAll gh 10 ("repos/" <> repo <> "/issues/" <> T.pack (show number) <> "/comments")
+getComments gh repo number = ghGetAll gh 10 (issuePath repo number <> "/comments")
 
 -- | The API's path of a pull request, by its number.
 pullPath :: Text -> Int -> Text

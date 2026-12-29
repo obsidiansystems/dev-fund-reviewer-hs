@@ -13,9 +13,8 @@ module Dfreview.Write.GitHub
 import Control.Monad (void)
 import Data.Aeson (Value, object, (.=))
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment, GhError, GitHub, getComment, getComments, ghPatch, ghPost, issueCommentPath)
+import Dfreview.GitHub (Comment, GhError, GitHub, getComment, getComments, ghPatch, ghPost, issueCommentPath, issuePath)
 
 -- | One comment by its id.
 comment :: GitHub -> Int -> IO (Either GhError Comment)
@@ -28,7 +27,7 @@ comments gh issue = getComments gh fundRepo issue
 -- | Post a comment on an issue.
 createComment :: GitHub -> Int -> Text -> IO (Either GhError Comment)
 createComment gh issue body =
-  ghPost gh ("repos/" <> fundRepo <> "/issues/" <> T.pack (show issue) <> "/comments") (object ["body" .= body])
+  ghPost gh (issuePath fundRepo issue <> "/comments") (object ["body" .= body])
 
 -- | Replace the body of a comment.
 editComment :: GitHub -> Int -> Text -> IO (Either GhError Comment)

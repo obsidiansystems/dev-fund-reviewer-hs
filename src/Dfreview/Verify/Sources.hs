@@ -20,6 +20,7 @@ module Dfreview.Verify.Sources
 import Control.Exception (IOException, try)
 import Control.Monad (filterM, guard, mfilter)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
+import Data.Aeson.Types (parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BSC
@@ -34,9 +35,9 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.AsOf (itemsAt)
-import Dfreview.Checks.Url (pathParts, sameRepo, stripGit, stripWww)
+import Dfreview.Checks.Url (pathParts, sameRepo, stripGit, stripWww, threadOf)
 import Dfreview.Config (ThirdParties, fundRepo)
-import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
+import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, issuePath, logUnread)
 import Dfreview.Http (Http (..), Response (..), httpGet, plainAddress)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (Page (..), readPage)
@@ -127,21 +128,31 @@ liveSources gh http runFolder facts = do
 -- Fund's repository is known by the address that answered, since a link
 -- elsewhere can lead there. One that 'otherFundPage' names is not read, and
 -- under a cutoff no thread of the Fund's is: its page shows what came later.
--- Neither is a package version or a release that was published after it. A
--- tag stays, as GitHub's list of tags gives no time.
+-- Neither is an issue or a pull request elsewhere that was opened after it,
+-- in which a reviewer may judge the delivery, nor a package version or a
+-- release that was published after it. A tag stays, as GitHub's list of tags
+-- gives no time.
 sourcesAsOf :: Facts -> Maybe UTCTime -> Sources -> Sources
 sourcesAsOf facts cutoff sources =
   sources
-    { sourcePage = fmap (>>= shown) . sourcePage sources
+    { sourcePage = \url -> sourcePage sources url >>= either (pure . Left) (shown url)
     , sourceVersions = \ecosystem name -> fmap (itemsAt cutoff (Just . publishedAt)) <$> sourceVersions sources ecosystem name
     , sourceReleases = fmap (fmap (itemsAt cutoff releaseAt)) . sourceReleases sources
     }
   where
-    shown page
-      | isJust cutoff && isJust (fundPage address) = Left "it can show what was written in the Fund's repository after the cutoff"
-      | otherwise = maybe (Right page) Left (otherFundPage facts address)
+    shown url page
+      | isJust cutoff && isJust (fundPage address) = pure (Left "it can show what was written in the Fund's repository after the cutoff")
+      | Just why <- otherFundPage facts address = pure (Left why)
+      | Just end <- cutoff
+      , Just thread <- asum (map threadOf [url, address]) =
+          (>>= openedBy end page) <$> sourceGitHub sources (uncurry issuePath thread)
+      | otherwise = pure (Right page)
       where
         address = pageAddress page
+    openedBy end page thread = case parseEither (withObject "thread" (.: "created_at")) thread of
+      Right opened | opened <= end -> Right page
+      Right _ -> Left "it was opened after the cutoff"
+      Left _ -> Left "GitHub's answer does not say when it was opened"
 
 -- | Why a review does not read the page at an address when it can show another
 -- milestone or proposal of the Fund; 'Nothing' for the thread of the review's

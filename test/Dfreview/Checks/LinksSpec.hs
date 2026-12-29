@@ -13,7 +13,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, withoutSection)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, threadOf, withoutSection)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -317,10 +317,16 @@ spec = do
         `shouldBe` ["acme/widget#7", "Beta/app.js#12"]
   describe "shortPullOf" $
     it "names the pull request or the issue of an address, also of one of its tabs and of its changes, and nothing for another page" $ do
-      map (shortPullOf . ("https://github.com/Acme/widget/" <>)) ["pull/7", "pull/7/files", "pull/7.diff", "pull/7#issuecomment-9", "issues/7"]
-        `shouldBe` replicate 5 (Just "acme/widget#7")
+      map (shortPullOf . ("https://github.com/Acme/widget/" <>)) ["pull/7", "pull/7/files", "pull/7.diff", "pull/7.patch", "pull/7#issuecomment-9", "issues/7"]
+        `shouldBe` replicate 6 (Just "acme/widget#7")
       map shortPullOf ["https://github.com/acme/widget", "https://github.com/acme/widget/commit/0123456789ab.diff", "https://team.example/acme/widget/pull/7"]
         `shouldBe` replicate 3 Nothing
+
+  describe "threadOf" $
+    it "gives the repository as the address writes it, and the number, and nothing for another page" $
+      map (threadOf . ("https://github.com/Acme/widget/" <>)) ["pull/7.patch?full_index=1", "issues/7#issuecomment-9", "commit/0123456789ab.patch"]
+        `shouldBe` [Just ("Acme/widget", 7), Just ("Acme/widget", 7), Nothing]
+
   describe "untilDeadline" $
     it "acts on each item before the deadline, and leaves those it comes to at the deadline or later" $ do
       ticks <- newIORef 0

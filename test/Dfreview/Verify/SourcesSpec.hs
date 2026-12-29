@@ -5,7 +5,7 @@
 module Dfreview.Verify.SourcesSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (Value (..))
+import Data.Aeson (Value (..), object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
@@ -130,12 +130,35 @@ spec = do
   describe "sourcesAsOf" $ do
     let on dayOfMonth = UTCTime (fromGregorian 2026 1 dayOfMonth) 0
         cutoff = Just (on 6)
-        answering asOf answered = fmap pageText <$> sourcePage (sourcesAsOf facts asOf sources{sourcePage = \_ -> pure (Right (textPage answered "read"))}) "https://link.example/a"
+        reading opened asOf url answered =
+          let answers = sources{sourcePage = \_ -> pure (Right (textPage answered "read")), sourceGitHub = \path -> pure (maybe (Left "not found") Right (lookup path opened))}
+           in fmap pageText <$> sourcePage (sourcesAsOf facts asOf answers) url
+        link = "https://link.example/a"
+        answering asOf = reading [] asOf link
         thread = ("https://github.com/canton-foundation/canton-dev-fund/" <>)
-    it "reads no issue, pull request or discussion of the Fund under a cutoff, also not the review's own, and every other page as without one" $ do
+    it "reads no issue, pull request or discussion of the Fund under a cutoff, also not the review's own, and its files as without one" $ do
       traverse (answering cutoff . thread) ["issues/42", "pull/7", "discussions/9"]
         `shouldReturn` replicate 3 (Left "it can show what was written in the Fund's repository after the cutoff")
-      traverse (answering cutoff) ["https://github.com/acme/sdk/issues/42", thread "blob/main/README.md"] `shouldReturn` replicate 2 (Right "read")
+      answering cutoff (thread "blob/main/README.md") `shouldReturn` Right "read"
+    it "gives the reason why a page could not be read" $
+      fmap (fmap pageText) (sourcePage (sourcesAsOf facts cutoff sources) link) `shouldReturn` Left "not read"
+    it "reads an issue or a pull request of another repository under a cutoff only when GitHub says that it was opened by then" $ do
+      let opened = [("repos/acme/sdk/issues/6", at "2026-01-06T00:00:00Z"), ("repos/acme/sdk/issues/7", at "2026-01-07T00:00:00Z"), ("repos/acme/sdk/issues/8", object [])]
+          at time = object ["created_at" .= (time :: Text)]
+          elsewhere = map ("https://github.com/acme/sdk/" <>)
+          later = Left "it was opened after the cutoff"
+      traverse (reading opened cutoff link) (elsewhere ["issues/6", "pull/6#issuecomment-1", "issues/7", "pull/7/files", "pull/7.patch", "issues/8", "issues/9", "wiki"])
+        `shouldReturn` [ Right "read"
+                       , Right "read"
+                       , later
+                       , later
+                       , later
+                       , Left "GitHub's answer does not say when it was opened"
+                       , Left "not found"
+                       , Right "read"
+                       ]
+      reading opened cutoff "https://github.com/acme/sdk/pull/7.diff" "https://patch-diff.githubusercontent.com/raw/acme/sdk/pull/7.diff" `shouldReturn` later
+      traverse (reading opened Nothing link) (elsewhere ["issues/7", "issues/9"]) `shouldReturn` replicate 2 (Right "read")
     it "reads the review's own thread without a cutoff, and no other one to which a link elsewhere leads" $ do
       answering Nothing (thread "issues/42") `shouldReturn` Right "read"
       answering Nothing (thread "issues/7") `shouldNotReturn` Right "read"

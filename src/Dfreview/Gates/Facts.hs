@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Deps.Types (Blocker (..), LinkedPr (..), OpenPull (..), Prior (..), PriorRef (..))
-import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet, ghGetAll, ghGraphql, logUnread, pullPath)
+import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet, ghGetAll, ghGraphql, issuePath, logUnread, pullPath)
 import Dfreview.Kind (isMilestoneIssue)
 import Dfreview.Spec.Proposal.File (CommitFile (..))
 import Dfreview.Spec.Reference qualified as Reference
@@ -170,7 +170,7 @@ instance FromJSON FoundIssues where
 readBlockers :: GitHub -> Int -> IO (Either Text [Blocker])
 readBlockers gh number = do
   answer <-
-    around (ghGetAll gh 3 ("repos/" <> fundRepo <> "/issues/" <> T.pack (show number) <> "/dependencies/blocked_by"))
+    around (ghGetAll gh 3 (issuePath fundRepo number <> "/dependencies/blocked_by"))
   pure (map toBlocker <$> answer)
 
 -- | One answer's address tells which repository and issue it blocks by.
