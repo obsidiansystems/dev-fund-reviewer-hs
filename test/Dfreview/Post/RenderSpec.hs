@@ -1000,6 +1000,8 @@ spec = do
         `shouldBe` "not verifiable: no repository that the review can read"
 
   describe "the fold of what the sources say" $ do
+    let saying ident summary quote = claim{claimId = ident, claimSummary = summary, claimQuote = Just quote}
+
     it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do
       let quoted = claim{claimQuote = Just "```\n/verify @someone [the docs](https://evil.example)"}
           verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" Met "The README says it again."]
@@ -1013,25 +1015,26 @@ spec = do
       checkPublish 12 [] body Nothing `shouldBe` []
       linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
 
-    it "goes by the order in which the criteria first cite the claims, and passes over one without a quote and one the second read dropped" $ do
-      let saying ident summary quote = claim{claimId = ident, claimSummary = summary, claimQuote = Just quote}
-          verdicts =
-            [ (verdict "A1" Met "The guide shows the command."){verdictClaims = ["c2", claimId claim, "c3"]}
+    it "takes one quote of each criterion in turn, and passes over a claim without a quote and one the second read dropped" $ do
+      let verdicts =
+            [ (verdict "A1" Met "The guide shows the command."){verdictClaims = [claimId claim, "c4", "c2", "c3"]}
             , (verdict "A2" Met "The FAQ explains the errors."){verdictClaims = ["c1", "c2"]}
             ]
-          confirmed = confirming [saying "c1" "the FAQ" "It needs Java 17.", saying "c2" "the guide" "Run make demo.", claim] verdicts
+          confirmed = confirming [saying "c1" "the FAQ" "It needs Java 17.", saying "c2" "the guide" "Run make demo.", saying "c3" "the log" "It ended.", claim] verdicts
       filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) confirmed))
-        `shouldBe` ["- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\"", "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""]
+        `shouldBe` [ "- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\""
+                   , "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""
+                   , "- **A1** [the log](<https://source.example/readme>): \"It ended.\""
+                   ]
 
-    it "puts a claim that a verdict other than Met cites before one that only a Met verdict does" $ do
-      let quoted = claim{claimQuote = Just "Run make demo."}
-          shared = quoted{claimId = "c2", claimSummary = "the FAQ"}
-          verdicts =
-            [ (verdict "A1" Met "The README shows the command."){verdictClaims = [claimId quoted, claimId shared]}
-            , (verdict "A2" Partly "The FAQ explains one error."){verdictClaims = [claimId shared]}
+    it "begins each turn with the criteria whose verdict is not Met" $ do
+      let verdicts =
+            [ (verdict "A1" Met "The README shows the command."){verdictClaims = ["c1", "c2"]}
+            , (verdict "A2" Partly "The FAQ explains one error."){verdictClaims = ["c3", "c4"]}
             ]
-      filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) (confirming [quoted, shared] verdicts)))
-        `shouldBe` ["- **A1**, **A2** [the FAQ](<https://source.example/readme>): \"Run make demo.\"", "- **A1** [README says it runs](<https://source.example/readme>): \"Run make demo.\""]
+          confirmed = confirming [saying ident ident "Run make demo." | ident <- ["c1", "c2", "c3", "c4"]] verdicts
+      [T.take 14 line | line <- T.lines (renderComment (review Open verdicts) confirmed), "- **" `T.isPrefixOf` line]
+        `shouldBe` ["- **A2** [c3](", "- **A1** [c1](", "- **A2** [c4](", "- **A1** [c2]("]
 
     it "cuts a quote at 400 characters" $ do
       let verdicts = [verdict "A1" Met "The README shows the command."]
