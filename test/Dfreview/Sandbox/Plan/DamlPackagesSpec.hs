@@ -1,12 +1,13 @@
 -- | What the review reads of the Daml packages of small repositories: their
--- folders, and the packages that build the DARs of others.
+-- folders, the packages that build the DARs of others, and the DARs that come
+-- from elsewhere.
 module Dfreview.Sandbox.Plan.DamlPackagesSpec (spec) where
 
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Dfreview.Sandbox.Plan.DamlNeeded (DarBuild (..))
 import Dfreview.Sandbox.Plan.DamlPackages
-import Dfreview.Sandbox.PlanSpec (filesWith, needing, takes)
+import Dfreview.Sandbox.PlanSpec (filesWith, needing, remoteDar, takes)
 import Dfreview.Sandbox.Project (ProjectFiles (..))
 import Test.Hspec
 
@@ -45,9 +46,10 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
         -- these files, read of a repository with these paths
         reading files paths = (filesWith files){projectPaths = Just (Set.fromList paths)}
 
-    it "names each package once that builds a DAR which a package takes, as the DARs come, and none when no DAR is taken" $ do
+    it "names each package once that builds a DAR which a package takes, as the DARs come, also one that stands with the id of its main package, and none when no DAR is taken" $ do
       let next dars = neededPackages (reading [app dars] ["vendor/a/daml.yaml", "vendor/b/daml.yaml"])
       next [dar "b" "b.dar", dar "a" "a-1.dar", dar "a" "a-2.dar"] `shouldBe` ["vendor/b", "vendor/a"]
+      neededPackages (reading [("app/daml.yaml", "data-dependencies:\n  - value: " <> dar "a" "a.dar" <> "\n    main-package-id: 1f3a\n")] ["vendor/a/daml.yaml"]) `shouldBe` ["vendor/a"]
       next [] `shouldBe` []
 
     it "names none for a DAR that the repository holds, that no package of it builds or whose path is not safe on a command line, nor when GitHub did not list the paths" $ do
@@ -79,6 +81,20 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
     it "says that the project may fetch a DAR and what follows from that, and nothing of one that a package's build makes" $
       map fetchWords ["deps/token.dar", "../k/.daml/dist/k-1.0.0.dar"]
         `shouldBe` ["; the project may fetch it in a step that the review does not run, so the review neither built nor tested the code that needs it", ""]
+
+  describe "remoteDars" $ do
+    it "gives each DAR that these packages take from another git repository or from a registry, with the folder of its package, and no file of the delivered repository" $ do
+      let asset = "git:github.com/example/registry?asset=registry-0.1.0.dar&release=registry-0.1.0"
+          registry = "oci://ghcr.io/example/token@sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          files = filesWith [("app/daml.yaml", "dependencies:\n  - daml-prim\n  - " <> remoteDar <> "\n" <> takes [asset, "../git/token.dar"]), ("lib/daml.yaml", takes [registry]), ("other/daml.yaml", takes [remoteDar])]
+      remoteDars files ["app", "lib"] `shouldBe` [("app", remoteDar), ("app", asset), ("lib", registry)]
+
+    it "gives one whose address stands in parts below git by its url and the asset of a release, one with the id of its main package by its value, and none for a dependency in another form" $ do
+      let taken item = remoteDars (filesWith [("app/daml.yaml", "data-dependencies:\n  - " <> item)]) ["app"]
+      taken "git:\n      url: github.com/example/tokens\n      ref: v2\n      path: dars/token.dar\n" `shouldBe` [("app", "git:github.com/example/tokens")]
+      taken "git:\n      url: github.com/example/tokens\n      release: v2\n      asset: token.dar\n" `shouldBe` [("app", "git:github.com/example/tokens?asset=token.dar")]
+      taken ("value: " <> remoteDar <> "\n    main-package-id: 1f3a\n") `shouldBe` [("app", remoteDar)]
+      concatMap taken ["git:\n      ref: v2\n", "path: dars/token.dar\n", "3.5\n"] `shouldBe` []
 
   describe "resolve" $
     it "takes back each step up that stays in the repository, and keeps one that leaves it" $

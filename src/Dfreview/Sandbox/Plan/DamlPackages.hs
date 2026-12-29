@@ -12,6 +12,7 @@ module Dfreview.Sandbox.Plan.DamlPackages
   , darNotHeld
   , fetchWords
   , sourceNotHeld
+  , remoteDars
   , resolve
   ) where
 
@@ -28,6 +29,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Yaml qualified as Yaml
+import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Sandbox.Plan.DamlNeeded (DarBuild (..))
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlInRoot, filesOf, holds, insideRepository, neededCap, packageCap)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
@@ -165,34 +167,64 @@ sourceNotHeld files packages = do
   where
     sourceOf yaml = [source | Just (String source) <- [KeyMap.lookup "source" (fieldsOf yaml)]]
 
+-- | The DARs that these packages take from another git repository or from a
+-- registry, by their addresses, each with the folder of its package. None is
+-- a file of the delivered repository: @dpm install package@ fetches them.
+remoteDars :: ProjectFiles -> [FilePath] -> [(FilePath, Text)]
+remoteDars = namedIn (filter (matches remoteDar) . dependenciesOf)
+
+-- | The address of such a DAR, as a @daml.yaml@ writes it.
+remoteDar :: Regex
+remoteDar = regex "^(?:git:|oci://)"
+
 -- | The DARs that these packages take, from the root.
 darsTaken :: ProjectFiles -> [FilePath] -> [FilePath]
 darsTaken = pathsIn darsOf
 
 -- | The paths that the @daml.yaml@ of each package names, from the root.
 pathsIn :: (Text -> [Text]) -> ProjectFiles -> [FilePath] -> [FilePath]
-pathsIn named files packages =
-  [ resolve (package </> T.unpack path)
+pathsIn named files packages = [resolve (package </> T.unpack path) | (package, path) <- namedIn named files packages]
+
+-- | What the given function reads in the @daml.yaml@ of each package, with
+-- the folder of the package.
+namedIn :: (Text -> [Text]) -> ProjectFiles -> [FilePath] -> [(FilePath, Text)]
+namedIn named files packages =
+  [ (package, name)
   | package <- packages
   , Just yaml <- [filesOf (normalise (package </> "daml.yaml")) files]
-  , path <- named yaml
+  , name <- named yaml
   ]
 
 -- | What a package needs, and that the repository lacks it.
 notAtCommit :: Text -> Text
 notAtCommit need = need <> ", which the repository does not hold at the delivered commit"
 
--- | The DAR files that a package's @daml.yaml@ takes, as it writes them.
+-- | The DAR files that a package's @daml.yaml@ takes from the repository, as
+-- it writes them.
 darsOf :: Text -> [Text]
-darsOf yaml =
-  [ dar
+darsOf yaml = [dar | dar <- dependenciesOf yaml, ".dar" `T.isSuffixOf` dar, not (matches remoteDar dar)]
+
+-- | The dependencies that a package's @daml.yaml@ lists, as it writes them.
+-- One that is written with the id of its main package is given by its @value@,
+-- and a @git:@ with the parts of an address below it by its @url@ and the
+-- @asset@ of a release.
+dependenciesOf :: Text -> [Text]
+dependenciesOf yaml =
+  [ dependency
   | key <- ["dependencies", "data-dependencies"]
   , Just (Array items) <- [KeyMap.lookup key fields]
-  , String dar <- toList items
-  , ".dar" `T.isSuffixOf` dar
+  , Just dependency <- map written (toList items)
   ]
   where
     fields = fieldsOf yaml
+    written = \case
+      String name -> Just name
+      Object item
+        | Just (String name) <- KeyMap.lookup "value" item -> Just name
+        | Just (Object parts) <- KeyMap.lookup "git" item
+        , Just (String url) <- KeyMap.lookup "url" parts ->
+            Just ("git:" <> url <> mconcat ["?asset=" <> asset | Just (String asset) <- [KeyMap.lookup "asset" parts]])
+      _ -> Nothing
 
 -- | The top-level fields of a YAML file, none when it does not hold fields.
 fieldsOf :: Text -> Object

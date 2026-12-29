@@ -3,9 +3,10 @@
 --
 -- The run image has one or more Daml SDKs built in, under
 -- @\/opt\/dpm\/\<version\>@. A project that pins another 3.x version gets it
--- installed by @dpm install@ in phase 1. A project that pins an SDK 2.x is
--- not run: that needs the older @daml@ assistant, which the image does not
--- have.
+-- installed by @dpm install@ in phase 1. There @dpm install package@ also
+-- fetches the DARs that a package takes from another repository or from a
+-- registry. A project that pins an SDK 2.x is not run: that needs the older
+-- @daml@ assistant, which the image does not have.
 module Dfreview.Sandbox.Plan.Daml
   ( damlPlan
   , folderPlan
@@ -16,14 +17,15 @@ module Dfreview.Sandbox.Plan.Daml
 import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, sortOn, (\\))
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, regex)
 import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Plan.DamlNeeded (neededBuilds)
-import Dfreview.Sandbox.Plan.DamlPackages (damlPackages, darBuilds, darNotHeld, onlyPackages, packageFiles, packageFolders, packagesRead, resolve, sourceNotHeld)
+import Dfreview.Sandbox.Plan.DamlPackages (damlPackages, darBuilds, darNotHeld, onlyPackages, packageFiles, packageFolders, packagesRead, remoteDars, resolve, sourceNotHeld)
 import Dfreview.Sandbox.Plan.DamlShim (damlShim)
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesOf, foldersNotBuilt, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote)
@@ -59,7 +61,7 @@ sdkLine = regex "(?m)^[ \\t]*sdk-version:[ \\t]*[\"']?([^\\s\"'#]+)"
 -- 'projectNeeded', each DAR that a package takes is built before all else, in
 -- the order of these needs.
 damlPlan :: [Text] -> ProjectFiles -> LangPlan
-damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
+damlPlan imageSdks files = case (damlSdks files, newestFirst imageSdks) of
   (pinned, _)
     | Just old <- find isSdk2 pinned ->
         skipped ("the project pins Daml SDK " <> old <> ", and the test environment runs SDK 3 only")
@@ -70,8 +72,8 @@ damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
     | Just why <- sourceNotHeld files =<< folders ->
         skipped why
   (_, Nothing) -> skipped "the test environment's image has no Daml SDK"
-  (pinned, Just imageSdk) ->
-    (sdkPlan imageSdks imageSdk pinned)
+  (pinned, Just sdks) ->
+    (sdkPlan sdks pinned (remoteDars files (concat folders <> needed)))
       { langSetup = neededBuilds builtFirst
       , langBuild = build
       , langTest = ownCommands
@@ -80,7 +82,9 @@ damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
   where
     -- the project's own DARs too, since a needed package can take one of them;
     -- when none is needed, dpm builds the project's own in order by itself
-    builtFirst = if null (projectNeeded files) then [] else foldMap (darBuilds files) folders
+    builtFirst = if null needed then [] else foldMap (darBuilds files) folders
+    -- the packages that are built only for their DARs
+    needed = projectNeeded files
     packages = fromMaybe [] (damlPackages =<< filesOf "multi-package.yaml" files)
     -- of its packages, or the root alone where that is the one package
     folders
@@ -105,25 +109,32 @@ plainVersion :: Text -> Bool
 plainVersion = T.all (\c -> isAscii c && (isAlphaNum c || c `elem` (".-" :: String)))
 
 -- | The SDK for packages that pin these versions, given the versions built
--- into the run image and the newest of them: the image's own when the
--- packages pin none or one that it has, else each pinned one, installed in
--- phase 1 in the one folder where @dpm@ looks.
-sdkPlan :: [Text] -> Text -> [Text] -> LangPlan
-sdkPlan imageSdks imageSdk pinned =
+-- into the run image, the newest first: the image's own when the packages pin
+-- none or one that it has, else each pinned one, installed in phase 1 in the
+-- one folder where @dpm@ looks. Phase 1 also fetches the DARs that the
+-- packages take from outside the repository ('remoteDars'). @dpm@ keeps them
+-- in that folder too, and the image's cannot be written to, so then the SDK is
+-- installed whether the image has it or not.
+sdkPlan :: NonEmpty Text -> [Text] -> [(FilePath, Text)] -> LangPlan
+sdkPlan imageSdks@(imageSdk :| _) pinned remote =
   emptyPlan
     { langEnv =
         [("DPM_HOME", home)]
           -- dpm has no build command for a package that pins no SDK, unless this names one
           <> [("DPM_SDK_VERSION", imageSdk) | null pinned]
           <> [("PATH", "/opt/dpm/" <> imageSdk <> "/bin:$PATH")]
-    , langSources = ["daml" | not (null installed)]
-    , langFetch = ["dpm install " <> sdk | sdk <- installed]
+    , -- dpm asks GitHub's API for the assets of a release
+      langSources = ["daml" | not (null installed)] <> ["github-api" | any (T.isInfixOf "asset=" . snd) remote]
+    , langFetch = ["dpm install " <> sdk | sdk <- installed] <> map fetchIn (nubOrd (map fst remote))
     }
   where
-    (home, installed) = case pinned of
-      [] -> ("/opt/dpm/" <> imageSdk, [])
-      [sdk] | sdk `elem` imageSdks -> ("/opt/dpm/" <> sdk, [])
-      _ -> ("/w/dpm", pinned)
+    sdks = if null pinned then [imageSdk] else pinned
+    (home, installed) = case sdks of
+      [sdk] | null remote, sdk `elem` imageSdks -> ("/opt/dpm/" <> sdk, [])
+      _ -> ("/w/dpm", sdks)
+    -- not in the package's folder, where dpm fetches for every package that a
+    -- multi-package.yaml above it lists, also for one that the plan leaves out
+    fetchIn package = "(cd /w && DAML_PACKAGE=" <> shellQuote (T.pack ("/w/src" </> package)) <> " dpm install package)"
 
 -- | The plan with the Daml SDK beside its own tools when the repository
 -- holds a Daml package, for a script of the repository, which may call
@@ -131,18 +142,18 @@ sdkPlan imageSdks imageSdk pinned =
 -- alone. Every plan of a repository with a package that pins an SDK the
 -- review does not run stays as it is.
 withDaml :: [Text] -> ProjectFiles -> LangPlan -> LangPlan
-withDaml imageSdks files plan = case newest imageSdks of
-  Just imageSdk
+withDaml imageSdks files plan = case newestFirst imageSdks of
+  Just sdks
     | not (null paths)
     , all runs pinned ->
         let sdk
-              | isNothing (lookup "DPM_HOME" (langEnv plan)) = sdkPlan imageSdks imageSdk pinned
+              | isNothing (lookup "DPM_HOME" (langEnv plan)) = sdkPlan sdks pinned (remoteDars files (packagesRead files))
               | otherwise = emptyPlan
             -- in a command of its own, since both plans set PATH
             onPath = exports (langEnv sdk)
          in plan
               { langSources = langSources plan <> langSources sdk
-              , -- a script may call no dpm, so a version that cannot be installed does not stop its run
+              , -- a script may call no dpm, so an SDK or a DAR that cannot be fetched does not stop its run
                 langFetch = langFetch plan <> onPath <> ["{ " <> install <> " || true; }" | install <- langFetch sdk]
               , langSetup = onPath <> damlShim <> langSetup plan
               }
@@ -203,9 +214,9 @@ folderPlan imageSdks files folder
 skipped :: Text -> LangPlan
 skipped why = emptyPlan{langSkip = Just why}
 
--- | The newest of a list of versions, comparing their numbers.
-newest :: [Text] -> Maybe Text
-newest = listToMaybe . reverse . sortOn numbers
+-- | These versions with the newest first, comparing their numbers.
+newestFirst :: [Text] -> Maybe (NonEmpty Text)
+newestFirst = nonEmpty . reverse . sortOn numbers
   where
     numbers :: Text -> [Int]
     numbers = mapMaybe (readMaybe . T.unpack . T.takeWhile isDigit) . T.splitOn "."

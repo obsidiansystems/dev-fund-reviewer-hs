@@ -25,7 +25,7 @@ The container between the two has no network either. It builds the packages that
 
 The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt and Cabal. The packages of a Haskell project are built in the container between the two. The image has one GHC and no Stack, so a Haskell project that does not allow this GHC is left unverified, and one that has only the files of Stack gets no run.
 
-The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`. A Daml package that the review leaves out, such as one under `vendor`, is built there first when a package of the delivery takes its DAR, and is not tested.
+The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`. A Daml package that the review leaves out, such as one under `vendor`, is built there first when a package of the delivery takes its DAR, and is not tested. A DAR that a package takes from another git repository or from a registry is downloaded in the first container, with `dpm install package`. A build that needs one from a host that is not approved is unverified.
 
 Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline is 15 minutes past.
 

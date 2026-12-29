@@ -1,9 +1,13 @@
 {
-  "note": "Hosts the session proxy lets phase 1 reach on port 443, per ecosystem. A session gets the groups its runs need: the source group when a run clones a repository, and the group of each ecosystem in its plan. Exact names only: a leading dot or an IP address is refused. Changes go through a pull request.",
+  "note": "Hosts the session proxy lets phase 1 reach on port 443, per ecosystem. A session gets the groups its runs need: the source group when a run clones a repository, the group of each ecosystem in its plan, and github-api when a Daml package takes a DAR from a GitHub release. Exact names only: a leading dot or an IP address is refused. Changes go through a pull request.",
   "groups": {
     "source": {
       "why": "Cloning the delivered ref; GitHub archive and release downloads redirect to codeload and release-assets",
       "hosts": ["github.com", "codeload.github.com", "release-assets.githubusercontent.com"]
+    },
+    "github-api": {
+      "why": "dpm install package looks up the DAR of a GitHub release among the release's assets",
+      "hosts": ["api.github.com"]
     },
     "npm": {
       "why": "npm and pnpm registry; corepack downloads pnpm from it. npm lockfiles often resolve to registry.yarnpkg.com, which serves the same packages, and npm fetches the URL the lockfile names",
@@ -42,7 +46,7 @@
       "hosts": ["hackage.haskell.org"]
     },
     "daml": {
-      "why": "dpm install of a Daml SDK that is not baked into the run image (OCI registry and its token endpoint)",
+      "why": "dpm install of a Daml SDK that is not baked into the run image, or of any when a package takes a DAR from another repository or a registry (OCI registry and its token endpoint)",
       "hosts": ["europe-docker.pkg.dev"]
     }
   }
