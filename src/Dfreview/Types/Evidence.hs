@@ -171,7 +171,7 @@ alsoAskedItems c = [item | item <- completenessItems c, checkedState item == Mis
 undecidedItems :: Completeness -> [CheckedItem]
 undecidedItems c = [item | item <- completenessItems c, checkedState item == NotDecided, checkedBlocks item, checkedId item /= "EC-G2"]
 
--- | What the evidence check says of an issue on which nobody posted a
--- delivery report.
+-- | What the evidence check says of an issue on which the review found
+-- neither a delivery report nor a comment to read in its place.
 noReportFound :: Text
 noReportFound = "No delivery report was found on this issue, so there is no evidence to check yet."

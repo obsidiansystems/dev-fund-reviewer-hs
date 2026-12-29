@@ -227,7 +227,7 @@ data Context = Context
   { contextIssue :: IssueRef
   , contextSpec :: Spec
   , contextDelivery :: [ReportComment]
-  -- ^ The delivery report: one comment or several by the same author, oldest first.
+  -- ^ The delivery report, or the grantee's comments read in its place, oldest first.
   , contextLater :: [ReportComment]
   -- ^ The grantee's comments after the report.
   , contextOthers :: [OtherComment]

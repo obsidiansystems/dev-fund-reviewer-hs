@@ -10,6 +10,7 @@ module Dfreview.Checks.Report
     -- * Which comments are the report
   , bodyIsReport
   , pickReport
+  , orShortComments
   , postedReport
   , unlinkedAuthors
   , unlinkedWords
@@ -20,7 +21,9 @@ module Dfreview.Checks.Report
   , ownWords
   ) where
 
+import Control.Monad (guard)
 import Data.List (sortOn)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
@@ -124,21 +127,29 @@ ownWords = T.intercalate "\n\n" . map (ownText . reportBody)
 -- enough to be a report, in its own words, about the delivery and with a
 -- link.
 commentLooksLikeReport :: Text -> Bool
-commentLooksLikeReport body =
-  not (quotesOther body)
-    && T.length own > 300
-    && deliveryHint own
-    && any (isWeb . linkUrl) (links own)
+commentLooksLikeReport = maybe False isReport . ownWithLink
+  where
+    isReport own = T.length own > 300 && deliveryHint own
+
+-- | A comment's own words, when they give a link and it is not someone
+-- else's comment quoted.
+ownWithLink :: Text -> Maybe Text
+ownWithLink body = own <$ guard (not (quotesOther body) && any (isWeb . linkUrl) (links own))
   where
     own = ownText body
 
--- | A comment that reads as a delivery report of the grantee, and not a
--- bot's.
-reportLikeComment :: (Text -> Bool) -> Comment -> Bool
-reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
-  not (isBotAuthor commentAuthor)
-    && isGrantee (T.toLower commentAuthor)
-    && commentLooksLikeReport commentBody
+-- | The grantee's comments whose text passes the test, oldest first, and
+-- none of a bot.
+granteeComments :: (Text -> Bool) -> (Text -> Bool) -> [Comment] -> [ReportComment]
+granteeComments passes isGrantee comments =
+  sortOn
+    reportCreatedAt
+    [ toReport comment
+    | comment@Comment{commentAuthor, commentBody} <- comments
+    , not (isBotAuthor commentAuthor)
+    , isGrantee (T.toLower commentAuthor)
+    , passes commentBody
+    ]
 
 -- | Whether the issue's body is the delivery report: its author is a
 -- grantee and it reads as a report.
@@ -153,18 +164,30 @@ bodyIsReport isGrantee Issue{issueAuthor, issueBody} = isGrantee (T.toLower issu
 pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportComment]
 pickReport isGrantee bodyEdited issue comments
   | bodyIsReport isGrantee issue = [issueToReport bodyEdited issue]
-  | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
+  | otherwise = granteeComments commentLooksLikeReport isGrantee comments
+
+-- | The given report of the grantee or, when there is none, the grantee's
+-- comments with a link, however short. Such a comment starts no review by
+-- itself.
+orShortComments :: (Text -> Bool) -> [Comment] -> [ReportComment] -> [ReportComment]
+orShortComments isGrantee comments reports
+  | null reports = granteeComments (isJust . ownWithLink) isGrantee comments
+  | otherwise = reports
 
 -- | Whether this login wrote a delivery report on the issue that the review
--- would read if the login were in the grantee set: what a listed reviewer's
--- @/verify \@login@ needs to link it to the grant. No bot did, since the
--- grantee set never holds one.
+-- would read if the login were in the grantee set or, while that set has no
+-- report, a comment with a link: what a listed reviewer's @/verify \@login@
+-- needs to link it to the grant. No bot did, since the grantee set never
+-- holds one. Such a comment counts here also beside a report by another
+-- account outside the grant, though the review then reads none.
 postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
 postedReport isGrantee issue comments login =
   not (isBotAuthor login)
-    && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) Nothing issue comments)
+    && account `elem` map reportAuthor (orShortComments wouldBeGrantee comments reports)
   where
     account = T.toLower login
+    wouldBeGrantee author = author == account || isGrantee author
+    reports = pickReport wouldBeGrantee Nothing issue comments
 
 -- | The accounts outside the grant that posted a delivery report on an
 -- issue where the grantee set posted none: whom a listed reviewer's

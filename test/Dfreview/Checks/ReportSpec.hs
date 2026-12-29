@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -153,6 +153,24 @@ spec = do
           found = pickReport grantees' Nothing (issue "someone" "Nothing here.") [c]
       found `shouldBe` []
 
+  describe "orShortComments" $
+    it "keeps a report, and without one takes the grantee's comments with a link of their own, oldest first" $ do
+      let short ident author = comment ident author ("2026-01-0" <> T.pack (show (20 - ident)) <> "T10:00:00Z")
+          pulls = "PRs: https://github.com/acme/sdk/pull/7"
+          comments =
+            [ short 11 "acme" pulls
+            , short 12 "Alice" ("The rest is in " <> pulls)
+            , short 13 "acme" "The report follows tomorrow."
+            , short 14 "acme" ("> " <> pulls)
+            , short 15 "acme" ("_Originally posted by @bob in " <> pulls <> "_")
+            , short 16 "bob" pulls
+            , short 17 "tracker[bot]" pulls
+            ]
+          taken = map reportId . orShortComments (`elem` ["acme", "alice", "tracker[bot]"]) comments
+          report = pickReport (== "acme") Nothing (issue "acme" sampleReport) []
+      taken report `shouldBe` [0]
+      taken [] `shouldBe` [12, 11]
+
   describe "postedReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]
         bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
@@ -163,6 +181,12 @@ spec = do
 
     it "refuses one whose report the review would not read, since a grantee's issue body is the report" $
       postedReport isGrantee (issue "acme" sampleReport) [bob] "bob" `shouldBe` False
+
+    it "takes an account that posted only a short comment with a link, also beside a report by another account outside the grant, unless the grantee set has a report" $ do
+      let short = comment 11 "bob" "2026-01-05T10:00:00Z" "PRs: https://github.com/acme/sdk/pull/7"
+      postedReport isGrantee (issue "someone" "Nothing here.") [short] "bob" `shouldBe` True
+      postedReport isGrantee (issue "someone" sampleReport) [short] "bob" `shouldBe` True
+      postedReport isGrantee (issue "acme" sampleReport) [short] "bob" `shouldBe` False
 
     it "refuses a bot, which is never in the grantee set" $
       postedReport isGrantee (issue "tracker[bot]" sampleReport) [] "tracker[bot]" `shouldBe` False

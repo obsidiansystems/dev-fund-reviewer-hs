@@ -145,9 +145,9 @@ codeList = T.intercalate ", " . map code
 -- | A @/verify@ command or the start label. A listed reviewer's request
 -- does not count against the daily limit and runs even when nothing
 -- changed; it also links to the grant the accounts outside it that the
--- command names, when the review would then read their report. A
--- grantee's request counts against the limit, and needs an open issue
--- that already has a report from the grantee set.
+-- command names and that posted a report there or a comment in place of
+-- one ('whoPostedReport'). A grantee's request counts against the limit,
+-- and needs an open issue that already has a report from the grantee set.
 startRequest :: Who -> Trigger -> Text -> Maybe Int -> [Text] -> Decision
 startRequest who trigger by commentId named
   | not (whoStartable who role) = notMilestone
@@ -174,9 +174,9 @@ startRequest who trigger by commentId named
           }
   where
     role = whoCapacity who by
-    -- A named account outside the grant is linked only if the review would
-    -- then read its report on this issue; the others are listed as not
-    -- linked. A listed reviewer or a grantee is neither, since a reviewer
+    -- A named account outside the grant is linked only if it posted a report
+    -- on this issue or a comment in place of one; the others are listed as
+    -- not linked. A listed reviewer or a grantee is neither, since a reviewer
     -- linked to the grant would no longer count as a reviewer.
     (linked, refused) = partition (whoPostedReport who) (nubOrd [T.toLower a | a <- named, role == AsReviewer, whoCapacity who a == AsOther])
     said =

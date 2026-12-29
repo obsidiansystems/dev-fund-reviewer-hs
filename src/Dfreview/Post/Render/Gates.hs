@@ -22,7 +22,7 @@ gates issue review = ["### Gates", "", lead, ""] <> gateLines
   where
     lead
       | isJust (startAsOf (reviewStart review)) = gatesNotRun
-      | otherwise = "These are the committee's gates. Each gate reports a result. No gate stops the review."
+      | otherwise = "These gates show where the milestone stands in the committee's process. Each gate reports a result. No gate stops the review."
     gateLines = ["- `" <> lineId issue "gate" (gateId gate) <> "` " <> gateWords gate | gate <- checksGates (reviewChecks review)]
 
 -- | A gate's words after its id, as its line shows them: its title, its

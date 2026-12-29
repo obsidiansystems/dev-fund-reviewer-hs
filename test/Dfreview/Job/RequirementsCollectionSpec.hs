@@ -121,6 +121,21 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReports cd `shouldBe` []
 
+    it "reads the grantee's short comments with a link when nobody posted a report, and tells of a report by an account outside the grant instead" $ do
+      let short = comment 10 "grantee-one" "2026-01-10T00:00:00Z" "PRs: https://github.com/acme/sdk/pull/7"
+          outside = comment 11 "stranger" "2026-01-11T00:00:00Z" sampleReport
+          collected comments = collectForChecks limits ["grantee-one"] (gatesData (issue "") comments)
+          alone = collected [short]
+          besides = collected [short, outside]
+      (map reportId (cdReports alone), cdUnlinked alone, cdNotes alone) `shouldBe` ([10], [], ["The issue holds no delivery report."])
+      (cdReports besides, cdUnlinked besides) `shouldBe` ([], ["stranger"])
+
+    it "gives the gates a delivery report, and none when short comments are read in its place" $ do
+      let collected body = collectForChecks limits ["grantee-one"] (gatesData (issue "") [comment 10 "grantee-one" "2026-01-10T00:00:00Z" body])
+          forGates = map reportId . cdGateReports . collected
+      forGates sampleReport `shouldBe` [10]
+      forGates "PRs: https://github.com/acme/sdk/pull/7" `shouldBe` []
+
     it "takes a repository the report links by its page alone as delivered when the issue's title names it" $ do
       let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" (T.replace "acme/sdk/tree/v1.2.0" "acme-labs/acme-devkit" sampleReport)
           delivered title = cdRepos (collectForChecks limits ["grantee-one"] (gatesData (issue ""){issueTitle = title} [c]))

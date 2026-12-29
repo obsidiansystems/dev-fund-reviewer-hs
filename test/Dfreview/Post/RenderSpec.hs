@@ -376,8 +376,8 @@ spec = do
         renderComment (review Open []){reviewEvidence = Just asked{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [(costing 0.5){passCostName = "investigate"}]}} (rechecked [])
           `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not finish."
 
-      it "says that a new review starts when the report changes or on `/verify`" $
-        afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the report changes, or on `/verify`."]
+      it "says that a new review starts when the grantee posts or edits a delivery report or on `/verify`" $
+        afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the grantee posts or edits a delivery report, or on `/verify`."]
 
       it "says who can start a new review on a closed issue" $ do
         afterwards Closed [] [report "Delivered."]
@@ -485,6 +485,11 @@ spec = do
     it "says the evidence check is partly done when the evidence map did not finish" $
       withMap (Just unfinished) [] [undecided "A1"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map did not finish; criteria without a decision are left to the review."
+
+    it "says over the gates what they show, and that none stops the review" $
+      renderComment (review Open verdicts) (rechecked verdicts)
+        `shouldSatisfy` T.isInfixOf
+          "### Gates\n\nThese gates show where the milestone stands in the committee's process. Each gate reports a result. No gate stops the review.\n\n- `"
 
     it "says that a measurement with a cutoff runs no gates" $ do
       let measured = (review Open verdicts){reviewStart = start{startAsOf = Just at}, reviewChecks = (checks Open){checksGates = []}}
@@ -701,15 +706,19 @@ spec = do
       let championless reviewed = renderComment reviewed{reviewStart = start{startChampions = []}} (rechecked verdicts)
       championless (unreadReview ["outsider"])
         `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+      championless (unreadReview [])
+        `shouldSatisfy` T.isInfixOf " a listed reviewer can link its author to the grant and start the review with `/verify @login`.\n"
       championless (review Open verdicts)
         `shouldSatisfy` T.isInfixOf " A listed reviewer can continue the review without these with `/verify`.\n"
 
-    it "says that no report was found, and names no account, when nobody posted one" $ do
+    it "says that no report was found, how a listed reviewer has a shorter comment read, and names no account, when nobody posted one" $ do
       unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
       unread []
         `shouldSatisfy` T.isInfixOf
-          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
+          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. When a comment with a link is the delivery, \
+          \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
+      checkPublish 12 [] (unread []) Nothing `shouldBe` []
 
     it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
       let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
@@ -785,7 +794,7 @@ spec = do
           noResult = "The test host gave no result."
           early = "The AI review stopped early (time limit). A criterion it did not reach is Can't verify."
           untested = noResult <> " This review built and tested nothing of the delivered code."
-          again = "The bot starts a new review when the report changes, or on `/verify`."
+          again = "The bot starts a new review when the grantee posts or edits a delivery report, or on `/verify`."
       noticesOf (Just "time limit") (Just noResult) `shouldBe` [early, untested, again]
       noticesOf (Just "time limit") Nothing `shouldBe` [early, again]
       noticesOf Nothing (Just noResult) `shouldBe` [untested, again]

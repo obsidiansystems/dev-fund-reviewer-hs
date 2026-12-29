@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, othersBefore, ownWords, pickReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -54,7 +54,9 @@ data CollectedRequirements = CollectedRequirements
   , reqsSpec :: Spec
   -- ^ The loaded proposal criteria.
   , reqsReports :: [ReportComment]
-  -- ^ The delivery report comments.
+  -- ^ The delivery report comments, or the short ones read in their place.
+  , reqsGateReports :: [ReportComment]
+  -- ^ The delivery report comments alone, for the gates.
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
   , reqsOthers :: [OtherComment]
@@ -82,10 +84,11 @@ data CollectedRequirements = CollectedRequirements
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startIssue} = do
   let grantees = map T.toLower startGrantees
-  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdFilteredComments, gdReviewers, gdSpec}) <-
+  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
     concurrently (collectForEvidence env) (collectForGates env grantees start)
   let ChecksData
         { cdReports
+        , cdGateReports
         , cdLaterComments
         , cdOthers
         , cdRepos
@@ -93,6 +96,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
         , cdReportAt
         , cdReportLinks
         , cdReportText
+        , cdUnlinked
         , cdNotes
         } = collectForChecks (limitsReads envLimits) grantees gd
       notes = gdNotes <> cdNotes
@@ -107,9 +111,10 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsIssueRef = issueRefOf issue
       , reqsSpec = gdSpec
       , reqsReports = cdReports
+      , reqsGateReports = cdGateReports
       , reqsLaterComments = cdLaterComments
       , reqsOthers = cdOthers
-      , reqsUnlinked = unlinkedAuthors gdReviewers cdReports issue gdFilteredComments
+      , reqsUnlinked = cdUnlinked
       , reqsRepos = cdRepos
       , reqsReposPastLimit = cdReposPastLimit
       , reqsReportAt = cdReportAt
@@ -210,6 +215,8 @@ readCommentsOr github issueNo = orFail =<< getComments github fundRepo issueNo
 data ChecksData = ChecksData
   { cdReports :: [ReportComment]
   -- ^ What the grantee claims to have delivered — the starting point for all checks.
+  , cdGateReports :: [ReportComment]
+  -- ^ The delivery report alone, for the gates: a later comment with a link is no change of the report.
   , cdLaterComments :: [ReportComment]
   -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
   , cdOthers :: [OtherComment]
@@ -224,6 +231,9 @@ data ChecksData = ChecksData
   -- ^ The evidence links the grantee provided in the report.
   , cdReportText :: Text
   -- ^ The grantee's delivery statement in its own words, joined in one place for steps that need to read it whole.
+  , cdUnlinked :: [Text]
+  -- ^ With no delivery report of the grantee set, the accounts outside the
+  -- grant that posted one.
   , cdNotes :: [Text]
   -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
   }
@@ -233,7 +243,9 @@ data ChecksData = ChecksData
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
 collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments, gdReviewers} =
   let isGrantee = (`elem` grantees)
-      reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
+      picked = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
+      unlinked = unlinkedAuthors gdReviewers picked (gdIssue gd) gdFilteredComments
+      reports = if null unlinked then orShortComments isGrantee gdFilteredComments picked else picked
       reportLinks = concatMap linksOfReport reports
       reportText = ownWords reports
       reportAt = reportTimeOf reports (gdIssue gd)
@@ -243,6 +255,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
           (deliveredRepos upstreamOwners (gdSpec gd) (issueRefOf (gdIssue gd)) reportLinks grantees)
    in ChecksData
         { cdReports = reports
+        , cdGateReports = picked
         , cdLaterComments = laterComments reports gdFilteredComments
         , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
         , cdRepos = repos
@@ -250,7 +263,8 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks
         , cdReportText = reportText
-        , cdNotes = noReportNote reports
+        , cdUnlinked = unlinked
+        , cdNotes = noReportNote picked
         }
 
 -- | The time the delivered work is held to: when the report was posted or
