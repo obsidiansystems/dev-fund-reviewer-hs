@@ -153,6 +153,7 @@ linkCheck input cited
       LinkIssue repo number -> issueCheck input cited repo number
       LinkIssueComment repo ident -> commentCheck input link repo ident
       LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
+      LinkCompare repo _ -> pageCheck input link repo
       LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name

@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (hasDotPart, isHash, pathParts, sameRepo, stripWww)
 import Dfreview.Config (ThirdParties (..), fundRepo)
-import Dfreview.GitHub (ComparisonStatus (..), comparisonPath)
+import Dfreview.GitHub (ComparisonStatus (..), comparisonStatusPath)
 import Dfreview.Http (escapedPart)
 import Dfreview.Types.Claim (Trust (..))
 import Dfreview.Verify.Sources (Sources (..))
@@ -137,7 +137,7 @@ onDefaultBranch :: Sources -> Text -> Text -> IO Bool
 onDefaultBranch sources repo sha = askGitHub sources "default_branch" ("repos/" <> repo) >>= maybe (pure False) holds
   where
     holds branch = do
-      status <- askGitHub sources "status" (comparisonPath repo (escapedPart branch) sha)
+      status <- askGitHub sources "status" (comparisonStatusPath repo (escapedPart branch) sha)
       pure (status == Just Identical || status == Just Behind)
 
 -- | The name a repository has now, when GitHub could be asked: its API

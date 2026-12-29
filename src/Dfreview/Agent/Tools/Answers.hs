@@ -12,6 +12,7 @@ module Dfreview.Agent.Tools.Answers
   , searchAnswer
   , versionsAnswer
   , releasesAnswer
+  , changesAnswer
   , pageAnswer
   , scanAnswerOf
   , runLogAnswer
@@ -26,11 +27,12 @@ import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, wi
 import Dfreview.Agent.Wire (failure, jsonText)
 import Dfreview.Checks.Report (cutOthers)
 import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Page.Pull (Comparison (..), comparisonLines)
 import Dfreview.Registry (Published (..), newestFirst)
 import Dfreview.Text (day, numberLines)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), contextMergeDay)
 import Dfreview.Verify.Claims.Runs (runLog, runOf)
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
@@ -44,13 +46,15 @@ ecosystemOf name = case T.toLower name of
   "pypi" -> Just Pypi
   _ -> Nothing
 
--- | The milestone texts of the review, numbered by line.
+-- | The milestone texts of the review, numbered by line, and the day on which
+-- the proposal was merged.
 milestoneAnswer :: Facts -> Value
 milestoneAnswer facts =
   object
     [ "items" .= map criterionOf (specCriteria (contextSpec context))
     , "issue_body" .= teamText (issueRefBody (contextIssue context))
     , "proposal" .= maybe Null (teamText . proposalText) (specProposal (contextSpec context))
+    , "proposal_merged" .= contextMergeDay context
     ]
   where
     context = factsContext facts
@@ -147,6 +151,20 @@ releasesAnswer repo history = case history of
     object
       [ "repo" .= repo
       , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
+      ]
+
+-- | What changed between two versions of a repository, by GitHub's comparison
+-- at this address: the files it lists and the commits, in a data block, and
+-- how many there are.
+changesAnswer :: Text -> Either Text Comparison -> Value
+changesAnswer url comparison = case comparison of
+  Left why -> failure why
+  Right found ->
+    object
+      [ "url" .= url
+      , "file_count" .= length (comparedFiles found)
+      , "commit_count" .= comparedCommitCount found
+      , "changes" .= block "code" (T.unlines (comparisonLines found))
       ]
 
 -- | The most characters of a page that an answer shows.

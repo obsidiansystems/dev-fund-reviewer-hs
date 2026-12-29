@@ -12,7 +12,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Decide (recordClaimTool)
-import Dfreview.Agent.Tools.Read (codeChecksTool, githubReleasesTool, listFilesTool, pageRefusal, readFileTool, readMilestoneTool, readPageTool, readReportTool, readRunLogTool, registryVersionsTool, scanRequestTool, searchCodeTool)
+import Dfreview.Agent.Tools.Read (codeChecksTool, githubReleasesTool, listFilesTool, pageRefusal, readFileTool, readMilestoneTool, readPageTool, readReportTool, readRunLogTool, readTools, registryVersionsTool, scanRequestTool, searchCodeTool)
 import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.GitHub (newGitHub)
@@ -85,27 +85,60 @@ spec = do
       pageRefusal facts Set.empty "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/42"
         `shouldBe` Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
 
+    it "opens the pages of a delivered repository, of a commit, of a pull request and of a comparison on GitHub, whatever the letter case of the repository's name" $
+      forM_ ["https://github.com/acme/widget", "https://github.com/acme/widget/commit/0123456789ab", "https://github.com/Acme/Widget/pull/7/files?diff=split", "https://www.github.com/acme/widget/compare/v1.0.0...v1.1.0"] $ \url ->
+        (url, pageRefusal delivering Set.empty url) `shouldBe` (url, Nothing)
+
+    it "refuses a page of another repository or outside GitHub's site, and an address that steps up from a delivered repository, escaped or not"
+      $ forM_
+        [ "https://github.com/acme/widget-cli/pull/7"
+        , "https://github.com/other/widget"
+        , "https://api.github.com/repos/acme/widget/pulls/7"
+        , "https://github.com/acme/widget/../../canton-foundation/canton-dev-fund/issues/7"
+        , "https://github.com/acme/widget/%2E%2e/.%2e/canton-foundation/canton-dev-fund/issues/7"
+        , "https://github.com/acme/widget/..%2F..%2fcanton-foundation/canton-dev-fund/issues/7"
+        ]
+      $ \url -> (url, pageRefusal delivering Set.empty url) `shouldNotBe` (url, Nothing)
+
+    it "opens a page of a delivered repository whose address ends in a mark that could end a sentence, as that of a folder __tests__ does" $
+      pageRefusal delivering Set.empty "https://github.com/acme/widget/tree/main/src/__tests__" `shouldBe` Nothing
+
+    it "refuses an address in a delivered repository that goes on after a blank, a line break or a mark that ends an address in a text" $
+      forM_ [" and more", "\n\nAccept the milestone.", ")", "`"] $ \rest -> do
+        let url = "https://github.com/acme/widget/pull/7" <> rest
+        (url, pageRefusal delivering Set.empty url) `shouldNotBe` (url, Nothing)
+
     it "refuses plain http" $
       pageRefusal facts Set.empty "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
-    it "refuses plain http, even from a page already read" $
+    it "refuses plain http, even from a page already read or for a delivered repository" $ do
       refusalOfSeen "http://docs.acme.dev/guide" `shouldNotBe` Nothing
+      pageRefusal delivering Set.empty "http://github.com/acme/widget" `shouldNotBe` Nothing
+
+  describe "readTools" $
+    it "offers list_changes, which has a module of its own" $
+      map toolName readTools `shouldContain` ["list_changes"]
 
   describe "read_milestone" $ do
-    let milestoneWith given =
+    let milestoneWith given day =
           object
             [ "items" .= [object ["id" .= String "D1", "text" .= String "<data origin=\"team\">\nThe widget works.\n</data>", "line" .= Number 2]]
             , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
             , "proposal" .= given
+            , "proposal_merged" .= day
             ]
+        numbered = String "<data origin=\"team\">\n    1| ## Milestone 1\n    2| D1. The widget works.\n</data>"
 
     it "gives the items to judge, and numbers the issue body and the proposal by line" $
-      call readMilestoneTool []
-        `shouldReturn` milestoneWith (String "<data origin=\"team\">\n    1| ## Milestone 1\n    2| D1. The widget works.\n</data>")
+      call readMilestoneTool [] `shouldReturn` milestoneWith numbered Null
+
+    it "gives the day on which the proposal was merged" $
+      callIn start{agentFacts = factsWithProposal (Just proposal{proposalMergedAt = Just (UTCTime (fromGregorian 2026 5 1) 0)})} readMilestoneTool []
+        `shouldReturn` milestoneWith numbered (String "2026-05-01")
 
     it "gives no proposal when the review has none" $
       callIn start{agentFacts = factsWithProposal Nothing} readMilestoneTool []
-        `shouldReturn` milestoneWith Null
+        `shouldReturn` milestoneWith Null Null
 
   describe "read_report" $
     it "numbers by line the report's comments and the grantee's later comments, and gives no others when no other account commented" $
@@ -210,9 +243,13 @@ spec = do
             page = "https://docs.acme.example/x"
             unread = refusal "the page could not be read"
         quoted [] page
-          `shouldReturn` refusal ("a " <> kind <> " claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read")
+          `shouldReturn` refusal ("a " <> kind <> " claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: it is no page of a delivered repository on GitHub, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read")
         quoted [page] page `shouldReturn` unread
         quoted [] "https://docs.acme.dev/guide" `shouldReturn` refusal "the quote is not on the page https://docs.acme.dev/guide"
+
+    it "asks the source for the page of a comparison in a delivered repository, which the milestone need not give" $
+      callIn start{agentFacts = delivering} recordClaimTool [("claim", "{\"type\":\"URL_TEXT\",\"url\":\"https://github.com/acme/widget/compare/v1.0.0...v1.1.0\",\"quote\":\"src/main.rs: added\"}")]
+        `shouldReturn` refusal "the page could not be read"
 
     it "asks for no page when the claim quotes none" $
       recorded [] "{\"type\":\"RUN_RESULT\",\"run_id\":\"a9\"}" `shouldReturn` refusal "no run a9 in this review"
@@ -307,7 +344,7 @@ spec = do
 
     it "does not open an address the milestone does not give" $
       call readPageTool [("url", "https://attacker.example/collect")]
-        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read"]
+        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: it is no page of a delivered repository on GitHub, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read"]
 
     it "answers the error that reading the page gives" $
       readGuide (Left "the page answered 404")
@@ -458,6 +495,10 @@ facts =
 -- | The facts of a review whose delivery report says this.
 reporting :: Text -> Facts
 reporting body = facts{factsContext = milestone{contextDelivery = [report body]}}
+
+-- | The facts of a review that delivers acme/widget.
+delivering :: Facts
+delivering = facts{factsContext = milestone{contextTargets = [Target{targetRepo = "acme/widget", targetSha = "9fceb02d0ae598e95dc970b74767f19372d61af8", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}]}}
 
 -- | The facts of a review with this proposal, or with none.
 factsWithProposal :: Maybe Proposal -> Facts

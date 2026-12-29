@@ -124,8 +124,8 @@ toolResults results = object ["role" .= ("user" :: Text), "content" .= map block
 
 -- | The text the model reads of a tool's answer to a call, which is its
 -- JSON, cut at 200,000 characters. A cut closes a data block it left open
--- and adds a line that says so and, when the call gives a range, a prefix
--- or words, asks the model to narrow its request.
+-- and adds a line that says so and, when the call takes a field that asks for
+-- less ('narrowingFields'), asks the model to narrow its request.
 toolText :: Call -> Value -> Text
 toolText call value
   | T.null rest = shown
@@ -140,10 +140,10 @@ toolText call value
     narrow = if any (`hasMember` callInput call) narrowingFields then " Narrow the request." else ""
 
 -- | The input fields that ask for less: read_file and read_run_log take a
--- range, list_files a prefix and search_code words. The other tools take
--- nothing that asks for less.
+-- range, list_files a prefix, search_code words and list_changes the version
+-- to start from. The other tools take nothing that asks for less.
 narrowingFields :: [KeyMap.Key]
-narrowingFields = ["start_line", "prefix", "words"]
+narrowingFields = ["start_line", "prefix", "words", "from"]
 
 -- | Whether 'toolText' cuts a tool's answer.
 isCut :: Value -> Bool

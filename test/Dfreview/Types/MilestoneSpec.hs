@@ -1,5 +1,6 @@
 -- | "Dfreview.Types.Milestone": the context, as later jobs read it back
--- from @checks.json@, and how the review finds a comment in it and names it.
+-- from @checks.json@, the day on which its proposal was merged, and how the
+-- review finds a comment in it and names it.
 module Dfreview.Types.MilestoneSpec (spec) where
 
 import Data.Aeson (Key, Object, ToJSON (..), Value (..), eitherDecode, encode, object, (.=))
@@ -7,7 +8,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy (ByteString)
 import Data.Text (Text)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), commentName, commentWithId)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), commentName, commentWithId, contextMergeDay)
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
@@ -36,6 +37,12 @@ spec = describe "Dfreview.Types.Milestone" $ do
   it "reads a criterion an older build wrote, with no raw, as one with none" $
     eitherDecode "{\"id\": \"A1\", \"kind\": \"acceptance\", \"line\": 1, \"text\": \"The tool runs.\"}"
       `shouldBe` Right M.Criterion{M.criterionId = "A1", M.criterionKind = M.Acceptance, M.criterionText = "The tool runs.", M.criterionRaw = Nothing, M.criterionLine = 1}
+
+  describe "contextMergeDay" $
+    it "gives the day on which the proposal was merged, and none for a proposal that is not merged or without one" $ do
+      let mergeDay proposal = contextMergeDay aContext{contextSpec = (contextSpec aContext){M.specProposal = proposal}}
+      map mergeDay [Just openProposal{M.proposalMergedAt = Just (posixSecondsToUTCTime 86_400)}, Just openProposal, Nothing]
+        `shouldBe` [Just "1970-01-02", Nothing, Nothing]
 
   describe "commentWithId" $
     it "finds a comment of the report or a later one by its id, and none for an id that neither has" $

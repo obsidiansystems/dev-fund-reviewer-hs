@@ -44,8 +44,8 @@ spec = do
         `shouldBe` ["https://acme.example/docs", "HTTP://acme.example"]
   describe "linkRepo" $
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
-      map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
-        `shouldBe` [Just "acme/widget", Just "acme/widget", Nothing, Nothing]
+      map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/compare/v1.0.0...v1.1.0", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
+        `shouldBe` [Just "acme/widget", Just "acme/widget", Just "acme/widget", Nothing, Nothing]
   describe "pagesRepo" $
     it "names the repository that publishes a project's GitHub Pages site, and none for the site of an account or for another address" $
       map pagesRepo ["https://acme.github.io/widget/", "https://ACME.github.io/widget/docs/setup.html", "https://acme.github.io/", "https://docs.acme.example/widget/"]
@@ -211,6 +211,13 @@ spec = do
     it "passes a link to a CI run that GitHub has" $ do
       (checks, paths) <- opening "The tests pass in [CI](https://github.com/acme/widget/actions/runs/7)." (onlyAt "/repos/acme/widget/actions/runs/7")
       (map outcome checks, paths) `shouldBe` ([(Pass, "link opens")], ["/repos/acme/widget/actions/runs/7"])
+    it "opens the page of a linked comparison, and fails one that GitHub does not have in a repository it shows" $ do
+      let page = "/acme/widget/compare/v1.0.0...v1.1.0"
+          opened answer = do
+            (checks, paths) <- opening ("See [all changes](https://github.com" <> page <> ").") answer
+            pure ([(checkStatus c, checkCode c) | c <- checks], paths)
+      opened (onlyAt page) `shouldReturn` ([(Pass, Nothing)], [page])
+      opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [page, "/repos/acme/widget"])
     it "passes a link to a tag that has no release, whose page GitHub shows all the same" $ do
       (checks, paths) <- opening "Released as [v1.2.0](https://github.com/acme/widget/releases/tag/v1.2.0)." (onlyAt "/repos/acme/widget/git/ref/tags/v1.2.0")
       map checkStatus checks `shouldBe` [Pass]
@@ -421,9 +428,12 @@ classifyLinkSpec = do
   it "reads an actions run" $
     classifyLink "https://github.com/acme/tool/actions/runs/12345"
       `shouldBe` LinkActionRun "acme/tool" 12345
-  it "reads another page of a repository as that page, not as the repository" $
-    map classifyLink ["https://github.com/acme/tool/wiki/Setup", "https://github.com/acme/tool/compare/v1.0.0...v1.1.0"]
-      `shouldBe` [LinkPage "acme/tool", LinkPage "acme/tool"]
+  it "reads a comparison with its two versions, whose names can hold a slash, an @ or a plus, escaped or not, and without its query" $
+    map (classifyLink . ("https://github.com/acme/tool/compare/" <>)) ["v1.0.0...v1.1.0?expand=1", "cli/v1.0.0...cli%2Fv1.1.0", "%40acme/tool%401.0.0...@acme/tool@1.1.0", "v1.0.0+1...v1.0.0%2B2"]
+      `shouldBe` map (LinkCompare "acme/tool") ["v1.0.0...v1.1.0", "cli/v1.0.0...cli/v1.1.0", "@acme/tool@1.0.0...@acme/tool@1.1.0", "v1.0.0+1...v1.0.0+2"]
+  it "reads another page of a repository, and a comparison whose address steps up the path, as a page and not as the repository" $
+    map classifyLink ["https://github.com/acme/tool/wiki/Setup", "https://github.com/acme/tool/compare", "https://github.com/acme/tool/compare/../%2e%2e/other"]
+      `shouldBe` replicate 3 (LinkPage "acme/tool")
   it "skips a file attached to a comment, whose address names no repository" $
     classifyLink "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
       `shouldBe` LinkSkip "a file attached to a GitHub comment"

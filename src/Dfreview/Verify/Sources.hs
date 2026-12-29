@@ -37,7 +37,7 @@ import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, lo
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
-import Dfreview.Page.Pull (withPullFiles)
+import Dfreview.Page.Pull (withChangedFiles)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check)
@@ -71,7 +71,8 @@ data Sources = Sources
   -- ^ The lines of a delivered repository that hold the words.
   , sourcePage :: Text -> IO (Either Text (Text, Text))
   -- ^ The address that answered, after redirects, and the text a reader sees on a web page.
-  -- That of a pull request starts with the files it changes.
+  -- That of a pull request starts with the files it changes, and that of a comparison with its files
+  -- and commits.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
   -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
@@ -109,7 +110,7 @@ liveSources gh http runFolder facts = do
       , sourceUnread = workspaceUnread workspace
       , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
       , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
-      , sourcePage = \url -> remember (memoPages memo) url (pageText http url >>= traverse (withPullFiles gh))
+      , sourcePage = \url -> remember (memoPages memo) url (pageText http url >>= traverse (withChangedFiles gh))
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceGitHub = \path -> remember (memoGitHub memo) path (gitHubAnswer gh path)
@@ -187,16 +188,16 @@ remember cell key compute = do
 
 -- GitHub releases and tags ----------------------------------------------
 
--- | What GitHub's API answers to a path. When it could not be read, a claim
--- that needs it is only stated, so a line in the job's log says why. That
--- GitHub does not have the path is an answer.
+-- | What GitHub's API answers to a path. When it could not be read, the
+-- model is not given it and a claim that needs it is only stated, so a line
+-- in the job's log says why. That GitHub does not have the path is an answer.
 gitHubAnswer :: GitHub -> Text -> IO (Either Text Value)
 gitHubAnswer gh path = do
   answer <- ghGet gh path
   case answer of
     Left err
       | err /= GhNotFound ->
-          logUnread ("GitHub's answer to " <> path) "a claim that needs it is only stated" err
+          logUnread ("GitHub's answer to " <> path) "the model is not given it, and a claim that needs it is only stated" err
     _ -> pure ()
   pure (first describeError answer)
 

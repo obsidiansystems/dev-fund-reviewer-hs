@@ -127,7 +127,7 @@ The prototype's advantage is that it has met real data. These four runs close mo
 | D1 | Provenance of measured runs | M | `dfreview eval import`: download a run's artifacts from the Fund's workflow, check each against the digest in the job's outputs and the sandbox result against the test host's key, and record the run id. Use a ZIP library. Milestone 1 does not need the import, because the grader, or someone outside both teams whom the grader names, starts the runs on other grants' milestones (`eval/METHOD.md`). |
 | D2 | Marks export | S | `dfreview marks --jsonl`, one line per mark, in the prototype's `marks.jsonl` format so that existing calibration notes still apply. |
 | D3 | Cost and run reports | M | `dfreview costs --month`: totals of runs, builds and model spend from the manifests of that month's runs (the same artifact reader as D1). The proposal's re-scope rule needs these numbers. Question 24 decides the limits. |
-| D4 | `pr_state` for the agent | S | A GitHub reader among the agent's sources, and a tool that answers a pull request's state at the cutoff. |
+| D4 | `pr_state` for the agent | S | A tool that answers a pull request's state at the cutoff. It can ask GitHub's API as `list_changes` does. |
 | D5 | The beacon's BLS signature | S or L | S if a maintained BLS12-381 library is in nixpkgs: verify the round's signature against drand's public key. If none is, keep the two-relay check and record in `eval/METHOD.md` how anyone can verify the round with drand's own client. Do not port the prototype's hand-written pairing. |
 
 ## Phase E: a differential test against the prototype

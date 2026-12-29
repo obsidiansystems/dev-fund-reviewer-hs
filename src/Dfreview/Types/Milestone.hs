@@ -21,6 +21,7 @@ module Dfreview.Types.Milestone
     -- * Everything the code checks read
   , Context (..)
   , contextReportTime
+  , contextMergeDay
   , contextRepos
   , commentWithId
   , commentName
@@ -253,6 +254,11 @@ contextReportTime :: Context -> Maybe UTCTime
 contextReportTime ctx = case contextDelivery ctx of
   [] -> Nothing
   comments -> Just (maximum (map reportTime comments))
+
+-- | The day on which the proposal was merged, as @2026-05-01@. 'Nothing'
+-- when the review has no proposal, or one that is not merged.
+contextMergeDay :: Context -> Maybe Text
+contextMergeDay ctx = day <$> (proposalMergedAt =<< specProposal (contextSpec ctx))
 
 -- | The delivered repositories, each as @owner/name@.
 contextRepos :: Context -> [Text]
