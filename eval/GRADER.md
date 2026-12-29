@@ -74,7 +74,7 @@ The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the 
 
 ### On a machine of your own
 
-You can run the bot yourself instead, with a GitHub token that can read public repositories and an Anthropic API key of your own. One run may spend up to USD 15 on the model.
+You can run the bot yourself instead, with a GitHub token that can read public repositories and an Anthropic API key of your own. One run may spend up to USD 25 on the model.
 
 ```
 export GITHUB_TOKEN=<your token>

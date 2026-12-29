@@ -4,6 +4,51 @@ The grant proposal says that the teams will calibrate the bot on the problems th
 
 The numbers serve to repair the bot. They are no score of it, since the milestones were chosen and nobody from outside the two teams graded the comments. The measurement with an outside grader follows [`eval/METHOD.md`](../eval/METHOD.md).
 
+## The verdicts beside those of two model readers
+
+The rounds further down this page hold each line of a comment against its sources. They do not show how often a verdict is the one that a grader would give. For that, each of 30 milestones was given to two sessions of a language model, called the readers here. They judged all its items by [`eval/GRADER.md`](../eval/GRADER.md), without the bot's comment and without each other's answers. These figures are not the 85% of Milestone 1, which counts the lines of whole comments as a grader from outside both teams judges them.
+
+| Milestones | Items | The program before | The new one, first count | The new one now | The readers with each other |
+|---|---|---|---|---|---|
+| 276, 356, 463, 552, 553 and 823 | 70 | 57% and 60% | 76% and 80% | 84% and 89% | 96% |
+| 244, 273, 281, 287 and 312 | 33 | 52% and 48% | 76% and 73% | 91% and 88% | 97% |
+| 219, 220, 272, 286, 311, 476 and 638 | 109 | 60% and 61% | 72% and 69%, with an earlier draft | 90% and 88% | 93% |
+| 221, 274, 313, 388, 446, 478, 538, 539, 554, 555, 558 and 789 | 103 | 60% and 62% | used to write the instructions | 91% and 93% | 92% |
+
+The first figure of a cell is the share of items on which the bot agrees with the first reader, and the second figure is that for the second reader. The rule is in section 7 of [`eval/METHOD.md`](../eval/METHOD.md). The last column is the share on which the two readers gave the same marks. The new program reads more pages, has other instructions and judges with Claude Opus 5.6 where the one before used Claude Opus 5.5.
+
+### What the figures say
+
+The first count in the first row says most about a milestone that the bot has not seen. Until then neither the instructions in `prompts/` nor the guide in [`knowledge/`](../knowledge/README.md) had been written from these six milestones, though some of the gates and code checks had. The guide was written from all five of the second row and from 16 of the 19 in the last two rows. The instructions were written from what the last two rows showed, and after the first count they were changed for the first two rows as well. So the figures under "The new one now" flatter the bot in every row.
+
+The program before was mostly too careful. It left 121 of the 315 items at `Can't verify`, and the new one leaves 26. The third round below calls 94 of the 102 verdicts of the same runs on the twelve right. There a `Can't verify` is right when the reason it gives is true. Here it agrees only where the reader says that the bot could not have checked the item.
+
+The counts in this paragraph leave out the items that the bot or a reader left at `Can't verify`. On seven items the program before was more lenient than both readers, each time with `Met` where they said `Partly met`. The new one is so on two, both on 553, with `Partly met` where they said `Not met`. Each of the two was stricter than both readers on six items. In the first count of the first two rows the new one was more lenient on six items, three on 553 and three on 287. The reviewers had accepted 553 and sent 287 back. On 287 it had counted an app that the team had withdrawn before the report, and a test offered as the demo that still failed when the report was written.
+
+### What the readers had
+
+They had the issue up to the delivery comment, the proposal and the pages that the report links, as far as these could be saved. On the 11 milestones of the first two rows and on 219, 220 and 286 they also had the other pages that the bot had opened, and no page beyond those. For the first two rows these are the pages of the run of the first count, so a page that the bot missed there was missing for the readers too. On the 20 milestones where the bot had found a delivered repository, they had its code at the delivered commit, its releases, its CI runs and the output of the review's own runs. On 554 they had an earlier text of `eval/GRADER.md` and the reviewers' later comments too.
+
+On 219, 220 and 286 a first pair of readers had only the pages that the report links. They left 10 of the 17 items of 220 and all 7 of 286 at `Can't verify`. A second pair had the pages that runs of the bot had opened as well, and its answers count here. With those of the first pair the third row would read 67% and 70% for the program before, and 83% and 84% for the new one now. The new one would then also read `Met` on five items of 286 that both readers had left at `Can't verify`.
+
+One reader wrote that its session began with notes on this project, with figures of agreement and no verdict on its milestone. On 220, 221, 273, 281, 286 and 312 a saved page or the evidence checklist told a reader something of the later review or of what the report gave or lacked. On 312 the page was a reviewer's own assessment of the milestone. All of them wrote that they took no mark from it. The bot itself opened that assessment, which also covers 311, in its counted runs on 311 and 312. On 312 its last run cites the reviewer's words for two verdicts. On a new delivery there is no such page yet.
+
+The readers are sessions of the model that the bot itself uses now. So they may agree with it more often than a person would, and more often than with the program before, which used another model.
+
+### How the runs were made
+
+In the last row the runs of the program before are those in the table of the third round below. All the other runs asked the model through Claude Code in place of its API, with the same instructions and tools. The limits on the cost and the tokens of a review did not act in them. On 272 an earlier draft of the new program gave the same six verdicts both ways. Each figure comes from one run of each milestone, and two runs of the program before on 476 and on 638 each differed in three verdicts.
+
+The first count in the third row is that of an earlier draft of the instructions, before they were changed for these seven. Its first run on 476 left 36 of the 42 verdicts without their second check, since the test bench had cut long answers short, and the run after it is counted. The last runs on 286, 287, 388 and 552 were made just before the instructions got their clause on PDF files.
+
+On 244, 281, 552 and 553 the program before found no delivery report, since the comment of the team there is only a few lines with links. The new one reads such comments when a person starts the review.
+
+On eight of the 30 milestones the bot does not know by itself that the author of the report belongs to the grant, and then it reads no report. The runs took the link as made, but for those of the program before on 244 and 281. On 281, 287, 538, 539 and 823 a listed reviewer can make it with `/verify`. On 552 and 553 the author is a listed reviewer too, so `grantees.yml` has to name the account or its organization. On 244 the author is a listed reviewer and the issue does not name its proposal, so the bot has no way yet. Without the link the six items of 244 would stay at `Can't verify`, and the last figures of the second row would be 76% and 73%.
+
+The new program had run on 244, 281 and 287 before, without the link. It read no report and left all 14 items at `Can't verify`. The first count leaves those three runs out. With them it would be 55% and 52% in the second row.
+
+Three more milestones, 215, 246 and 307, ran with the program before alone and are not counted. The runs and the readers' answers are not in this repository. The measurement with an outside grader is still to come. 276, 356, 463, 555 and 823 are listed as candidates for it in [`eval/exclusions.json`](../eval/exclusions.json), and the instructions have now been written from them or changed for them.
+
 ## What was run
 
 Twelve past milestones of other grants are set aside for this, the category `backtest` of [`eval/exclusions.json`](../eval/exclusions.json). None of them can be held out. The ledger also records that one of the two teams is named as a user of 221, 274, 313 or 388, or posted feedback on it. The Fund's reviewers accepted seven of them and sent five back.
