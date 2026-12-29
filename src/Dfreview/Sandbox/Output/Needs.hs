@@ -75,9 +75,11 @@ reportNeed :: Network -> Report -> Maybe Need
 reportNeed network = needIn network . filter (not . matches whereItFailed) . reportLines
 
 -- | The need that a whole log shows, given the network and the log without
--- its colour codes. Of several, 'needIn' says which.
+-- its colour codes. Of several, 'needIn' says which. A line with Rust's
+-- @Err(NotPresent)@ is passed over, since a build script prints that value of a
+-- variable that it can do without.
 logNeed :: Network -> Text -> Maybe Need
-logNeed network = needIn network . linesOf
+logNeed network = needIn network . filter (not . T.isInfixOf "Err(NotPresent)") . linesOf
 
 -- | The need that some lines show, in the order of 'needs'. A port or a
 -- name of LocalNet that did not answer comes first, whatever words the
@@ -187,7 +189,9 @@ noBrowser =
 -- refused. A variable's own name with @not found@ after it is not one,
 -- since @UNKNOWN_TOKEN: instrument not found@ is a project's own error,
 -- and neither is a name that the code never defined, as in
--- @ReferenceError: SIGNING_KEY is not defined@.
+-- @ReferenceError: SIGNING_KEY is not defined@. Rust ends an error in
+-- @NotPresent@ for a variable that is not set, also inside an error of the
+-- project's own, as in @Env(NotPresent)@.
 noCredentials :: [Regex]
 noCredentials =
   [ regexI (variable <> ".{0,80}?\\b(?:not found|" <> unset <> ")|\\bmissing\\s+(?:required\\s+)?" <> variable)

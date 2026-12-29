@@ -145,6 +145,11 @@ spec = do
             ]
       testsNeed 1 (withNeeds Offline (failedReports separate)) `shouldBe` Just Need{needWhat = "a running Canton node", needLine = refused}
 
+    it "takes Rust's Err(NotPresent) for a missing credential where the assertion of a failed test prints it" $ do
+      let unset = "  left: Err(NotPresent)"
+      testsNeed 1 (withNeeds Offline [ofOne "reads the settings" ["assertion `left == right` failed", unset, " right: Ok(\"devnet\")"]])
+        `shouldBe` Just Need{needWhat = "credentials", needLine = unset}
+
     it "reads no need that was printed after the report of a failed vitest or jest test" $ do
       let refused = "Error: connect ECONNREFUSED 127.0.0.1:3975"
       testsNeed 1 (withNeeds Offline (failedReports [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"])) `shouldBe` Nothing
