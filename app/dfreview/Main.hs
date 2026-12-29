@@ -5,8 +5,9 @@
 module Main (main) where
 
 import Control.Monad (forM_, join, void)
-import Data.Aeson (encode)
+import Data.Aeson (ToJSON, Value (..), encode, toJSON)
 import Data.ByteString.Lazy qualified as BL
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
@@ -16,7 +17,7 @@ import Data.Time (UTCTime, defaultTimeLocale, getCurrentTime, parseTimeM)
 import Data.Time.Calendar.Month (Month)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Artifact (Digests, Name)
+import Dfreview.Artifact (Digests, Name, baseName)
 import Dfreview.Config (findRoot)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
 import Dfreview.Eval.Cli (evalCommand)
@@ -38,6 +39,7 @@ import Dfreview.Json (readJsonFile)
 import Dfreview.Marks (KindStats (..), MarkSummary (..))
 import Dfreview.Marks.Issue (MarkEntry (..), describeMark, heldOutRefusal, marksOfComments)
 import Dfreview.MonthlyTotals (costLines, readManifests)
+import Dfreview.Text (showText)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
 import Dfreview.Types.Findings (Findings)
 import Dfreview.Types.People (FundLists (..))
@@ -137,9 +139,9 @@ appSlug = maybe "dev-fund-reviewer" T.pack <$> lookupEnv "DFREVIEW_APP_SLUG"
 
 marks :: Int -> Bool -> IO ()
 marks issue asJsonLines = do
-  heldOut <- heldOutNumbers
-  forM_ (heldOutRefusal heldOut issue) (fail . T.unpack)
   root <- findRoot
+  heldOut <- heldOutNumbers root
+  forM_ (heldOutRefusal heldOut issue) (fail . T.unpack)
   limits <- loadLimits root
   gitHub <- newGitHub
   now <- getCurrentTime
@@ -165,11 +167,11 @@ marks issue asJsonLines = do
       mapM_ (TIO.putStrLn . describeMark) entries
   where
     statsLine stats =
-      T.pack (show (statsKind stats))
+      showText (statsKind stats)
         <> ": "
-        <> T.pack (show (statsMarked stats))
+        <> showText (statsMarked stats)
         <> " of "
-        <> T.pack (show (statsPosted stats))
+        <> showText (statsPosted stats)
         <> " lines marked wrong"
 
 -- | Print what the runs of each month, or of the one asked for, add up to.
@@ -205,8 +207,7 @@ expectedDigest = option (eitherReader parse) (long "expect" <> metavar "NAME=SHA
     parse text = case break (== '=') text of
       (name, '=' : digest) | Just artifact <- artifactNamed name -> Right (artifact, T.pack digest)
       _ -> Left "expected <artifact>=<sha256>, such as checks=0123..."
-    artifactNamed name = lookup name [(map toLowerAscii (show artifact), artifact) | artifact <- [minBound .. maxBound]]
-    toLowerAscii c = if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c
+    artifactNamed name = find ((== name) . baseName) [minBound .. maxBound]
 
 allowUnsigned :: Parser Bool
 allowUnsigned = switch (long "allow-unsigned" <> help "Use a test result no host key signed; refused in GitHub Actions")
@@ -233,14 +234,16 @@ startOptions :: Parser StartOptions
 startOptions =
   StartOptions
     <$> issueArgument
-    <*> option (maybeReader triggerNamed) (long "trigger" <> metavar "TRIGGER" <> value ByManual <> help "report, report-edit, command, label, daily or manual")
+    <*> option (maybeReader named) (long "trigger" <> metavar "TRIGGER" <> value ByManual <> help "report, report-edit, command, label, daily or manual")
     <*> optional (strOption (long "actor" <> metavar "LOGIN" <> help "Who started the run"))
     <*> optional (option auto (long "comment" <> metavar "ID" <> help "The comment that started the run"))
-    <*> option (maybeReader modeNamed) (long "mode" <> metavar "MODE" <> value Review <> help "review or measure")
+    <*> option (maybeReader named) (long "mode" <> metavar "MODE" <> value Review <> help "review or measure")
     <*> option auto (long "run-id" <> metavar "N" <> value 0 <> help "The workflow run; a local run gets the time as its id")
     <*> option auto (long "run-attempt" <> metavar "N" <> value 1)
     <*> strOption (long "app" <> metavar "SLUG" <> value "" <> help "The GitHub App's slug; DFREVIEW_APP_SLUG when not given")
     <*> optional (option (maybeReader (iso8601ParseM :: String -> Maybe UTCTime)) (long "as-of" <> metavar "TIME" <> help "See the issue only up to this time"))
-  where
-    triggerNamed = flip lookup [("report", ByReport), ("report-edit", ByReportEdit), ("command", ByCommand), ("label", ByLabel), ("daily", ByDaily), ("manual", ByManual)]
-    modeNamed = flip lookup [("review", Review), ("measure", Measure)]
+
+-- | The value whose JSON is this string: the command line names a trigger
+-- or a mode as the files do.
+named :: (Bounded a, Enum a, ToJSON a) => String -> Maybe a
+named name = find ((== String (T.pack name)) . toJSON) [minBound .. maxBound]

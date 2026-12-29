@@ -253,6 +253,13 @@ spec = describe "Dfreview.Evidence.Decide" $ do
       (item : _) -> checkedWhy item `shouldBe` Just "No delivery report was found on this issue, so there is no evidence to check yet."
       [] -> expectationFailure "no item at all"
 
+  it "decides no report with a checklist that lacks EC-G2: the item has a title and an ask of its own" $ do
+    list <- theChecklist
+    let without = list{checklistItems = [item | item <- checklistItems list, itemId item /= "EC-G2"]}
+        complete = decide without theContext{contextDelivery = [], contextLater = []} [] Nothing
+    [(checkedId item, checkedTitle item, checkedAsk item) | item <- completenessItems complete]
+      `shouldBe` [("EC-G2", "Evidence for each acceptance criterion", "Post a delivery report on this issue.")]
+
   it "decides a finished map where one criterion has only a statement: EC-G2 is missing" $ do
     list <- theChecklist
     let complete = decide list theContext [] (Just aFinishedMap)

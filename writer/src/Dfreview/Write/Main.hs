@@ -13,7 +13,7 @@ module Dfreview.Write.Main
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
-import Control.Monad (guard, mfilter, unless, when)
+import Control.Monad (forM_, guard, mfilter, unless, when)
 import Data.Aeson (FromJSON)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
@@ -28,6 +28,7 @@ import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub (..), describeError)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
+import Dfreview.Text (showText)
 import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
@@ -95,10 +96,10 @@ resolveBotComment gh bot issue = \case
         | otherwise -> fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
 
 botOwns :: Text -> Comment -> Bool
-botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFirst (commentBody found)
+botOwns bot found = sameLogin (commentAuthor found) bot && markerFirst (commentBody found)
 
 commentIsOn :: Int -> Comment -> Bool
-commentIsOn issue found = ("/issues/" <> T.pack (show issue) <> "#issuecomment-") `T.isInfixOf` commentUrl found
+commentIsOn issue found = ("/issues/" <> showText issue <> "#issuecomment-") `T.isInfixOf` commentUrl found
 
 -- | The state the bot comment holds, when there is a comment and its state can be read.
 liveState :: Int -> Maybe Comment -> Maybe BotState
@@ -112,10 +113,18 @@ stillOurs issue start target = case liveState issue target of
     when (movedOn live start) $
       fail "the bot comment has moved on since this run started, so nothing was written"
 
+-- | Whether two logins are the same account: GitHub ignores case.
+sameLogin :: Text -> Text -> Bool
+sameLogin a b = T.toLower a == T.toLower b
+
+-- | Whether the run is a measurement, which writes nothing.
+measurement :: StartArtifact -> Bool
+measurement start = runMode (startRun start) == Measure
+
 -- | Check the start artifact against this App and, in Actions, this run.
 ensureStart :: Text -> StartArtifact -> IO ()
 ensureStart bot start = do
-  unless (T.toLower (botLogin (startBot start)) == T.toLower bot) $
+  unless (sameLogin (botLogin (startBot start)) bot) $
     fail ("start.json is for the App " <> T.unpack (botLogin (startBot start)) <> ", not " <> T.unpack bot)
   actions <- inGitHubActions
   when actions $ do
@@ -134,7 +143,7 @@ writeStart gh dir = do
   digests <- digestsFromEnv
   start <- readByDigest digests dir Start
   ensureStart bot start
-  when (runMode (startRun start) == Measure && (isJust (startComment start) || isJust (startReaction start))) $
+  when (measurement start && (isJust (startComment start) || isJust (startReaction start))) $
     fail "start.json of a measurement asks for a write, and a measurement writes nothing"
   commentWrites <- case startComment start of
     Nothing -> pure []
@@ -220,15 +229,11 @@ publishFinal gh config bot start dir digests record = do
   if not (finalPost final)
     then pure ([], "A measurement leaves the board as it is.")
     else do
-      when (runMode (startRun start) == Measure) $
+      when (measurement start) $
         fail "final.json of a measurement asks to post, and a measurement writes nothing"
       checkOrFail "final.json" (checkComment (commentWriteBody (finalComment final)))
-      let ccToWrite = case finalCc final of
-            Just cc | not (null (finalAllowTags final)) -> Just cc
-            _ -> Nothing
-      case ccToWrite of
-        Nothing -> pure ()
-        Just cc -> checkOrFail "the cc comment" (checkCc (finalAllowTags final) cc)
+      let ccToWrite = finalCc final <* guard (not (null (finalAllowTags final)))
+      forM_ ccToWrite (checkOrFail "the cc comment" . checkCc (finalAllowTags final))
       mapM_ (ensureReaction start) (finalReaction final)
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
@@ -256,7 +261,7 @@ publishFailure gh bot start record = case startOnFailure start of
   Nothing -> pure ([], "The run did not finish, so the board is left as it is.")
   Just body -> do
     let issue = startIssue start
-    when (runMode (startRun start) == Measure) $
+    when (measurement start) $
       fail "start.json's onFailure is of a measurement, and a measurement writes nothing"
     checkOrFail "start.json's onFailure" (checkComment (commentWriteBody body))
     target <- resolveBotComment gh bot issue (commentWriteId body)
@@ -323,7 +328,7 @@ tryComment gh issue write what = case commentWriteId write of
   Just ident -> fmap (line "edited") <$> editComment gh ident (commentWriteBody write)
   Nothing -> fmap (line "posted") <$> createComment gh issue (commentWriteBody write)
   where
-    line done found = writeLine what (done <> " comment " <> T.pack (show (commentId found)))
+    line done found = writeLine what (done <> " comment " <> showText (commentId found))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.
@@ -350,7 +355,7 @@ writeCc gh bot issue cc = do
   case answer of
     Left err -> pure (Left err)
     Right found
-      | any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found -> pure (Right [])
+      | any (\c -> sameLogin (commentAuthor c) bot && commentBody c == cc) found -> pure (Right [])
       | otherwise -> fmap (: []) <$> tryComment gh issue CommentWrite{commentWriteId = Nothing, commentWriteBody = cc} "the cc comment"
 
 -- | The value, or an error that gives this label and the reason.
@@ -368,7 +373,7 @@ writeAck gh ident = do
     Nothing -> fail ("comment " <> show ident <> " is neither a \"/wrong\" mark nor a \"/verify\" command")
   result <- react gh ident content
   either (fail . T.unpack . describeError) pure result
-  pure ("added a " <> content <> " reaction to comment " <> T.pack (show ident))
+  pure ("added a " <> content <> " reaction to comment " <> showText ident)
 
 -- | A delivery report by an account not linked to the grant, as the events
 -- workflow gives it: the issue and the account of its own event, and

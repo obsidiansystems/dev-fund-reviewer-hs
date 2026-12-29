@@ -3,10 +3,18 @@
 -- policy, and write what the publish job and the writer post, with the
 -- verdicts as posted for the eval. The job holds no model and no write
 -- credential.
-module Dfreview.Job.Verify (verifyJob) where
+module Dfreview.Job.Verify
+  ( verifyJob
+
+    -- * Pure parts, for the tests
+  , isMeasurement
+  , postedAssessment
+  , nextState
+  ) where
 
 import Control.Monad (forM_, unless)
-import Data.List (find, nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -76,14 +84,15 @@ verifyJob env allowUnsigned = do
           , reviewDailyRuns = reviewRunsPerDay (limitsReview (envLimits env))
           }
   rechecked <- recheckedOf env review
-  let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
+  let (plan, board)
+        | retrospective review = (noTags, Nothing)
+        | otherwise = (tagsOf review rechecked, reviewBoard review)
       cc = ccComment plan
       allowTags = allowedTags (startTagging start) (startChampions start) (startGrantees start)
       state = nextState review (tagPlanFresh plan)
       whole = withState state (renderComment review rechecked)
       body = fitComment (startRun start) whole
       post = not (isMeasurement review)
-      board = if retrospective review then Nothing else reviewBoard review
       problems =
         checkPublish (startIssue start) allowTags body cc
           <> linkProblems (allowedLinks review rechecked) body
@@ -128,7 +137,7 @@ recheckedOf :: Env -> ReviewData -> IO Rechecked
 recheckedOf env review = do
   thirdParties <- loadThirdParties (envRoot env)
   let facts = factsOf review thirdParties
-      assessment = fromMaybe emptyAssessment (assessmentOf review)
+      assessment = assessmentOrEmpty review
   sources <- passSources env (reviewStart review) facts
   recheck sources facts (criteriaOf review) assessment{assessmentClaims = claimsToReread review}
 
@@ -137,14 +146,21 @@ recheckedOf env review = do
 -- and shows the grader.
 postedAssessment :: ReviewData -> Rechecked -> Assessment
 postedAssessment review rechecked =
-  (fromMaybe emptyAssessment (assessmentOf review))
+  (assessmentOrEmpty review)
     { assessmentVerdicts = recheckedVerdicts rechecked
     , assessmentClaims = Map.elems (recheckedClaims rechecked)
     }
 
--- | An assessment the passes did not make: no verdicts, no claims.
-emptyAssessment :: Assessment
-emptyAssessment = Assessment{assessmentVerdicts = [], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}
+-- | The passes' assessment, or, when they made none, an empty one: no
+-- verdicts, no claims.
+assessmentOrEmpty :: ReviewData -> Assessment
+assessmentOrEmpty = fromMaybe emptyAssessment . assessmentOf
+  where
+    emptyAssessment = Assessment{assessmentVerdicts = [], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}
+
+-- | The plan of a run that tags no one.
+noTags :: TagPlan
+noTags = TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []}
 
 -- | What the review already knows, which the claims may point into.
 factsOf :: ReviewData -> ThirdParties -> Facts
@@ -191,8 +207,8 @@ tagsOf review rechecked =
 
 -- | The state the comment carries: the start's, with this run as the last
 -- one, the hash of the report the checks read, and everyone the bot has
--- tagged on the issue, this run's first tags included, at most a hundred. A run that found no report, or whose
--- AI review did not run, is refunded.
+-- tagged on the issue, this run's first tags included, at most a hundred.
+-- A run that found no report, or whose AI review did not run, is refunded.
 nextState :: ReviewData -> [Text] -> BotState
 nextState review tagged = charged
   where
@@ -201,6 +217,6 @@ nextState review tagged = charged
       (startState start)
         { stateReportHash = Just (checksReportHash (reviewChecks review))
         , stateLastRun = Just (runId (startRun start))
-        , stateTagged = take 100 (nub (stateTagged (startState start) <> tagged))
+        , stateTagged = take 100 (nubOrd (stateTagged (startState start) <> tagged))
         }
     charged = if wasRefunded review then refundRun (runId (startRun start)) entered else entered

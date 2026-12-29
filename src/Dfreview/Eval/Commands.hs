@@ -11,6 +11,12 @@ module Dfreview.Eval.Commands
   , runScore
   , runGate
   , heldOutNumbers
+
+    -- * What the commands print, for the tests
+  , poolLines
+  , drawLines
+  , hitText
+  , reportLines
   ) where
 
 import Control.Monad (filterM, forM, forM_)
@@ -45,6 +51,7 @@ import Dfreview.Eval.Sheet.Reveal
 import Dfreview.GitHub (Comment, GitHub (..), describeError, ghGet, newGitHub)
 import Dfreview.Http (newHttp)
 import Dfreview.Json (encodePretty, readJsonFile)
+import Dfreview.Text (showText)
 import Dfreview.Types.Artifacts (AssessArtifact (..))
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.Exit (ExitCode (..), exitWith)
@@ -58,40 +65,51 @@ readJson path = readJsonFile path >>= either (fail . T.unpack) pure
 writeJson :: ToJSON a => FilePath -> a -> IO ()
 writeJson path x = BS.writeFile path (encodePretty x)
 
-frameOf :: IO Frame
-frameOf = do
-  root <- findRoot
+frameOf :: Root -> IO Frame
+frameOf root =
   readFrame (rootFile root "eval/labels.json") >>= either (fail . T.unpack) pure
 
-ledgerOf :: IO Ledger
-ledgerOf = do
-  root <- findRoot
+ledgerOf :: Root -> IO Ledger
+ledgerOf root =
   readLedger (rootFile root "eval/exclusions.json") >>= either (fail . T.unpack) pure
 
 readRun :: FilePath -> IO EvalRecord
 readRun dir = readRecord dir >>= either (fail . T.unpack) pure
 
+-- | Where the draw is written.
+heldOutPath :: Root -> FilePath
+heldOutPath root = rootFile root "eval/heldout.json"
+
 numbers :: [Int] -> Text
-numbers = T.intercalate ", " . map (T.pack . show)
+numbers = T.intercalate ", " . map showText
+
+-- | @3 accepted, 2 sent back@
+sizesText :: Sizes -> Text
+sizesText z = showText (sizesAccepted z) <> " accepted, " <> showText (sizesSentBack z) <> " sent back"
 
 -- Pool ------------------------------------------------------------------
 
 -- | Print the eligible issues of each stratum and the sizes.
 runPool :: IO ()
 runPool = do
-  frame <- frameOf
-  ledger <- ledgerOf
-  let p = pool defaultPlan frame ledger
-  TIO.putStrLn ("accepted: " <> numbers (map frameIssueNumber (poolAccepted p)))
-  TIO.putStrLn ("sent-back: " <> numbers (map frameIssueNumber (poolSentBack p)))
-  case drawSizes defaultPlan (eligibleCounts p) of
-    Right z -> TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted z)) <> " accepted, " <> T.pack (show (sizesSentBack z)) <> " sent back")
-    Left why -> TIO.putStrLn ("sizes: the draw stops: " <> why)
-  mapM_ (TIO.putStrLn . refusedLine) (poolRefused p)
+  root <- findRoot
+  frame <- frameOf root
+  ledger <- ledgerOf root
+  mapM_ TIO.putStrLn (poolLines (pool defaultPlan frame ledger))
+
+-- | What @eval pool@ prints: the eligible issues of each stratum, the
+-- sizes of the draw or why it stops, and each refused issue with why.
+poolLines :: Pool -> [Text]
+poolLines p =
+  [ "accepted: " <> numbers (map frameIssueNumber (poolAccepted p))
+  , "sent-back: " <> numbers (map frameIssueNumber (poolSentBack p))
+  , "sizes: " <> either ("the draw stops: " <>) sizesText (drawSizes defaultPlan (eligibleCounts p))
+  ]
+    <> map refusedLine (poolRefused p)
   where
     refusedLine r =
       "#"
-        <> T.pack (show (refusedNumber r))
+        <> showText (refusedNumber r)
         <> ": "
         <> refusalName (refusedReason r)
         <> maybe "" ((", " <>) . T.intercalate ", ") (refusedDetail r)
@@ -110,18 +128,25 @@ runDraw mseed mmerged = case (mseed, mmerged) of
   _ -> fail "give --seed or --merged-at"
   where
     printDraw seed = do
-      frame <- frameOf
-      ledger <- ledgerOf
+      root <- findRoot
+      frame <- frameOf root
+      ledger <- ledgerOf root
       case draw seed frame ledger of
         Left why -> fail (T.unpack why)
-        Right held -> do
-          TIO.putStrLn ("seed: " <> heldOutSeed held)
-          TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted (heldOutSizes held))) <> " accepted, " <> T.pack (show (sizesSentBack (heldOutSizes held))) <> " sent back")
-          TIO.putStrLn ("held out, accepted: " <> numbers (forAccepted (heldOutDrawn held)))
-          TIO.putStrLn ("held out, sent-back: " <> numbers (forSentBack (heldOutDrawn held)))
-          TIO.putStrLn ("guard: " <> numbers (heldOutGuard held))
-          TIO.putStrLn ("order, accepted: " <> numbers (forAccepted (heldOutOrder held)))
-          TIO.putStrLn ("order, sent-back: " <> numbers (forSentBack (heldOutOrder held)))
+        Right held -> mapM_ TIO.putStrLn (drawLines held)
+
+-- | What @eval draw@ prints of a draw: its seed and sizes, the held-out
+-- issues of each stratum, the guard, and the order of each stratum.
+drawLines :: HeldOut -> [Text]
+drawLines held =
+  [ "seed: " <> heldOutSeed held
+  , "sizes: " <> sizesText (heldOutSizes held)
+  , "held out, accepted: " <> numbers (forAccepted (heldOutDrawn held))
+  , "held out, sent-back: " <> numbers (forSentBack (heldOutDrawn held))
+  , "guard: " <> numbers (heldOutGuard held)
+  , "order, accepted: " <> numbers (forAccepted (heldOutOrder held))
+  , "order, sent-back: " <> numbers (forSentBack (heldOutOrder held))
+  ]
 
 -- Guard -----------------------------------------------------------------
 
@@ -130,7 +155,7 @@ runDraw mseed mmerged = case (mseed, mmerged) of
 runGuard :: Maybe FilePath -> Maybe FilePath -> IO ()
 runGuard given root = do
   base <- findRoot
-  let path = fromMaybe (rootFile base "eval/heldout.json") given
+  let path = fromMaybe (heldOutPath base) given
   exists <- doesFileExist path
   if not exists
     then TIO.putStrLn ("guard: there is no draw at " <> T.pack path <> " yet; nothing to guard")
@@ -140,11 +165,14 @@ runGuard given root = do
       case outcome of
         Left why -> TIO.putStrLn why >> exitWith (ExitFailure 2)
         Right [] -> TIO.putStrLn "guard: no held-out issue in the folders the bot learns from"
-        Right hits -> mapM_ (TIO.putStrLn . hitLine) hits >> exitWith (ExitFailure 1)
+        Right hits -> mapM_ (TIO.putStrLn . hitText) hits >> exitWith (ExitFailure 1)
   where
     rootPath (Root r) = r
-    hitLine h =
-      T.pack (hitFile h) <> ":" <> T.pack (show (hitLine h)) <> "  #" <> T.pack (show (hitNumber h)) <> "  (" <> hitMatch h <> ")"
+
+-- | One hit as the guard prints it: the file and line, the held-out
+-- number, and what matched.
+hitText :: Hit -> Text
+hitText h = T.pack (hitFile h) <> ":" <> showText (hitLine h) <> "  #" <> showText (hitNumber h) <> "  (" <> hitMatch h <> ")"
 
 -- Sheets ----------------------------------------------------------------
 
@@ -154,7 +182,7 @@ runBlind :: FilePath -> FilePath -> IO ()
 runBlind dir out = do
   rec <- readRun dir
   input <- either (fail . T.unpack) pure (blindInputOf rec)
-  frame <- frameOf
+  frame <- findRoot >>= frameOf
   salt <- newSalt
   writeJson out (blindSheet salt input (stratumOfFrame frame (recordIssue rec)) [])
 
@@ -198,8 +226,9 @@ stratumOfFrame frame n = case [i | i <- frameIssues frame, frameIssueNumber i ==
 -- and print the figures the teams read.
 runScore :: FilePath -> FilePath -> FilePath -> IO ()
 runScore runsDir sheetsDir out = do
-  frame <- frameOf
-  ledger <- ledgerOf
+  root <- findRoot
+  frame <- frameOf root
+  ledger <- ledgerOf root
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
       keys = milestoneKeys frame ledger
@@ -208,7 +237,7 @@ runScore runsDir sheetsDir out = do
   case sameIssueProblems runs of
     [] -> pure ()
     bad -> fail (T.unpack (T.intercalate "; " bad))
-  heldOut <- heldOutNumbers
+  heldOut <- heldOutNumbers root
   let lineCounts = catMaybes revealed
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
       made
@@ -217,13 +246,12 @@ runScore runsDir sheetsDir out = do
       m1 = m1Totals . (`countedLines` lineCounts) <$> made
       summary = (summarizeWithM1 m1 weights scores){summaryComposition = made}
   writeJson out summary
-  report summary
+  mapM_ TIO.putStrLn (reportLines summary)
 
 -- | The held-out issues with their twins, when the draw has been made.
-heldOutNumbers :: IO (Maybe (Set.Set Int))
-heldOutNumbers = do
-  root <- findRoot
-  let path = rootFile root "eval/heldout.json"
+heldOutNumbers :: Root -> IO (Maybe (Set.Set Int))
+heldOutNumbers root = do
+  let path = heldOutPath root
   exists <- doesFileExist path
   if exists
     then Just . Set.fromList . heldOutGuard <$> readJson path
@@ -285,44 +313,43 @@ subdirs dir = do
   entries <- listDirectory dir
   fmap (map (dir </>) . sort) (filterM (doesDirectoryExist . (dir </>)) entries)
 
-report :: Summary -> IO ()
-report s = do
-  TIO.putStrLn ("agreement, accepted: " <> rateText (summaryAccepted s))
-  TIO.putStrLn ("agreement, sent-back: " <> rateText (summarySentBack s))
-  TIO.putStrLn ("agreement, overall: " <> maybe "not computable" percent (summaryOverall s))
-  let (k, n) = summaryCaught s
-  TIO.putStrLn ("caught " <> T.pack (show k) <> " of " <> T.pack (show n) <> " sent-back milestones")
-  case summaryM1 s of
-    Nothing -> TIO.putStrLn "Milestone 1: not scored (no step-2 sheets)"
-    Just t ->
-      TIO.putStrLn
-        ( "Milestone 1: "
-            <> countText (m1TotalsAll t)
-            <> " correct, "
-            <> (if m1TotalsMeetsBar t then "meets" else "does not meet")
-            <> " the "
-            <> percent m1Bar
-            <> " bar"
-        )
-  case summaryComposition s of
-    Nothing -> pure ()
-    Just made -> do
-      TIO.putStrLn
-        ( "measurement: own delivery "
-            <> T.pack (show (length (compositionOwn made)))
-            <> ", other grants "
-            <> T.pack (show (length (compositionOther made)))
-            <> ", of which with LocalNet steps the bot ran "
-            <> T.pack (show (length (compositionLocalnet made)))
-            <> ": "
-            <> (if meetsComposition made then "enough" else "not enough")
-            <> " for the Milestone 1 row"
-        )
-      mapM_ (TIO.putStrLn . ("  " <>)) (compositionProblems made)
+-- | What @eval score@ prints: the figures the teams read, one line each.
+reportLines :: Summary -> [Text]
+reportLines s =
+  [ "agreement, accepted: " <> rateText (summaryAccepted s)
+  , "agreement, sent-back: " <> rateText (summarySentBack s)
+  , "agreement, overall: " <> maybe "not computable" percent (summaryOverall s)
+  , "caught " <> showText caught <> " of " <> showText sentBack <> " sent-back milestones"
+  , m1Line (summaryM1 s)
+  ]
+    <> foldMap compositionLines (summaryComposition s)
   where
-    rateText m = maybe "no criteria" (\r -> percent r <> " (" <> T.pack (show (metricsAgree m)) <> " of " <> T.pack (show (metricsCriteria m)) <> ")") (metricsRate m)
-    countText c = T.pack (show (countCorrect c)) <> " of " <> T.pack (show (countTotal c))
-    percent r = T.pack (show (fromIntegral (round (r * 1000) :: Int) / 10 :: Double)) <> "%"
+    (caught, sentBack) = summaryCaught s
+    m1Line = \case
+      Nothing -> "Milestone 1: not scored (no step-2 sheets)"
+      Just t ->
+        "Milestone 1: "
+          <> countText (m1TotalsAll t)
+          <> " correct, "
+          <> (if m1TotalsMeetsBar t then "meets" else "does not meet")
+          <> " the "
+          <> percent m1Bar
+          <> " bar"
+    compositionLines made =
+      ( "measurement: own delivery "
+          <> showText (length (compositionOwn made))
+          <> ", other grants "
+          <> showText (length (compositionOther made))
+          <> ", of which with LocalNet steps the bot ran "
+          <> showText (length (compositionLocalnet made))
+          <> ": "
+          <> (if meetsComposition made then "enough" else "not enough")
+          <> " for the Milestone 1 row"
+      )
+        : map ("  " <>) (compositionProblems made)
+    rateText m = maybe "no criteria" (\r -> percent r <> " (" <> showText (metricsAgree m) <> " of " <> showText (metricsCriteria m) <> ")") (metricsRate m)
+    countText c = showText (countCorrect c) <> " of " <> showText (countTotal c)
+    percent r = showText (fromIntegral (round (r * 1000) :: Int) / 10 :: Double) <> "%"
 
 -- Gate ------------------------------------------------------------------
 

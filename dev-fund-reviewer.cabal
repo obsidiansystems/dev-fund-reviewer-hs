@@ -380,6 +380,7 @@ test-suite spec
     Dfreview.EnvironmentSpec
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
+    Dfreview.Eval.CommandsSpec
     Dfreview.Eval.CompositionSpec
     Dfreview.Eval.DrawSpec
     Dfreview.Eval.FrameSpec
@@ -429,11 +430,13 @@ test-suite spec
     Dfreview.HttpSpec
     Dfreview.Job.AssessSpec
     Dfreview.Job.ChecksSpec
+    Dfreview.Job.GatesSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
     Dfreview.Job.SandboxSpec
     Dfreview.Job.StartSpec
+    Dfreview.Job.VerifySpec
     Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec

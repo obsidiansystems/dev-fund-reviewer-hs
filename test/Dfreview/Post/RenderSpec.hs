@@ -1,7 +1,7 @@
 -- | What a reader of the posted comment sees: the summary, the criteria,
 -- the evidence ask, the gates, the runs and the footer, with the text a
 -- submission or the model wrote shown safely.
-module Dfreview.Post.RenderSpec (spec, checks, start, claim, deciding, unfinished) where
+module Dfreview.Post.RenderSpec (spec, checks, start, claim, deciding, unfinished, review, verdict, confirming) where
 
 import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map

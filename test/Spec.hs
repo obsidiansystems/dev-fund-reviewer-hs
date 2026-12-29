@@ -38,6 +38,7 @@ import Dfreview.Config.LimitsSpec qualified
 import Dfreview.EnvironmentSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
 import Dfreview.Eval.CliSpec qualified
+import Dfreview.Eval.CommandsSpec qualified
 import Dfreview.Eval.CompositionSpec qualified
 import Dfreview.Eval.DrawSpec qualified
 import Dfreview.Eval.FrameSpec qualified
@@ -83,11 +84,13 @@ import Dfreview.Host.RunSpec qualified
 import Dfreview.HttpSpec qualified
 import Dfreview.Job.AssessSpec qualified
 import Dfreview.Job.ChecksSpec qualified
+import Dfreview.Job.GatesSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.SandboxSpec qualified
 import Dfreview.Job.StartSpec qualified
+import Dfreview.Job.VerifySpec qualified
 import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
@@ -205,6 +208,7 @@ main = hspec $ do
   Dfreview.EnvironmentSpec.spec
   Dfreview.Eval.BeaconSpec.spec
   Dfreview.Eval.CliSpec.spec
+  Dfreview.Eval.CommandsSpec.spec
   Dfreview.Eval.CompositionSpec.spec
   Dfreview.Eval.DrawSpec.spec
   Dfreview.Eval.FrameSpec.spec
@@ -250,11 +254,13 @@ main = hspec $ do
   Dfreview.HttpSpec.spec
   Dfreview.Job.AssessSpec.spec
   Dfreview.Job.ChecksSpec.spec
+  Dfreview.Job.GatesSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
   Dfreview.Job.SandboxSpec.spec
   Dfreview.Job.StartSpec.spec
+  Dfreview.Job.VerifySpec.spec
   Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
