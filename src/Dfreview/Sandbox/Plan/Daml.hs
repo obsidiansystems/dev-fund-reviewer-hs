@@ -32,6 +32,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Yaml qualified as Yaml
 import Dfreview.Regex (Regex, captures, regex)
 import Dfreview.Sandbox.Plan.Common
+import Dfreview.Sandbox.Plan.DamlShim (damlShim)
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesOf, hasFile, holds, insideRepository, packageCap)
 import Dfreview.Sandbox.Shell (shellQuote)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
@@ -150,22 +151,24 @@ sdkPlan imageSdks imageSdk pinned =
 
 -- | The plan with the Daml SDK beside its own tools when the repository
 -- holds a Daml package, for a script of the repository, which may call
--- @dpm@. A plan that has the SDK stays as it is, and so does every plan of a
--- repository with a package that pins an SDK the review does not run.
+-- @dpm@, or @daml@ ('damlShim'). A plan that has the SDK gets that @daml@
+-- alone. Every plan of a repository with a package that pins an SDK the
+-- review does not run stays as it is.
 withDaml :: [Text] -> ProjectFiles -> LangPlan -> LangPlan
 withDaml imageSdks files plan = case newest imageSdks of
   Just imageSdk
     | not (null paths)
-    , all runs pinned
-    , isNothing (lookup "DPM_HOME" (langEnv plan)) ->
-        let sdk = sdkPlan imageSdks imageSdk pinned
+    , all runs pinned ->
+        let sdk
+              | isNothing (lookup "DPM_HOME" (langEnv plan)) = sdkPlan imageSdks imageSdk pinned
+              | otherwise = emptyPlan
             -- in a command of its own, since both plans set PATH
             onPath = exports (langEnv sdk)
          in plan
               { langSources = langSources plan <> langSources sdk
               , -- a script may call no dpm, so a version that cannot be installed does not stop its run
                 langFetch = langFetch plan <> onPath <> ["{ " <> install <> " || true; }" | install <- langFetch sdk]
-              , langSetup = onPath <> langSetup plan
+              , langSetup = onPath <> damlShim <> langSetup plan
               }
   _ -> plan
   where
@@ -192,7 +195,7 @@ foldersPlan imageSdks files
   | damlInRoot files || null inFolders = Nothing
   | null packages, listed : _ <- packageFiles files = Just (skipped (notThere (takeDirectory listed)))
   | Just why <- darNotHeld files packages = Just (skipped why)
-  | otherwise = Just plan{langSetup = written : langSetup plan}
+  | otherwise = Just plan{langSetup = writeLines "multi-package.yaml" listing : langSetup plan}
   where
     notThere package =
       "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
@@ -200,7 +203,6 @@ foldersPlan imageSdks files
     packages = packageFolders files
     listing = "packages:" : ["  - ./" <> T.pack package | package <- packages]
     plan = damlPlan imageSdks files{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap files)}
-    written = "printf '%s\\n' " <> T.unwords (map shellQuote listing) <> " > multi-package.yaml"
 
 -- | The plan for a command in the folder of one Daml package, when the root
 -- holds no Daml project: what 'foldersPlan' gives for that package and those

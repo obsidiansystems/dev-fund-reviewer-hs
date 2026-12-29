@@ -1,7 +1,7 @@
 -- | The commands that run a Daml package's scripts on a sandbox: as the
 -- comment shows them, and what they do in a shell, with stand-ins for @dpm@
 -- and @timeout@.
-module Dfreview.Sandbox.Plan.DamlScriptSpec (spec) where
+module Dfreview.Sandbox.Plan.DamlScriptSpec (spec, inShell) where
 
 import Data.Foldable (forM_)
 import Data.Text (Text)
@@ -32,20 +32,27 @@ spec = describe "Dfreview.Sandbox.Plan.DamlScript" $ do
       runWith "until [ -s sandbox.log ]; do sleep 1; done; echo \"$1 seconds\"; exit 124"
         `shouldReturn` (ExitFailure 1, ["120 seconds", sandboxNotStarted, "starting"])
 
+-- | How commands end in a shell, and the lines they print, when each of these
+-- programs, written into this folder as a script of these commands, stands for
+-- the real one.
+inShell :: FilePath -> [(FilePath, Text)] -> [Text] -> IO (ExitCode, [Text])
+inShell dir programs commands = do
+  forM_ programs $ \(program, script) -> do
+    TIO.writeFile (dir </> program) ("#!/bin/sh\n" <> script <> "\n")
+    setFileMode (dir </> program) 0o755
+  let command = chain (("export PATH=" <> T.pack dir <> ":$PATH") : commands)
+  (code, printed, _) <- readProcessWithExitCode "sh" ["-c", T.unpack command] ""
+  pure (code, T.lines (T.pack printed))
+
 -- | How 'scriptsRun' ends, and the lines it prints, in the folder of a package
 -- that holds a DAR already. There the commands given stand for @timeout@, the
 -- scripts exit with 3, and the folder is @\/tmp@ as well.
 runWith :: Text -> IO (ExitCode, [Text])
 runWith timeout =
-  withSystemTempDirectory "dfreview-scripts" $ \dir -> do
+  withSystemTempDirectory "dfreview-scripts" $ \dir ->
     let folder = T.pack dir
-        prepared = ["cd " <> folder, "mkdir -p .daml/dist", "touch .daml/dist/old.dar", "export PATH=" <> folder <> ":$PATH"]
-        command = chain (prepared <> [T.replace "/tmp/" (folder <> "/") scriptsRun])
-    forM_ [("dpm", dpm), ("timeout", timeout)] $ \(program, commands) -> do
-      TIO.writeFile (dir </> program) ("#!/bin/sh\n" <> commands <> "\n")
-      setFileMode (dir </> program) 0o755
-    (code, printed, _) <- readProcessWithExitCode "sh" ["-c", T.unpack command] ""
-    pure (code, T.lines (T.pack printed))
+        prepared = ["cd " <> folder, "mkdir -p .daml/dist", "touch .daml/dist/old.dar"]
+     in inShell dir [("dpm", dpm), ("timeout", timeout)] (prepared <> [T.replace "/tmp/" (folder <> "/") scriptsRun])
   where
     dpm =
       T.unlines

@@ -138,8 +138,8 @@ gradlePlan files =
         readProxy
           <> [ proxyForJvm
              , "mkdir -p /w/gradle/init.d"
-             , "printf '%s\\n' 'org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25' 'org.gradle.java.installations.auto-download=false' > /w/gradle/gradle.properties"
-             , "printf '%s\\n' 'allprojects { tasks.withType(Test).configureEach { filter.failOnNoMatchingTests = false; testLogging.exceptionFormat = \"full\" } }' > /w/gradle/init.d/dfreview.gradle"
+             , writeLines "/w/gradle/gradle.properties" ["org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25", "org.gradle.java.installations.auto-download=false"]
+             , writeLines "/w/gradle/init.d/dfreview.gradle" ["allprojects { tasks.withType(Test).configureEach { filter.failOnNoMatchingTests = false; testLogging.exceptionFormat = \"full\" } }"]
              , "gradle --no-daemon --console=plain test --tests dfreview.FetchOnly"
              ]
     , langTest = ["gradle --offline --no-daemon --console=plain test"]

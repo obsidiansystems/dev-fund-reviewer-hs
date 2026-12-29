@@ -14,9 +14,10 @@ import Dfreview.Job.Sandbox (filesAt)
 import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), emptyPlan)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, shimsOnPath, withShims, writeLines)
 import Dfreview.Sandbox.Plan.Daml (damlPackages, fetchWords, folderPlan, foldersPlan, packageFiles, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand, scriptsRun)
+import Dfreview.Sandbox.Plan.DamlShim (damlShim)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -98,6 +99,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"test\": \"vitest\"}}"), ("pnpm-lock.yaml", "")])
       plannedFetch run `shouldSatisfy` T.isInfixOf "corepack enable --install-directory /w/shims"
       plannedFetch run `shouldSatisfy` T.isSuffixOf "corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
+      plannedTest run `shouldSatisfy` T.isInfixOf (" && " <> shimsOnPath <> " && corepack pnpm rebuild && ")
       plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && corepack pnpm test"
 
     it "installs with the Yarn release that .yarnrc.yml points at, through corepack, when package.json names none" $ do
@@ -238,8 +240,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         [run] <- pure (planned [("pom.xml", "<project><maven.compiler.release>17</maven.compiler.release>\n<requireJavaVersion>\n  <version>" <> required <> "</version>\n</requireJavaVersion></project>")])
         plannedTest run `shouldSatisfy` T.isInfixOf "JAVA_HOME=/opt/toolchains/jdk21"
 
-    it "has Gradle print a failed test's exception in full" $ do
+    it "has Gradle take a Java of the image and download none, and print a failed test's exception in full" $ do
       [run] <- pure (planned [("build.gradle", "plugins { id 'java' }\n")])
+      plannedFetch run
+        `shouldSatisfy` T.isInfixOf "printf '%s\\n' 'org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25' 'org.gradle.java.installations.auto-download=false' > /w/gradle/gradle.properties"
       plannedFetch run `shouldSatisfy` T.isInfixOf "testLogging.exceptionFormat = \"full\" } }' > /w/gradle/init.d/dfreview.gradle"
 
     it "runs one project of a folder in that folder, with the folder's held files moved aside as the root's are, and apart from the folder's Daml package" $ do
@@ -260,6 +264,14 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedCommand runs `shouldBe` ["cargo test", "dpm build && dpm test"]
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
+
+  describe "writeLines" $
+    it "writes each line to the file as it stands, one with a quote too" $
+      writeLines "/w/notes" ["two words", "it's"] `shouldBe` "printf '%s\\n' 'two words' 'it'\\''s' > /w/notes"
+
+  describe "withShims" $
+    it "makes the folder before the commands that put programs there, and puts it first on the PATH after them" $
+      withShims ["chmod +x /w/shims/tool"] `shouldBe` ["mkdir -p /w/shims", "chmod +x /w/shims/tool", "export PATH=/w/shims:$PATH"]
 
   describe "foldersPlan" $
     it "builds the Daml packages of folders from a list of them that phase 2 writes, and plans nothing when the root is a Daml project or no folder holds a package" $ do
@@ -374,7 +386,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "runs a script and a make target after the build of the Daml project in the root, and shows them alone" $ do
       let project = [("multi-package.yaml", "packages:\n  - ./main\n"), ("main/daml.yaml", "sdk-version: 3.6.3\n"), ("Makefile", "demo:\n\t./demo.sh\n")]
-          sdk = "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && "
+          sdk = chain ("export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH" : damlShim) <> " && "
           built = "{ dpm build --all; echo '[dfreview] the build before this script exited' $?; } && "
       map
         (fmap (\run -> (plannedCommand run, plannedTest run)) . uncurry (asked project))
@@ -394,7 +406,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
           onPath home = "npm_config_nodedir=/opt/toolchains/node22 && export DPM_HOME=" <> home <> " PATH=/opt/dpm/3.6.3/bin:$PATH && "
       fmap plannedTest (pinning "3.6.3") `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/opt/dpm/3.6.3"))
       fmap plannedTest (asked [("daml/main/daml.yaml", "sdk-version: 3.6.3\n")] RepoScript ["scripts/demo.sh"])
-        `shouldBe` Right (inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && bash './scripts/demo.sh'")
+        `shouldBe` Right (inRepository <> chain ("export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH" : damlShim <> ["bash './scripts/demo.sh'"]))
       fmap plannedTest (asked [node, ("daml.yaml", "sdk-version: 3.6.3\n")] RepoScript ["scripts/demo.sh"]) `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/opt/dpm/3.6.3"))
       fmap plannedTest (pinning "3.4.9") `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/w/dpm"))
       fmap plannedFetch (pinning "3.4.9") `shouldSatisfy` either (const False) (T.isSuffixOf " && { dpm install 3.4.9 || true; }")
@@ -451,16 +463,16 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the review knows no delivered commit of this repository"]
 
   describe "withDaml" $
-    it "adds the Daml SDK that the packages of a repository pin, or the image's when they pin none, and leaves a plan as it is when it has one, when there is no package or no SDK in the image, and when a package pins one that the review does not run" $ do
+    it "adds the Daml SDK that the packages of a repository pin, or the image's when they pin none, and a daml for its scripts, that daml alone when the plan has an SDK, and nothing when there is no package or no SDK in the image, or when a package pins one that the review does not run" $ do
       let pinning pins = filesWith [("daml/" <> folder <> "/daml.yaml", "sdk-version: " <> pin <> "\n") | (folder, pin) <- zip ["main", "test"] pins]
           added pins = withDaml ["3.6.3"] (pinning pins) emptyPlan
           onPath home = "export DPM_HOME=" <> home <> " PATH=/opt/dpm/3.6.3/bin:$PATH"
-          hasSdk = emptyPlan{langEnv = [("DPM_HOME", "/w/dpm")]}
-      added ["3.6.3"] `shouldBe` emptyPlan{langFetch = [onPath "/opt/dpm/3.6.3"], langSetup = [onPath "/opt/dpm/3.6.3"]}
-      added ["3.4.9"] `shouldBe` emptyPlan{langSources = ["daml"], langFetch = [onPath "/w/dpm", "{ dpm install 3.4.9 || true; }"], langSetup = [onPath "/w/dpm"]}
-      langSetup (withDaml ["3.6.3"] (filesWith [("daml/daml.yaml", "name: demo\n")]) emptyPlan) `shouldBe` ["export DPM_HOME=/opt/dpm/3.6.3 DPM_SDK_VERSION=3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH"]
+          hasSdk = emptyPlan{langEnv = [("DPM_HOME", "/w/dpm")], langSetup = ["echo ready"]}
+      added ["3.6.3"] `shouldBe` emptyPlan{langFetch = [onPath "/opt/dpm/3.6.3"], langSetup = onPath "/opt/dpm/3.6.3" : damlShim}
+      added ["3.4.9"] `shouldBe` emptyPlan{langSources = ["daml"], langFetch = [onPath "/w/dpm", "{ dpm install 3.4.9 || true; }"], langSetup = onPath "/w/dpm" : damlShim}
+      langSetup (withDaml ["3.6.3"] (filesWith [("daml/daml.yaml", "name: demo\n")]) emptyPlan) `shouldBe` "export DPM_HOME=/opt/dpm/3.6.3 DPM_SDK_VERSION=3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH" : damlShim
       map added [["2.10.0"], ["3.6.3;x"], ["3.6.3", "2.10.0"]] `shouldBe` [emptyPlan, emptyPlan, emptyPlan]
-      withDaml ["3.6.3"] (pinning ["3.6.3"]) hasSdk `shouldBe` hasSdk
+      map (\pin -> withDaml ["3.6.3"] (pinning [pin]) hasSdk) ["3.4.9", "2.10.0"] `shouldBe` [hasSdk{langSetup = damlShim <> ["echo ready"]}, hasSdk]
       [withDaml ["3.6.3"] emptyFiles emptyPlan, withDaml [] (pinning ["3.6.3"]) emptyPlan] `shouldBe` [emptyPlan, emptyPlan]
 
   describe "scriptRun" $
