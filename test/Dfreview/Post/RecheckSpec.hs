@@ -87,7 +87,7 @@ scanSources count =
   Sources
     { sourceFiles = const Nothing
     , sourceUnread = const Nothing
-    , sourceFile = \_ _ -> pure Nothing
+    , sourceFile = \_ _ -> pure (Left "not read")
     , sourceSearch = \_ _ -> pure []
     , sourcePage = \_ -> pure (Left "not read")
     , sourceVersions = \_ _ -> pure (Right [])
@@ -231,7 +231,7 @@ spec = do
     describe "when the delivered code could not be downloaded again" $ do
       let target = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "tag v1.0.0 named in the report", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
           delivered = facts{factsContext = (factsContext facts){contextTargets = [target, target{targetRepo = "acme/lib"}]}}
-          rereadAfter err = droppedKnowing delivered (scanSources 3){sourceFile = \repo _ -> pure (lookup repo [("acme/lib", "one\ntwo\n")]), sourceUnread = (`lookup` [("acme/widget", err)])}
+          rereadAfter err = droppedKnowing delivered (scanSources 3){sourceFile = \repo _ -> pure (maybe (Left "not read") Right (lookup repo [("acme/lib", "one\ntwo\n")])), sourceUnread = (`lookup` [("acme/widget", err)])}
           droppedAfter err = rereadAfter err . citing
           onCode input = claim{claimId = claimIdOf input, claimInput = input}
 

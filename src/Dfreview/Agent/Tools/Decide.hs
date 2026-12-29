@@ -152,7 +152,7 @@ runNote = "The run is queued: if it starts, the next pass reads its log with rea
 -- the grantee's or the proposal.
 stepText :: AgentState -> Text -> ClaimInput -> IO (Maybe Text)
 stepText state repo = \case
-  TextAtRef _ path _ _ -> shownSource (agentSources state) repo path
+  TextAtRef _ path _ _ -> either (const Nothing) Just <$> shownSource (agentSources state) repo path
   ReportText comment _ _ -> pure (visible . reportBody <$> commentWithId context comment)
   SpecText ProposalText _ _ -> pure (visible . proposalText <$> specProposal (contextSpec context))
   _ -> pure Nothing

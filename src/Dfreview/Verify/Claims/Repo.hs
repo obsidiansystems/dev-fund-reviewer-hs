@@ -28,15 +28,15 @@ verifyText sources facts input repo path from to = case targetOf facts repo of
     let own = treePath sources delivered path
     content <- shownSource sources delivered path
     pure $ case content of
-      Nothing -> Left (T.pack path <> " is not readable in " <> delivered <> " at " <> shortSha target)
-      Just text -> do
+      Left why -> Left (T.pack path <> " is not readable in " <> delivered <> " at " <> shortSha target <> ": " <> why)
+      Right text -> do
         sliced <- lineSlice from to text
         pure
           ( verified
               input
               Harness
               (standingAt target)
-              (T.pack path <> " " <> linesWords from to <> " at " <> atCommit target)
+              (T.pack path <> " " <> fileLinesWords own from to <> " at " <> atCommit target)
               (quoteText sliced)
               [blobUrl delivered (targetSha target) (T.pack own) (Just (from, to))]
           )

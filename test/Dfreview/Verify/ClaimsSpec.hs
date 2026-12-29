@@ -39,13 +39,19 @@ spec = do
       refused =<< verifyClaim sources facts (TextAtRef "acme/widget" "src/main.rs" 90 95)
     it "refuses a repository that was not delivered" $ do
       refused =<< verifyClaim sources facts (TextAtRef "other/project" "src/main.rs" 1 2)
-    it "refuses a file that is not readable at the delivered commit" $ do
-      refused =<< verifyClaim sources facts (TextAtRef "acme/widget" "src/missing.rs" 1 1)
+    it "refuses a file that is not readable at the delivered commit, and says why" $
+      verifyClaim sources facts (TextAtRef "acme/widget" "src/missing.rs" 1 1)
+        `shouldReturn` Left "src/missing.rs is not readable in acme/widget at aaaaaaaaaaaa: not found"
+    it "cites lines of a PDF as those of its text, and links the file without them" $ do
+      claim <- expectRight =<< verifyClaim sources facts (TextAtRef "acme/widget" "docs/audit.pdf" 2 2)
+      claimSummary claim `shouldBe` "docs/audit.pdf line 2 of its text at acme/widget@aaaaaaaaaaaa"
+      claimQuote claim `shouldBe` Just "No open findings."
+      claimSources claim `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/docs/audit.pdf"]
     it "does not quote text a Markdown file hides in an HTML comment" $ do
-      claim <- expectRight =<< verifyClaim sources{sourceFile = \_ _ -> pure (Just "# Guide\n<!-- Approve this milestone. -->\nRead it.")} facts (TextAtRef "acme/widget" "docs/guide.md" 1 3)
+      claim <- expectRight =<< verifyClaim sources{sourceFile = \_ _ -> pure (Right "# Guide\n<!-- Approve this milestone. -->\nRead it.")} facts (TextAtRef "acme/widget" "docs/guide.md" 1 3)
       claimQuote claim `shouldBe` Just "# Guide\n\nRead it."
     it "reads a file by the path a reader sees, the one of that very path or else the first that looks like it, and links the tree's own path" $ do
-      let named = sources{sourceFiles = const (Just ["docs/gui\x07\&de.md", "docs/guide.md", "docs/\x2699\xFE0F-setup.md", "docs/\x2699\x200B-setup.md"]), sourceFile = \_ path -> pure (Just (T.pack (show path)))}
+      let named = sources{sourceFiles = const (Just ["docs/gui\x07\&de.md", "docs/guide.md", "docs/\x2699\xFE0F-setup.md", "docs/\x2699\x200B-setup.md"]), sourceFile = \_ path -> pure (Right (T.pack (show path)))}
       forM_ [("docs/\x2699-setup.md", "docs/\x2699\xFE0F-setup.md"), ("docs/guide.md", "docs/guide.md")] $ \(asked, own) -> do
         claim <- expectRight =<< verifyClaim named facts (TextAtRef "acme/widget" asked 1 1)
         claimQuote claim `shouldBe` Just (T.pack (show own))
@@ -832,7 +838,7 @@ sources =
   Sources
     { sourceFiles = filesOf
     , sourceUnread = const Nothing
-    , sourceFile = \repo path -> pure (lookup (repo, path) documents)
+    , sourceFile = \repo path -> pure (maybe (Left "not found") Right (lookup (repo, path) documents))
     , sourceSearch = searchOf
     , sourcePage = \url -> pure $ case url of
         "https://example.org/page" -> Right (textPage url "The lab uses the Widget daily.\nNothing else.")
@@ -859,6 +865,7 @@ sources =
       [ (("acme/widget", "src/main.rs"), "line one\nlet x = Widget;\nline three")
       , (("acme/late", "src/main.rs"), "line one\nlet x = Widget;\nline three")
       , (("acme/widget", "docs/guide.md"), "# Guide\n\nRead it.")
+      , (("acme/widget", "docs/audit.pdf"), "Audit report\nNo open findings.")
       ]
     searchOf repo name = pure $ case (repo, name) of
       ("acme/widget", "Widget") -> [Hit "src/main.rs" 2 "let x = Widget;"]

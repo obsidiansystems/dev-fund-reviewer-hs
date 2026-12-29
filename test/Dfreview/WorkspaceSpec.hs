@@ -1,17 +1,19 @@
 -- | What a consumer notices of 'Dfreview.Workspace': the files of a
--- workspace, a read inside it, the refusals of a path that leaves it, a
--- search that skips build output and reads each file as GitHub shows it, and
--- why a repository could not be read.
+-- workspace, a read inside it, the refusals of a path that leaves it, the
+-- text of a PDF, a search that skips build output and reads each file as
+-- GitHub shows it, and why a repository could not be read.
 module Dfreview.WorkspaceSpec (spec) where
 
 import Data.Aeson (Value (..))
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Dfreview.Checks.TestInput (sdk)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Http (Response (..))
 import Dfreview.StandIn (asking, webReader)
+import Dfreview.TestPdf (pdfOf)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Workspace (Hit (..), archiveOf, localWorkspace, openWorkspace, skippedFolders, whyUnread, workspaceFiles, workspaceRead, workspaceSearch, workspaceUnread)
+import Dfreview.Workspace (Hit (..), Workspace, archiveOf, localWorkspace, openWorkspace, skippedFolders, whyUnread, workspaceFiles, workspaceRead, workspaceSearch, workspaceText, workspaceUnread)
 import System.Directory (createDirectoryIfMissing, createFileLink)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -20,16 +22,23 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 readText :: FilePath -> T.Text -> IO ()
 readText path content = writeFile path (T.unpack content)
 
--- | The hits of a search for the words in a repository that holds these
--- files.
-searching :: T.Text -> [(FilePath, T.Text)] -> IO [Hit]
-searching words' files =
+-- | What is read of a workspace whose repository holds these files.
+holding :: [(FilePath, T.Text)] -> (Workspace -> IO a) -> IO a
+holding files reading =
   withSystemTempDirectory "dfreview-workspace" $ \root -> do
     let folder = root </> "sdk"
     createDirectoryIfMissing True folder
     mapM_ (\(path, content) -> readText (folder </> path) content) files
-    ws <- localWorkspace root [("acme/sdk", folder)]
-    workspaceSearch ws "acme/sdk" words'
+    reading =<< localWorkspace root [("acme/sdk", folder)]
+
+-- | The hits of a search for the words in a repository that holds these
+-- files.
+searching :: T.Text -> [(FilePath, T.Text)] -> IO [Hit]
+searching words' files = holding files (\ws -> workspaceSearch ws "acme/sdk" words')
+
+-- | A PDF with one line of text, whose bytes hold the line as it is.
+report :: T.Text
+report = TE.decodeUtf8Lenient (pdfOf [["No open findings."]])
 
 spec :: Spec
 spec = describe "a workspace over a folder on disk" $ do
@@ -94,6 +103,24 @@ spec = describe "a workspace over a folder on disk" $ do
   it "stops at 200 hits of all files, and does not count one in an HTML comment of a Markdown file" $
     searching "hello" [("README.md", "<!-- hello -->\n\n" <> T.replicate 199 "hello\n"), ("main.rs", "hello\nhello\n")]
       `shouldReturn` [Hit "README.md" n "hello" | n <- [3 .. 201]] <> [Hit "main.rs" 1 "hello"]
+
+  it "reads no PDF as a text file and searches none, also when the words stand in its bytes" $ do
+    holding [("report.pdf", report)] (\ws -> workspaceRead ws "acme/sdk" "report.pdf") `shouldReturn` Nothing
+    searching "open findings" [("report.pdf", report)] `shouldReturn` []
+
+  describe "workspaceText" $ do
+    let textOf files cap = holding files (\ws -> workspaceText cap ws "acme/sdk" "report")
+        unread = Left "the file is not there, is neither text nor a PDF, or is larger than the review reads"
+    it "gives a text file, and the words of a PDF of any name that has no more bytes than given" $ do
+      textOf [("report", "hello\n")] 0 `shouldReturn` Right "hello\n"
+      mapM (textOf [("report", report)]) [T.length report, T.length report - 1] `shouldReturn` [Right "No open findings.", unread]
+
+    it "says why a PDF gives no words, and in one sentence why any other file cannot be read, such as a text of over 1 MB" $
+      mapM (`textOf` 2_000_000) [[("report", TE.decodeUtf8Lenient (pdfOf [[]]))], [("report", T.replicate (1024 * 1024 + 1) "a")], [("report", "PNG\0")], []]
+        `shouldReturn` [Left "the PDF holds no text that the review can read, as when its pages are pictures", unread, unread, unread]
+
+    it "says of a file of any other repository that the review did not read the repository" $
+      holding [("report", "hello\n")] (\ws -> workspaceText 1_000 ws "acme/cli" "report") `shouldReturn` Left "the review read no repository of that name"
 
   describe "skippedFolders" $
     it "names each folder of a path that a search skips, at any depth, and no file of such a name or folder of a longer one" $

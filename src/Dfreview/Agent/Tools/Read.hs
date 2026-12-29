@@ -113,7 +113,7 @@ readFileTool :: Tool AgentState
 readFileTool =
   toolOf
     "read_file"
-    "Numbered lines of a file at the delivered commit: at most 400 lines, both ends included. Leave end_line empty to read 400 lines from start_line."
+    "Numbered lines of a file at the delivered commit: at most 400 lines, both ends included. Leave end_line empty to read 400 lines from start_line. Of a PDF, such as an audit report, they are the lines of its text, without what its pictures show."
     ["repo", "path", "start_line", "end_line"]
     False
     ( \state input -> do
@@ -121,8 +121,8 @@ readFileTool =
             path = textField input "path"
         content <- shownSource (agentSources state) repo (T.unpack path)
         pure $ case content of
-          Nothing -> (state, failure ("could not read " <> path <> " of " <> repo))
-          Just text -> (,) (addAddresses (addressesIn text) state) $ case window input text of
+          Left why -> (state, failure ("could not read " <> path <> " of " <> repo <> ": " <> why))
+          Right text -> (,) (addAddresses (addressesIn text) state) $ case window input text of
             Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )
@@ -132,7 +132,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ". Files in folders named " <> sentenceList (map T.pack skipFolders) <> " are not searched.")
+    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ". PDF files and files in folders named " <> sentenceList (map T.pack skipFolders) <> " are not searched.")
     ["repo", "words"]
     False
     ( \state input -> do
