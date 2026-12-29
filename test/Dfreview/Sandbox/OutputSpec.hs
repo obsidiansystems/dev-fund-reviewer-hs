@@ -12,6 +12,7 @@ import Dfreview.Sandbox.Docker (Phase (..), phaseCommand)
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Plan.Daml (fetchWords)
+import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import System.Exit (ExitCode (..))
@@ -70,17 +71,18 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     testCounts "Tests: 1 failed, 2 skipped, 5 passed, 8 total"
       `shouldBe` Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
 
-  it "counts the scripts that dpm script ran on a ledger, and no line that only looks like theirs" $
+  it "counts the scripts that dpm script ran on a ledger, also one with a long error, and no line that only looks like theirs" $
     testCounts
       ( T.unlines
           [ "Acme.Auction.Test.Demos:lotGoesToTheHighestBid SUCCESS"
           , "Acme.Auction.Test.Demos:bidderCan'tBlockTheSale SUCCESS"
           , "Acme.Auction.Test.Demos:whoSeesWhat FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command submitMustFail failed)"
+          , "Acme.Auction.Test.Demos:lotWithoutABid FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed: " <> T.replicate 500 "1" <> ")"
           , "Acme.Auction:total SUCCESS of 3"
           , "Total time SUCCESS"
           ]
       )
-      `shouldBe` Just TestCounts{testsPassed = 2, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+      `shouldBe` Just TestCounts{testsPassed = 2, testsFailed = 2, testsSkipped = 0, testsPrintedSkip = 0}
 
   it "counts ScalaTest's own totals of each sbt project, a suite that stopped as a failed test" $
     testCounts
@@ -308,6 +310,25 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 101 (both <> "curl: (6) Could not resolve host: github.com")
         `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
       ended 0 (leftOut "demo" "demo-cli") `shouldBe` (Pass, "the project's own command exited 0")
+
+    it "cannot verify a run of a Daml package's scripts whose sandbox did not start or stopped answering, whose log shows no script, or where another script had made the party, and judges any other by its scripts" $ do
+      let failing = "Main:pays FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed)"
+          taken = "Main:swaps FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Party already exists: party Alice::1220d42e4dc9... is already allocated"
+          -- a container with no network makes Java print the second line
+          onSandbox code said scripts = ended code (T.unlines ([said, "Failed to find a usable hardware address from the network interfaces"] <> scripts))
+      -- the sandbox's own log, which the run then prints, says nothing of what the scripts needed
+      onSandbox 1 sandboxNotStarted ["java.net.ConnectException: Connection refused"]
+        `shouldBe` (Unverified, "the Canton sandbox that the review starts for the scripts did not start in time, so none of them ran")
+      onSandbox 0 sandboxStarted [] `shouldBe` (Unverified, "the log shows no script that ran on the Canton sandbox")
+      fst (onSandbox 0 sandboxStarted ["Main:swaps SUCCESS"]) `shouldBe` Pass
+      onSandbox 1 sandboxStarted [failing, "Main:swaps SUCCESS"] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed")
+      onSandbox 1 sandboxStarted [taken, "Main:pays SUCCESS"]
+        `shouldBe` (Unverified, "the project's own tests need a fresh ledger, which the test environment does not provide: Party already exists: party Alice::1220d42e4dc9... is already allocated")
+      onSandbox 1 sandboxStarted [taken, failing] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed")
+      onSandbox 1 sandboxStarted ["Main:slow FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed: UNAVAILABLE: io exception"]
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, and the sandbox that the review started for the scripts stopped answering: Command Submit failed: UNAVAILABLE: io exception")
+      onSandbox 1 sandboxStarted ["Connection refused: localhost/127.0.0.1:6865"]
+        `shouldBe` (Unverified, "the run needs a running Canton node, and the sandbox that the review started for the scripts stopped answering: Connection refused: localhost/127.0.0.1:6865")
 
     it "fails when a Node build fails, even though the tests then ran and passed" $
       ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"

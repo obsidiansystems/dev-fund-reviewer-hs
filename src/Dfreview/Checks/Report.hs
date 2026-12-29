@@ -1,7 +1,7 @@
 -- | The delivery report of a milestone issue: whether a text reads as one,
--- which of the issue's texts are it, what the grantee said after it, and
--- who else commented before it. Everything here is decided on the text
--- alone; the caller reads GitHub.
+-- which of the issue's texts are it, what the grantee said before and after
+-- it, and what other accounts said before it. Everything here is decided on
+-- the text alone; the caller reads GitHub.
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
@@ -10,26 +10,32 @@ module Dfreview.Checks.Report
     -- * Which comments are the report
   , bodyIsReport
   , pickReport
+  , orShortComments
   , postedReport
   , unlinkedAuthors
   , unlinkedWords
   , laterComments
+  , earlierComments
   , othersBefore
+  , cutOthers
+  , othersCap
   , toReport
   , linksOfReport
   , ownWords
   ) where
 
+import Control.Monad (guard)
 import Data.List (sortOn)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.Checks.Url (isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
-import Dfreview.Markdown (linkUrl, links, ownText)
+import Dfreview.Markdown (linkUrl, links, ownText, visible)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Text (code, sentenceList)
-import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..), reportAuthors)
+import Dfreview.Text (code, cut, sentenceList)
+import Dfreview.Types.Milestone (ReportComment (..), reportAuthors)
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
 isBotAuthor :: Text -> Bool
@@ -124,21 +130,29 @@ ownWords = T.intercalate "\n\n" . map (ownText . reportBody)
 -- enough to be a report, in its own words, about the delivery and with a
 -- link.
 commentLooksLikeReport :: Text -> Bool
-commentLooksLikeReport body =
-  not (quotesOther body)
-    && T.length own > 300
-    && deliveryHint own
-    && any (isWeb . linkUrl) (links own)
+commentLooksLikeReport = maybe False isReport . ownWithLink
+  where
+    isReport own = T.length own > 300 && deliveryHint own
+
+-- | A comment's own words, when they give a link and it is not someone
+-- else's comment quoted.
+ownWithLink :: Text -> Maybe Text
+ownWithLink body = own <$ guard (not (quotesOther body) && any (isWeb . linkUrl) (links own))
   where
     own = ownText body
 
--- | A comment that reads as a delivery report of the grantee, and not a
--- bot's.
-reportLikeComment :: (Text -> Bool) -> Comment -> Bool
-reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
-  not (isBotAuthor commentAuthor)
-    && isGrantee (T.toLower commentAuthor)
-    && commentLooksLikeReport commentBody
+-- | The grantee's comments whose text passes the test, oldest first, and
+-- none of a bot.
+granteeComments :: (Text -> Bool) -> (Text -> Bool) -> [Comment] -> [ReportComment]
+granteeComments passes isGrantee comments =
+  sortOn
+    reportCreatedAt
+    [ toReport comment
+    | comment@Comment{commentAuthor, commentBody} <- comments
+    , not (isBotAuthor commentAuthor)
+    , isGrantee (T.toLower commentAuthor)
+    , passes commentBody
+    ]
 
 -- | Whether the issue's body is the delivery report: its author is a
 -- grantee and it reads as a report.
@@ -153,18 +167,30 @@ bodyIsReport isGrantee Issue{issueAuthor, issueBody} = isGrantee (T.toLower issu
 pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportComment]
 pickReport isGrantee bodyEdited issue comments
   | bodyIsReport isGrantee issue = [issueToReport bodyEdited issue]
-  | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
+  | otherwise = granteeComments commentLooksLikeReport isGrantee comments
+
+-- | The given report of the grantee or, when there is none, the grantee's
+-- comments with a link, however short. Such a comment starts no review by
+-- itself.
+orShortComments :: (Text -> Bool) -> [Comment] -> [ReportComment] -> [ReportComment]
+orShortComments isGrantee comments reports
+  | null reports = granteeComments (isJust . ownWithLink) isGrantee comments
+  | otherwise = reports
 
 -- | Whether this login wrote a delivery report on the issue that the review
--- would read if the login were in the grantee set: what a listed reviewer's
--- @/verify \@login@ needs to link it to the grant. No bot did, since the
--- grantee set never holds one.
+-- would read if the login were in the grantee set or, while that set has no
+-- report, a comment with a link: what a listed reviewer's @/verify \@login@
+-- needs to link it to the grant. No bot did, since the grantee set never
+-- holds one. Such a comment counts here also beside a report by another
+-- account outside the grant, though the review then reads none.
 postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
 postedReport isGrantee issue comments login =
   not (isBotAuthor login)
-    && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) Nothing issue comments)
+    && account `elem` map reportAuthor (orShortComments wouldBeGrantee comments reports)
   where
     account = T.toLower login
+    wouldBeGrantee author = author == account || isGrantee author
+    reports = pickReport wouldBeGrantee Nothing issue comments
 
 -- | The accounts outside the grant that posted a delivery report on an
 -- issue where the grantee set posted none: whom a listed reviewer's
@@ -198,16 +224,50 @@ laterComments reports comments = case reverse reports of
         && commentId > afterId
         && not (isBotAuthor commentAuthor)
 
+-- | The grantee's comments before the last one of the report that are no
+-- part of it: the team, and not only the report's author as in
+-- 'laterComments', may have posted there what an item asks for. One of the
+-- given reviewers and champions can be in the grantee set, and speaks for
+-- the team only when the report is theirs.
+earlierComments :: (Text -> Bool) -> [Text] -> [ReportComment] -> [Comment] -> [ReportComment]
+earlierComments isGrantee reviewers reports comments =
+  [ earlier
+  | earlier <- granteeComments (const True) speaksForTeam comments
+  , any ((reportId earlier <) . reportId) reports
+  , earlier `notElem` reports
+  ]
+  where
+    speaksForTeam login = isGrantee login && (login `notElem` reviewers || login `elem` authors)
+    authors = reportAuthors reports
+
 -- | The comments posted before the report by accounts other than a bot or
--- one that takes part in the delivery or its review, each by its author and
--- address: an adopter may have confirmed there.
-othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [OtherComment]
+-- one that takes part in the delivery or its review: an adopter may have
+-- confirmed there. What a text hides is taken out before 'cutOthers', since
+-- a cut inside an HTML comment would show it.
+othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [ReportComment]
 othersBefore takesPart reports comments = case reports of
   [] -> []
   (ReportComment{reportCreatedAt} : _) ->
-    [ OtherComment{otherAuthor = commentAuthor, otherUrl = commentUrl}
-    | Comment{commentAuthor, commentCreatedAt, commentUrl} <- comments
-    , commentCreatedAt < reportCreatedAt
-    , not (isBotAuthor commentAuthor)
-    , not (takesPart (T.toLower commentAuthor))
-    ]
+    cutOthers
+      [ (toReport comment){reportBody = visible commentBody}
+      | comment@Comment{commentAuthor, commentBody, commentCreatedAt} <- comments
+      , commentCreatedAt < reportCreatedAt
+      , not (isBotAuthor commentAuthor)
+      , not (takesPart (T.toLower commentAuthor))
+      ]
+
+-- | The comments of other accounts as they are while their texts have at
+-- most 'othersCap' characters together, and else each cut at an equal share.
+cutOthers :: [ReportComment] -> [ReportComment]
+cutOthers others
+  | sum (map (T.length . reportBody) others) <= othersCap = others
+  | otherwise = [other{reportBody = cut share (reportBody other)} | other <- others]
+  where
+    share = othersCap `div` length others
+
+-- | The most characters that the comments of other accounts have together,
+-- since any account can post them: in @checks.json@, which the test host
+-- takes up to a size, and in the model's view of the report, which is cut at
+-- 200,000.
+othersCap :: Int
+othersCap = 120_000

@@ -98,10 +98,16 @@ leftToReview review evidence
 
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
--- line, with who can link it and how; else that the issue holds no report.
+-- line, with who can link it and how; else that the issue holds no report,
+-- and how a shorter comment is read in its place.
 noReportLines :: ReviewData -> [Text]
 noReportLines review = case checksUnlinked (reviewChecks review) of
-  [] -> [noReportFound]
+  [] ->
+    [ noReportFound
+        <> " When a comment with a link is the delivery, a "
+        <> linker
+        <> " can link its author to the grant and start the review with `/verify @login`."
+    ]
   unlinked -> map (`unlinkedLine` Just linker) unlinked
   where
     linker = whoCanVerify (startChampions (reviewStart review))

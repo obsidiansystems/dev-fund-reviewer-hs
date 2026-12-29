@@ -34,11 +34,13 @@ import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Evidence.Artifacts (judgeDrop, judgeMapping)
 import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Decide (Ask (..))
+import Dfreview.Json (enumWord)
 import Dfreview.Markdown (visible, withoutEndMarks)
-import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
+import Dfreview.Sandbox.Project (holds)
+import Dfreview.Sandbox.Templates (checkLocalnet, describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
-import Dfreview.Text (lineRange, sentenceList)
-import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
+import Dfreview.Text (joinedLines, sentenceList)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, quotedPage, reasonCode)
 import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
@@ -46,6 +48,7 @@ import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Claims.Common (lineLimit, shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import System.FilePath (normalise)
 
 -- The claim ----------------------------------------------------------
 
@@ -57,16 +60,18 @@ claimForms =
   [ (mostLinesOf "a file at the delivered commit", "{\"type\":\"TEXT_AT_REF\",\"repo\":\"owner/name\",\"path\":\"src/lib.rs\",\"start_line\":10,\"end_line\":24}")
   , ("A path that is, or is not, in the delivered commit", "{\"type\":\"FILE_AT_REF\",\"repo\":\"owner/name\",\"path\":\"LICENSE\",\"present\":true}")
   , ("A name that occurs, or occurs nowhere, in the delivered code", "{\"type\":\"NAME_AT_REF\",\"repo\":\"owner/name\",\"name\":\"submit_and_wait\",\"present\":true}")
-  , ("A version on a registry (npm, crates or pypi)", "{\"type\":\"PACKAGE_AT_DATE\",\"ecosystem\":\"crates\",\"name\":\"serde\",\"version\":\"1.0.0\"}")
+  , ("A version that a registry (npm, crates or pypi) has, or has not (an empty version stands for the package itself)", "{\"type\":\"PACKAGE_AT_DATE\",\"ecosystem\":\"crates\",\"name\":\"serde\",\"version\":\"1.0.0\",\"present\":true}")
   , ("A release or tag that a delivered repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
   , ("The outcome of a run in the test environment, by its id", "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}")
   , (mostLinesOf "a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
-  , ("A quote on a web page you read", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
-  , (mostLinesOf "a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , ("A quote on a web page you read that only tells about the work", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
+  , ("A quote on a web page you read that is itself what an item asks for, such as a hosted manual, a live service, an article, or another project's repository, merged pull request or page that shows an integration or a use (no page of the Fund's repository or of a delivered one)", "{\"type\":\"DELIVERED_PAGE\",\"url\":\"https://docs.example.org\",\"quote\":\"the words that show the part asked for\"}")
+  , (mostLinesOf "the delivery report or of another comment of the grantee's, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , (mostLinesOf "a comment that another account posted before the report (that account's word), by the comment's id", "{\"type\":\"COMMENT_TEXT\",\"comment\":123456,\"start_line\":1,\"end_line\":4}")
   , (mostLinesOf "the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
   , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
   , ("A code check, by its finding id", "{\"type\":\"CODE_CHECK\",\"finding\":\"1e4bb1\"}")
-  , ("Why an item cannot be verified (reason: " <> reasons <> "), with the ids of the searches you made", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
+  , ("Why an item cannot be verified (reason: " <> reasons <> "), with the ids of the searches you made. NEEDS_CREDENTIALS says that an account or a key would show the item, also when the report links no repository. PRIVATE_REPOSITORY says that only code or a document would show it and that the review can read no repository for it", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
   ]
   where
     mostLinesOf source = "At most " <> T.pack (show lineLimit) <> " lines, both ends included, of " <> source
@@ -104,11 +109,10 @@ recordClaimTool =
 
 -- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
 unopenedPage :: AgentState -> ClaimInput -> Maybe Text
-unopenedPage state = \case
-  UrlText url _ -> do
-    why <- pageRefusal (agentFacts state) (agentPageLinks state) url
-    pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
-  _ -> Nothing
+unopenedPage state claim = do
+  url <- quotedPage claim
+  why <- pageRefusal (agentFacts state) (agentAddresses state) url
+  pure ("a " <> claimType claim <> " claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
 
 -- The run ------------------------------------------------------------
 
@@ -118,22 +122,7 @@ runLimit = 4
 
 -- | The template a tool input names, read without case, or 'Nothing'.
 templateOf :: Text -> Maybe RunTemplate
-templateOf name = find ((== T.toLower name) . templateWord) [minBound .. maxBound]
-  where
-    templateWord = \case
-      NodeScript -> "node_script"
-      CargoTest -> "cargo_test"
-      CargoBuild -> "cargo_build"
-      CargoRun -> "cargo_run"
-      GoTest -> "go_test"
-      Pytest -> "pytest"
-      DamlTest -> "daml_test"
-      DamlBuild -> "daml_build"
-      MavenTest -> "maven_test"
-      GradleTest -> "gradle_test"
-      SbtTask -> "sbt_task"
-      MakeTarget -> "make_target"
-      RepoScript -> "repo_script"
+templateOf name = find ((== T.toLower name) . enumWord) [minBound .. maxBound]
 
 -- | Why a run cannot be what the repository holds, when the files read
 -- for this review show that: a script that is not in the repository.
@@ -159,11 +148,11 @@ runNote :: Text
 runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
 
 -- | The text a run's step cites, as a claim on it reads it and without
--- what it hides from a reader: a file of the run's repository, a delivery
--- comment or the proposal.
+-- what it hides from a reader: a file of the run's repository, a comment of
+-- the grantee's or the proposal.
 stepText :: AgentState -> Text -> ClaimInput -> IO (Maybe Text)
 stepText state repo = \case
-  TextAtRef _ path _ _ -> shownSource (agentSources state) repo path
+  TextAtRef _ path _ _ -> either (const Nothing) Just <$> shownSource (agentSources state) repo path
   ReportText comment _ _ -> pure (visible . reportBody <$> commentWithId context comment)
   SpecText ProposalText _ _ -> pure (visible . proposalText <$> specProposal (contextSpec context))
   _ -> pure Nothing
@@ -173,10 +162,12 @@ stepText state repo = \case
 -- | The line a run with arguments follows, or why the run is refused. A
 -- run without arguments is the toolchain's own command and follows none.
 -- Any other cites, as its step, one line of a file of the run's
--- repository, of a delivery comment or of the proposal, numbered as a
--- claim on that line is. One of its template's 'toolWords' and each
--- argument must be a word of that line. The text given is that file,
--- comment or proposal, as 'stepText' reads it.
+-- repository, of a comment of the grantee's or of the proposal, numbered as a
+-- claim on that line is, and read with the lines that a backslash joins to
+-- it. One of its template's 'toolWords' and each argument must be a word of
+-- that line; the folder of a Daml package may also be named by a path in
+-- it. The text given is that file, comment or proposal, as 'stepText' reads
+-- it.
 citedStep :: QueuedRun -> Maybe ClaimInput -> Maybe Text -> Either Text (Maybe ClaimInput)
 citedStep run step text
   | null args = Right Nothing
@@ -185,15 +176,22 @@ citedStep run step text
         Just (from, to) | from == to -> Right from
         _ -> Left citeOne
       whole <- maybe (Left "the step cites a text this review has not read") Right text
-      line <- maybe (Left (noLine number)) Right (lineRange number number whole)
+      line <- maybe (Left (noLine number)) Right (lookup number (numbered whole))
       let held = wordsOf line
-          missing = [T.intercalate " or " names | names <- needed, all (`notElem` held) names]
+          missing = [what | (what, named) <- needed, not (any named held)]
       unless (null missing) $ Left (notHeld missing)
       Right step
   where
     args = queuedArgs run
-    -- what the line must hold: a name of the template's tool, if it has one, and each argument
-    needed = filter (not . null) (toolWords (queuedTemplate run) : map pure args)
+    tools = toolWords (queuedTemplate run)
+    -- each line by its number, with the lines that a backslash joins to it
+    numbered = zip [1 ..] . concatMap (\parts -> T.unwords parts <$ parts) . joinedLines
+    -- what a word of the line must name: the template's tool, if it has a name, and each argument
+    needed = [(T.intercalate " or " tools, (`elem` tools)) | not (null tools)] <> [(arg, names arg) | arg <- args]
+    -- a path in the folder of a Daml package, such as that of its archive, names the folder
+    names arg word = word == arg || (isDaml && holds (path arg) (path word))
+    isDaml = "dpm" `elem` tools
+    path = normalise . T.unpack
     rangeOf = \case
       TextAtRef repo _ from to | sameRepo repo (queuedRepo run) -> Just (from, to)
       ReportText _ from to -> Just (from, to)
@@ -224,6 +222,7 @@ toolWords = \case
   Pytest -> ["pytest"]
   DamlTest -> ["dpm", "daml"]
   DamlBuild -> ["dpm", "daml"]
+  DamlScript -> ["dpm", "daml"]
   MavenTest -> ["mvn", "./mvnw"]
   GradleTest -> ["gradle", "./gradlew"]
   SbtTask -> ["sbt"]
@@ -284,6 +283,7 @@ requestRunTool =
         "false" -> Right False
         "" -> Right False
         word -> Left ("localnet is true, false or empty, not " <> word)
+      checkLocalnet template localnet
       variables <- mapM pairOf (T.words (textField input "env"))
       _ <- localnetExports variables
       unless (localnet || null variables) $ Left "only a run on LocalNet sets variables: give localnet true"
@@ -324,12 +324,13 @@ mapStatusOf name = find ((== T.toLower name) . statusWord) [minBound .. maxBound
       MapPrivate -> "private"
       MapNone -> "none"
 
--- | Say where the delivery report gives the evidence for one item.
+-- | Say where the delivery report, or another comment of the grantee's,
+-- gives the evidence for one item.
 setEvidenceTool :: Tool AgentState
 setEvidenceTool =
   toolOf
     "set_evidence"
-    "Say where the delivery report gives the evidence for one item. status: evidence | statement | not_delivered | private | none. claims: the ids of accepted claims, separated by spaces."
+    "Say where the delivery report, or another comment of the grantee's, gives the evidence for one item. status: evidence | statement | not_delivered | private | none. claims: the ids of accepted claims, separated by spaces."
     ["item", "status", "claims"]
     True
     ( \state input ->

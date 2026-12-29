@@ -73,7 +73,7 @@ gatesInputOf env start board reqs =
     , giBoard = board
     , giComments = reqsAllComments reqs
     , giSpec = reqsSpec reqs
-    , giReports = reqsReports reqs
+    , giReports = reqsGateReports reqs
     }
 
 -- | Assemble the input for the checks step from the environment, the start
@@ -92,6 +92,7 @@ checksInputOf env start reqs =
     , ciReports = reqsReports reqs
     , ciUnlinked = reqsUnlinked reqs
     , ciLaterComments = reqsLaterComments reqs
+    , ciEarlierComments = reqsEarlierComments reqs
     , ciOthers = reqsOthers reqs
     , ciRepos = reqsRepos reqs
     , ciReposPastLimit = reqsReposPastLimit reqs

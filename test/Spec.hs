@@ -8,6 +8,7 @@ import Dfreview.Agent.ModelSpec qualified
 import Dfreview.Agent.PassesSpec qualified
 import Dfreview.Agent.StateSpec qualified
 import Dfreview.Agent.Tools.AnswersSpec qualified
+import Dfreview.Agent.Tools.ChangesSpec qualified
 import Dfreview.Agent.Tools.CommonSpec qualified
 import Dfreview.Agent.Tools.DecideSpec qualified
 import Dfreview.Agent.Tools.ReadSpec qualified
@@ -97,7 +98,12 @@ import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.MonthlyTotalsSpec qualified
+import Dfreview.Page.DocumentSpec qualified
+import Dfreview.Page.PostSpec qualified
+import Dfreview.Page.PullSpec qualified
+import Dfreview.Page.VideoSpec qualified
 import Dfreview.PageSpec qualified
+import Dfreview.PdfSpec qualified
 import Dfreview.PeopleSpec qualified
 import Dfreview.Post.EscapeSpec qualified
 import Dfreview.Post.InputSpec qualified
@@ -118,11 +124,13 @@ import Dfreview.Sandbox.NamesSpec qualified
 import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.Output.NeedsSpec qualified
 import Dfreview.Sandbox.Output.Reports.CommonSpec qualified
+import Dfreview.Sandbox.Output.Reports.DamlScriptSpec qualified
 import Dfreview.Sandbox.Output.Reports.ErrorSpec qualified
 import Dfreview.Sandbox.Output.Reports.JvmSpec qualified
 import Dfreview.Sandbox.Output.Reports.NodeTestSpec qualified
 import Dfreview.Sandbox.Output.ReportsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
+import Dfreview.Sandbox.Plan.DamlScriptSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.Proxy.LogsSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
@@ -178,6 +186,7 @@ main = hspec $ do
   Dfreview.Agent.PassesSpec.spec
   Dfreview.Agent.StateSpec.spec
   Dfreview.Agent.Tools.AnswersSpec.spec
+  Dfreview.Agent.Tools.ChangesSpec.spec
   Dfreview.Agent.Tools.CommonSpec.spec
   Dfreview.Agent.Tools.DecideSpec.spec
   Dfreview.Agent.Tools.ReadSpec.spec
@@ -267,7 +276,12 @@ main = hspec $ do
   Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
   Dfreview.MonthlyTotalsSpec.spec
+  Dfreview.Page.DocumentSpec.spec
+  Dfreview.Page.PostSpec.spec
+  Dfreview.Page.PullSpec.spec
+  Dfreview.Page.VideoSpec.spec
   Dfreview.PageSpec.spec
+  Dfreview.PdfSpec.spec
   Dfreview.PeopleSpec.spec
   Dfreview.Post.EscapeSpec.spec
   Dfreview.Post.InputSpec.spec
@@ -288,11 +302,13 @@ main = hspec $ do
   Dfreview.Sandbox.Output.CountsSpec.spec
   Dfreview.Sandbox.Output.NeedsSpec.spec
   Dfreview.Sandbox.Output.Reports.CommonSpec.spec
+  Dfreview.Sandbox.Output.Reports.DamlScriptSpec.spec
   Dfreview.Sandbox.Output.Reports.ErrorSpec.spec
   Dfreview.Sandbox.Output.Reports.JvmSpec.spec
   Dfreview.Sandbox.Output.Reports.NodeTestSpec.spec
   Dfreview.Sandbox.Output.ReportsSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
+  Dfreview.Sandbox.Plan.DamlScriptSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.Proxy.LogsSpec.spec
   Dfreview.Sandbox.ProxySpec.spec

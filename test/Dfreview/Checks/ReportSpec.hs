@@ -1,6 +1,6 @@
 -- | What a consumer notices of 'Dfreview.Checks.Report': which texts read
 -- as a delivery report, which comments are the report, what a grantee
--- said after it, and who else commented before it.
+-- said before and after it, and what other accounts said before it.
 module Dfreview.Checks.ReportSpec (spec) where
 
 import Data.Maybe (fromMaybe)
@@ -8,9 +8,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, cutOthers, earlierComments, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
 import Dfreview.GitHub (Comment (..), Issue (..))
-import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
+import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 at :: Text -> UTCTime
@@ -153,6 +153,24 @@ spec = do
           found = pickReport grantees' Nothing (issue "someone" "Nothing here.") [c]
       found `shouldBe` []
 
+  describe "orShortComments" $
+    it "keeps a report, and without one takes the grantee's comments with a link of their own, oldest first" $ do
+      let short ident author = comment ident author ("2026-01-0" <> T.pack (show (20 - ident)) <> "T10:00:00Z")
+          pulls = "PRs: https://github.com/acme/sdk/pull/7"
+          comments =
+            [ short 11 "acme" pulls
+            , short 12 "Alice" ("The rest is in " <> pulls)
+            , short 13 "acme" "The report follows tomorrow."
+            , short 14 "acme" ("> " <> pulls)
+            , short 15 "acme" ("_Originally posted by @bob in " <> pulls <> "_")
+            , short 16 "bob" pulls
+            , short 17 "tracker[bot]" pulls
+            ]
+          taken = map reportId . orShortComments (`elem` ["acme", "alice", "tracker[bot]"]) comments
+          report = pickReport (== "acme") Nothing (issue "acme" sampleReport) []
+      taken report `shouldBe` [0]
+      taken [] `shouldBe` [12, 11]
+
   describe "postedReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]
         bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
@@ -163,6 +181,12 @@ spec = do
 
     it "refuses one whose report the review would not read, since a grantee's issue body is the report" $
       postedReport isGrantee (issue "acme" sampleReport) [bob] "bob" `shouldBe` False
+
+    it "takes an account that posted only a short comment with a link, also beside a report by another account outside the grant, unless the grantee set has a report" $ do
+      let short = comment 11 "bob" "2026-01-05T10:00:00Z" "PRs: https://github.com/acme/sdk/pull/7"
+      postedReport isGrantee (issue "someone" "Nothing here.") [short] "bob" `shouldBe` True
+      postedReport isGrantee (issue "someone" sampleReport) [short] "bob" `shouldBe` True
+      postedReport isGrantee (issue "acme" sampleReport) [short] "bob" `shouldBe` False
 
     it "refuses a bot, which is never in the grantee set" $
       postedReport isGrantee (issue "tracker[bot]" sampleReport) [] "tracker[bot]" `shouldBe` False
@@ -223,12 +247,48 @@ spec = do
     it "holds none when the report is empty" $
       laterComments [] [] `shouldBe` []
 
+  describe "earlierComments" $ do
+    let said ident author = comment ident author "2026-01-04T10:00:00Z" "The adoption report is at https://acme.example/adoption."
+        part ident = ReportComment ident "acme" (at "2026-01-05T10:00:00Z") Nothing (commentUrl (said ident "acme")) sampleReport
+        idsOf reviewers reports = map reportId . earlierComments (`elem` ["acme", "acme-dev"]) reviewers reports
+
+    it "holds the comments that the grantee set posted before the report, however short, and none after it" $ do
+      earlierComments (== "acme") [] [part 11] [said 9 "Acme"]
+        `shouldBe` [ReportComment 9 "acme" (at "2026-01-04T10:00:00Z") Nothing (commentUrl (said 9 "Acme")) "The adoption report is at https://acme.example/adoption."]
+      idsOf [] [part 11] [said 9 "acme", said 10 "acme-dev", said 12 "acme"] `shouldBe` [9, 10]
+
+    it "holds one between two parts of the report, and neither part" $ do
+      let posted ident = (said ident "acme"){commentBody = sampleReport, commentCreatedAt = at "2026-01-05T10:00:00Z", commentUpdatedAt = at "2026-01-05T10:00:00Z"}
+      idsOf [] [part 11, part 13] [posted 11, said 12 "acme", posted 13] `shouldBe` [12]
+
+    it "leaves out a bot's comment and one of an account outside the grant" $
+      map reportId (earlierComments (/= "bob") [] [part 11] [said 8 "acme-ci[bot]", said 9 "bob", said 10 "acme"]) `shouldBe` [10]
+
+    it "leaves out a reviewer's or a champion's comment, also when the grantee set holds the account, unless the report is theirs" $ do
+      let comments = [said 9 "acme", said 10 "acme-dev"]
+      idsOf ["acme-dev"] [part 11] comments `shouldBe` [9]
+      idsOf ["acme", "acme-dev"] [part 11] comments `shouldBe` [9]
+
+    it "holds none when the report is the issue's body or there is none" $
+      map (\reports -> idsOf [] reports [said 9 "acme"]) [[part 0], []] `shouldBe` [[], []]
+
   describe "othersBefore" $ do
     let report = ReportComment 11 "acme" (at "2026-01-05T10:00:00Z") Nothing "" sampleReport
 
-    it "holds the comments another account posted before the report, by author and address" $ do
-      let before = comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."
-      othersBefore (== "acme") [report] [before] `shouldBe` [OtherComment{otherAuthor = "bob", otherUrl = commentUrl before}]
+    it "holds the comments that other accounts posted before the report, each whole" $ do
+      let first = comment 9 "Bob" "2026-01-03T10:00:00Z" "We run the SDK in our wallet."
+          second = comment 10 "eve" "2026-01-04T10:00:00Z" "So do we."
+      othersBefore (== "acme") [report] [first, second]
+        `shouldBe` [ ReportComment 9 "bob" (at "2026-01-03T10:00:00Z") Nothing (commentUrl first) "We run the SDK in our wallet."
+                   , ReportComment 10 "eve" (at "2026-01-04T10:00:00Z") Nothing (commentUrl second) "So do we."
+                   ]
+
+    it "keeps at most 120,000 characters of them together, an equal share of each" $ do
+      let long ident = comment ident "eve" "2026-01-04T10:00:00Z" (T.replicate 60_001 "a")
+      map reportBody (othersBefore (== "acme") [report] [long 9, long 10]) `shouldBe` replicate 2 (T.replicate 59_999 "a" <> "…")
+
+    it "keeps no text that one of them hides in an HTML comment, also in one that is too long to keep whole" $
+      map reportBody (othersBefore (== "acme") [report] [comment 9 "bob" "2026-01-03T10:00:00Z" ("We run it.<!--" <> T.replicate 120_000 "a" <> "-->")]) `shouldBe` ["We run it."]
 
     it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
       let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."
@@ -239,6 +299,13 @@ spec = do
 
     it "holds none when there is no report" $
       othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
+
+  describe "cutOthers" $
+    it "leaves comments with at most 120,000 characters together as they are, and else cuts each at an equal share" $ do
+      let long size = T.replicate size "a"
+          cutTexts = map reportBody . cutOthers . map (ReportComment 9 "eve" (at "2026-01-04T10:00:00Z") Nothing "")
+      map cutTexts [[], [long 119_999, long 1], [long 60_000, long 60_001], [long 120_001]]
+        `shouldBe` [[], [long 119_999, long 1], [long 60_000, long 59_999 <> "…"], [long 119_999 <> "…"]]
 
   describe "ownWords" $
     it "joins what the comments say, with an empty line for each line they quote from someone else" $ do

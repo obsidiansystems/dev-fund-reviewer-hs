@@ -12,9 +12,10 @@
 --   ("Dfreview.Sandbox.Plan.Packages"), which says what to download and
 --   how to build and test;
 -- * for a run the model asked for, the command of its template
---   ("Dfreview.Sandbox.Templates"), or a script of @package.json@ as
---   "Dfreview.Sandbox.Plan.Node" runs it, in place of the project's own
---   test.
+--   ("Dfreview.Sandbox.Templates"), a script of @package.json@ as
+--   "Dfreview.Sandbox.Plan.Node" runs it, or the scripts of a Daml package
+--   as "Dfreview.Sandbox.Plan.DamlScript" does, in place of the project's
+--   own test.
 --
 -- Nothing in a command is taken from text that a grantee or the model
 -- wrote, except through checks that allow only safe characters
@@ -41,6 +42,7 @@ import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, packageFolders, withDaml)
+import Dfreview.Sandbox.Plan.DamlScript (scriptsRun)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
@@ -49,7 +51,7 @@ import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
-import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
+import Dfreview.Sandbox.Templates (checkLocalnet, definesTarget, inPackage, localnetExports, templateCommand)
 import Dfreview.Text (more, plural, upTo)
 import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
@@ -243,6 +245,11 @@ planFor imageSdks target files template args = case template of
   Pytest -> needs ["pyproject.toml", "setup.py"] (pythonPlan files (targetSha target))
   DamlTest -> daml
   DamlBuild -> daml
+  -- a root that only lists packages has no scripts of its own
+  DamlScript
+    | null args && not (hasFile "daml.yaml" files) ->
+        Left (notInRoot "daml.yaml" <> ", so a run of a package's scripts must name its folder")
+    | otherwise -> daml
   MavenTest -> needs ["pom.xml"] (mavenPlan files)
   GradleTest -> needs ["build.gradle", "build.gradle.kts"] (gradlePlan files)
   SbtTask -> needs ["build.sbt"] sbtPlan
@@ -263,7 +270,8 @@ planFor imageSdks target files template args = case template of
             maybe (unread folder) unlessSkipped (folderPlan imageSdks files (T.unpack folder))
       _ -> needs damlFiles (damlPlan imageSdks files)
     unread folder = Left ("the review read no daml.yaml in the folder " <> folder)
-    missing path = Left ("the root of the repository has no readable " <> path <> " at the delivered commit, and the review runs this command only there")
+    missing path = Left (notInRoot path <> ", and the review runs this command only there")
+    notInRoot path = "the root of the repository has no readable " <> path <> " at the delivered commit"
     needs paths plan
       | any (`hasFile` files) paths = unlessSkipped plan
       | otherwise = missing (T.intercalate " or " (map T.pack paths))
@@ -284,9 +292,10 @@ queuedIds = map queuedIdOf [1 .. 99]
 -- that of the repository's own run in that language, with the Daml SDK that a
 -- script may need ('withDaml'). Its phase 2 runs the template's command in
 -- place of the project's own test: a script of @package.json@ as 'scriptRun'
--- gives it, a make target or a script of the repository 'afterBuild', and a
--- run in the root of a Daml project with the commands of its own plan. 'Left'
--- says why the run is refused.
+-- gives it, a make target or a script of the repository 'afterBuild', the
+-- scripts of a Daml package as 'scriptsRun' does, and a run in the root of a
+-- Daml project with the commands of its own plan. 'Left' says why the run is
+-- refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none, and only one the bot pins.
@@ -297,11 +306,12 @@ planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Eithe
 planQueued versions imageSdks target files queued
   | queuedId queued `notElem` queuedIds = Left "the run's id is not one of a1 to a99"
   | not (cloneable target) = Left (notCloned <> ": " <> targetRepo target)
-  | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
+  | not onLocalnet && not (null env) = Left "only a run on LocalNet sets variables"
   | otherwise = do
       command <- templateCommand template args
+      checkLocalnet template onLocalnet
       plan <- planFor imageSdks target files template args
-      variables <- localnetExports (queuedEnv queued)
+      variables <- localnetExports env
       (shown, own) <- case (template, args) of
         (NodeScript, [script]) ->
           maybe (Left ("the repository's package.json has no script " <> script)) Right (scriptRun files plan script)
@@ -310,8 +320,9 @@ planQueued versions imageSdks target files queued
         -- an SDK such as 3.4.11 builds a root with several packages with --all only
         (DamlBuild, []) -> asShown (langBuild plan)
         (DamlTest, []) -> Right (langCommand plan, chain (langTest plan))
+        (DamlScript, _) -> (command,) <$> inPackage args scriptsRun
         _ -> asShown command
-      localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
+      localnet <- if onLocalnet then Just <$> versionToRun files versions else Right Nothing
       pure
         (plannedRun target (subjectOf target) plan shown (variables <> [own]))
           { plannedId = queuedId queued
@@ -320,6 +331,8 @@ planQueued versions imageSdks target files queued
   where
     template = queuedTemplate queued
     args = queuedArgs queued
+    env = queuedEnv queued
+    onLocalnet = queuedLocalnet queued
     asShown run = Right (run, run)
 
 -- | The runs that install the package versions the delivery report claims

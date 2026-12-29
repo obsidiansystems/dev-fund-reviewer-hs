@@ -1,5 +1,6 @@
 module Dfreview.Eval.DrawSpec (spec) where
 
+import Data.Aeson (eitherDecodeStrict)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -9,6 +10,7 @@ import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
+import Dfreview.Json (encodePretty)
 import Test.Hspec
 
 -- Computed from eval/labels.json and eval/exclusions.json at the snapshot
@@ -84,6 +86,10 @@ spec = describe "Dfreview.Eval.Draw" $ do
               Set.disjoint (Set.fromList chosen) (excludedIssues l) `shouldBe` True
               sizesAccepted (heldOutSizes d1) + sizesSentBack (heldOutSizes d1) `shouldBe` 4
         _ -> expectationFailure "expected a draw"
+
+    it "is read back whole from the JSON that is written of it" $ do
+      held <- either (fail . T.unpack) pure =<< (drawWith <$> frame <*> ledger)
+      eitherDecodeStrict (encodePretty held) `shouldBe` Right held
 
     it "puts the same-milestone twins of drawn issues in the guard" $ do
       let f = twinFrame

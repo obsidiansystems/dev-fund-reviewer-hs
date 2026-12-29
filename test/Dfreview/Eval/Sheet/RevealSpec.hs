@@ -234,7 +234,7 @@ spec = describe "Dfreview.Eval.Sheet.Reveal" $ do
       page <- TIO.readFile "eval/GRADER.md"
       rec <- fixtureRecord
       let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
-          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
+          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT.", checkSeverity = Info, checkUrl = Just "https://github.com/acme/widget/blob/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/LICENSE", checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = shown{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
           -- the verdict, the heads-up and the first evidence item of 'shown',
           -- an item that code could not decide, one that the evidence check

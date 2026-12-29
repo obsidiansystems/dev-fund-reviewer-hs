@@ -10,6 +10,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Config.Rules (Rule (..))
+import Dfreview.StandIn (commentAddress)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -17,6 +18,10 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 spec :: Spec
 spec = do
   describe "nameChecks" $ do
+    it "links the delivered code beside the README's settings that it reads, and the report beside those of the report" $
+      map checkUrl . fst
+        <$> checkingCode nameChecks [reportBody (comment "LEDGER_URL")] [(sdk, [("README.md", "Set `LEDGER_URL`.\n"), configFile])] (const (404, Null))
+        `shouldReturn` [Just "https://github.com/acme/sdk/tree/0123456789abcdef", Just (commentAddress 7 1)]
     it "checks the README's settings, the report's and those a test skips without, and only the report's where the README could not be read" $ do
       let readBy = "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk."
       checksWith "Set `LEDGER_URL`.\n" "LEDGER_URL"
@@ -128,11 +133,13 @@ spec = do
       map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
         `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
   describe "reportVerdict" $
-    it "gives no check with no delivered repository or where the code of one was not read, marks the check where a commit it read is a guess, and links the comment that names a setting the code does not" $ do
+    it "gives no check with no delivered repository or where the code of one was not read, marks the check where a commit it read is a guess, and links the comment that names a setting the code does not, or any setting when the code names them all" $ do
       let marks trees unresolved = map checkAtGuess (reportVerdict Map.empty trees unresolved [] [("LEDGER_URL", Just "src/config.rs of acme/sdk")])
       [marks [] [], marks [(sdk, Just []), (sdk, Nothing)] [], marks [(sdk, Just [])] ["acme/cli"], marks [(sdk, Just [])] [], marks [(sdk, Just []), (sdk{targetGuessed = True}, Just [])] []]
         `shouldBe` [[], [], [], [False], [True]]
-      map checkUrl (reportVerdict Map.empty [(sdk, Just [])] [] (map comment ["LEDGER_URL", "LEDGER_TOKEN"]) [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_PARTY", Nothing), ("LEDGER_TOKEN", Nothing)]) `shouldBe` [Just "#LEDGER_TOKEN"]
+      let links = map checkUrl . reportVerdict Map.empty [(sdk, Just [])] [] (map comment ["LEDGER_URL", "LEDGER_TOKEN"])
+      map links [[("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_PARTY", Nothing), ("LEDGER_TOKEN", Nothing)], [("LEDGER_TOKEN", Just "src/config.rs of acme/sdk")]]
+        `shouldBe` [[Just "#LEDGER_TOKEN"], [Just "#LEDGER_TOKEN"]]
   describe "unreadVerdict" $ do
     let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
         verdict envReads = unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n") envReads
@@ -162,7 +169,7 @@ spec = do
     it "gives the line of each setting the code does not name, where they are on more than one, and links the first of these lines" $
       map (\c -> (checkDetail c, checkUrl c)) (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("POLYGON_RPC", Nothing), ("BSC_RPC", Nothing)])
         `shouldBe` [ ("README.md tells users to set POLYGON_RPC (line 6) and BSC_RPC (line 5), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L5")
-                   , ("The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js.", Nothing)
+                   , ("The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js.", Just "https://github.com/acme/sdk/tree/0123456789abcdef")
                    ]
 
     it "gives no line for a setting that no line of the README holds as a word" $

@@ -28,8 +28,8 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState)
 import Dfreview.Markdown (shownChars, visible)
-import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
-import Dfreview.Types.Milestone (IssueRef (..))
+import Dfreview.Text (day, linesOf, numberLines, numberLinesFrom)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), contextReportTime)
 import Text.Read (readMaybe)
 
 -- | A tool with a name, a description, a schema of string fields and a handler over the shared state.
@@ -108,9 +108,17 @@ teamText :: Text -> Value
 teamText = String . block "team" . numberLines . visible
 
 -- | The milestone issue as a pass's first message opens with it: its
--- number, and its title in a data block, as the team's word.
-issueHeader :: IssueRef -> Text
-issueHeader issue = "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ":\n" <> block "team" (issueRefTitle issue)
+-- number, the day of its report, by which the instructions tell what was
+-- delivered in time, and its title in a data block, as the team's word.
+issueHeader :: Context -> Text
+issueHeader context =
+  "Milestone issue #"
+    <> T.pack (show (issueRefNumber issue))
+    <> maybe "" ((", with a delivery report of " <>) . day) (contextReportTime context)
+    <> ":\n"
+    <> block "team" (issueRefTitle issue)
+  where
+    issue = contextIssue context
 
 -- | The most lines one read of a file or a log shows.
 windowLimit :: Int

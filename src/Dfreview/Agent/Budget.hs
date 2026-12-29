@@ -4,7 +4,7 @@ module Dfreview.Agent.Budget
   ( budgetLeft
   , budgetFor
   , capsFor
-  , passCostOf
+  , spendAfter
   ) where
 
 import Data.Map.Strict qualified as Map
@@ -13,7 +13,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Agent.Pass (Budget (..), PassResult (..))
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..), PassCaps)
-import Dfreview.Types.Artifacts (PassCost (..), Spend, spendUsd)
+import Dfreview.Types.Artifacts (PassCost (..), Spend, addPass, spendUsd)
 
 -- | What the review's cost limit leaves after the passes so far.
 budgetLeft :: Limits -> Spend -> Double
@@ -31,6 +31,11 @@ capsFor :: Limits -> Text -> IO PassCaps
 capsFor limits name =
   maybe (fail ("config/limits.json has no caps for the pass " <> T.unpack name)) pure $
     Map.lookup name (modelPasses (limitsModel limits))
+
+-- | The review's spend after the pass of this name, which costs nothing when
+-- it did not run.
+spendAfter :: Text -> Maybe (PassResult s) -> Spend -> Spend
+spendAfter name made spend = maybe spend (\result -> addPass (passCostOf name result) spend) made
 
 -- | What a pass cost, for the run's record.
 passCostOf :: Text -> PassResult s -> PassCost

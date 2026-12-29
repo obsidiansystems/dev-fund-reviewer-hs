@@ -13,7 +13,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, pagesRepo, sectionOf, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, withoutSection)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -34,6 +34,10 @@ spec = do
       let page = "https://github.com/acme/tool/blob/main/README.md"
       map (sectionOf . (page <>)) ["#%C3%BCber-uns", "?plain=1#l2-fees", "#quick-start:~:text=npm", "", "#", "#readme", "#README", "#readme-ov-file", "#Apache-2.0-1-ov-file", "#L10", "#L10-L20", "#L10C3-L12C5", "#:~:text=Quick%20start"]
         `shouldBe` [Just "über-uns", Just "l2-fees", Just "quick-start"] <> replicate 10 Nothing
+  describe "withoutSection" $
+    it "leaves out what an address names after the #, and keeps one that names nothing there" $
+      map withoutSection ["https://github.com/acme/tool/pull/7#issuecomment-9", "https://acme.example/docs?lang=en"]
+        `shouldBe` ["https://github.com/acme/tool/pull/7", "https://acme.example/docs?lang=en"]
   describe "normaliseUrl" $
     it "drops every slash at the end of an address, and none inside it" $
       map normaliseUrl ["https://acme.example/docs", "https://acme.example/docs/", "https://acme.example/docs//", "https://acme.example/docs/#fees"]
@@ -44,8 +48,8 @@ spec = do
         `shouldBe` ["https://acme.example/docs", "HTTP://acme.example"]
   describe "linkRepo" $
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
-      map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
-        `shouldBe` [Just "acme/widget", Just "acme/widget", Nothing, Nothing]
+      map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/compare/v1.0.0...v1.1.0", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
+        `shouldBe` [Just "acme/widget", Just "acme/widget", Just "acme/widget", Nothing, Nothing]
   describe "pagesRepo" $
     it "names the repository that publishes a project's GitHub Pages site, and none for the site of an account or for another address" $
       map pagesRepo ["https://acme.github.io/widget/", "https://ACME.github.io/widget/docs/setup.html", "https://acme.github.io/", "https://docs.acme.example/widget/"]
@@ -54,6 +58,10 @@ spec = do
     it "takes the links into a repository, its name in any letter case, and no others" $
       linksInto "acme/tool" ["https://github.com/Acme/Tool/issues/7", "https://github.com/acme/cli", "https://acme.example/tool"]
         `shouldBe` ["https://github.com/Acme/Tool/issues/7"]
+  describe "linksRepo" $
+    it "says whether one of the links goes into the repository" $
+      map (linksRepo "acme/tool") [["https://acme.example/tool", "https://github.com/acme/tool"], ["https://github.com/acme/cli"], []]
+        `shouldBe` [True, False, False]
   describe "splitRef" $ do
     it "ends a ref that holds a slash where the repository's branch ends" $
       splitRef True ["review", "issue-554-regressions"] ["review/issue-554-regressions"]
@@ -207,6 +215,13 @@ spec = do
     it "passes a link to a CI run that GitHub has" $ do
       (checks, paths) <- opening "The tests pass in [CI](https://github.com/acme/widget/actions/runs/7)." (onlyAt "/repos/acme/widget/actions/runs/7")
       (map outcome checks, paths) `shouldBe` ([(Pass, "link opens")], ["/repos/acme/widget/actions/runs/7"])
+    it "opens the page of a linked comparison, and fails one that GitHub does not have in a repository it shows" $ do
+      let page = "/acme/widget/compare/v1.0.0...v1.1.0"
+          opened answer = do
+            (checks, paths) <- opening ("See [all changes](https://github.com" <> page <> ").") answer
+            pure ([(checkStatus c, checkCode c) | c <- checks], paths)
+      opened (onlyAt page) `shouldReturn` ([(Pass, Nothing)], [page])
+      opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [page, "/repos/acme/widget"])
     it "passes a link to a tag that has no release, whose page GitHub shows all the same" $ do
       (checks, paths) <- opening "Released as [v1.2.0](https://github.com/acme/widget/releases/tag/v1.2.0)." (onlyAt "/repos/acme/widget/git/ref/tags/v1.2.0")
       map checkStatus checks `shouldBe` [Pass]
@@ -227,9 +242,9 @@ spec = do
     it "says that the review did not try out what runs at a page that the report calls live, also on another line than the first that cites it, and not of any other page" $ do
       (checks, _) <- opening "The [app](https://93.184.216.34/app) and the [blog](https://93.184.216.34/blog).\n\nThe app is live at https://93.184.216.34/app/." (const (200, Null))
       map outcome checks `shouldBe` [(Pass, "the page opens, but the review did not try out what runs there"), (Pass, "link opens")]
-    it "fails a video that is not there, though its page opens" $ do
-      (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
-      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone.")]
+    it "fails a video that is not there, and leaves a post that X does not give unverified, though the page of each opens" $ do
+      (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone) and the [news](https://x.com/acme/status/123)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
+      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "X gave no post for this address (404)")]
     it "looks a path that the delivered commit lacks up on the link's own branch, as the last push before the report left it" $ do
       let pushes = toJSON [push "ffff111122223333444455556666777788889999" 6, push pushedSha 4]
           answer status call = if "/activity?" `T.isInfixOf` callPath call then (200, pushes) else (status, Null)
@@ -293,6 +308,19 @@ spec = do
       let pages = ["acme/tool/blob/main/guide.md", "acme/tool/blob/main/notes.txt", "acme/tool", "acme/cli"]
       (checks, _) <- checksWith [("guide.md", "\0"), ("notes.txt", "Notes")] (const (200, Null)) ["https://github.com/" <> page <> "#upgrade" | page <- pages]
       map checkStatus checks `shouldBe` [Pass, Pass, Pass, Pass]
+  describe "stripGit" $
+    it "leaves out the ending of a clone address, and keeps a name without one" $
+      map stripGit ["widget.git", "widget"] `shouldBe` ["widget", "widget"]
+  describe "shortPulls" $
+    it "finds a pull request or an issue written as owner/repo#7, and none in an address or a path, nor a number alone" $
+      shortPulls "Merged as acme/widget#7 and (Beta/app.js#12), see https://github.com/acme/widget#9, docs/a/b#3 and #5."
+        `shouldBe` ["acme/widget#7", "Beta/app.js#12"]
+  describe "shortPullOf" $
+    it "names the pull request or the issue of an address, also of one of its tabs and of its changes, and nothing for another page" $ do
+      map (shortPullOf . ("https://github.com/Acme/widget/" <>)) ["pull/7", "pull/7/files", "pull/7.diff", "pull/7#issuecomment-9", "issues/7"]
+        `shouldBe` replicate 5 (Just "acme/widget#7")
+      map shortPullOf ["https://github.com/acme/widget", "https://github.com/acme/widget/commit/0123456789ab.diff", "https://team.example/acme/widget/pull/7"]
+        `shouldBe` replicate 3 Nothing
   describe "untilDeadline" $
     it "acts on each item before the deadline, and leaves those it comes to at the deadline or later" $ do
       ticks <- newIORef 0
@@ -417,9 +445,12 @@ classifyLinkSpec = do
   it "reads an actions run" $
     classifyLink "https://github.com/acme/tool/actions/runs/12345"
       `shouldBe` LinkActionRun "acme/tool" 12345
-  it "reads another page of a repository as that page, not as the repository" $
-    map classifyLink ["https://github.com/acme/tool/wiki/Setup", "https://github.com/acme/tool/compare/v1.0.0...v1.1.0"]
-      `shouldBe` [LinkPage "acme/tool", LinkPage "acme/tool"]
+  it "reads a comparison with its two versions, whose names can hold a slash, an @ or a plus, escaped or not, and without its query" $
+    map (classifyLink . ("https://github.com/acme/tool/compare/" <>)) ["v1.0.0...v1.1.0?expand=1", "cli/v1.0.0...cli%2Fv1.1.0", "%40acme/tool%401.0.0...@acme/tool@1.1.0", "v1.0.0+1...v1.0.0%2B2"]
+      `shouldBe` map (LinkCompare "acme/tool") ["v1.0.0...v1.1.0", "cli/v1.0.0...cli/v1.1.0", "@acme/tool@1.0.0...@acme/tool@1.1.0", "v1.0.0+1...v1.0.0+2"]
+  it "reads another page of a repository, and a comparison whose address steps up the path, as a page and not as the repository" $
+    map classifyLink ["https://github.com/acme/tool/wiki/Setup", "https://github.com/acme/tool/compare", "https://github.com/acme/tool/compare/../%2e%2e/other"]
+      `shouldBe` replicate 3 (LinkPage "acme/tool")
   it "skips a file attached to a comment, whose address names no repository" $
     classifyLink "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
       `shouldBe` LinkSkip "a file attached to a GitHub comment"

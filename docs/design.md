@@ -25,7 +25,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | evidence | `evidence.json` | Decides whether the delivery report contains enough evidence to review. It uses one short model pass plus code. If evidence is missing, the review stops here. |
 | investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for other steps of the delivery to be run. |
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
-| assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
+| assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict, and confirms it or puts its own in its place. A verdict that it did neither for is shown as Can't verify. |
 | verify | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | Opens every cited location again, writes the comment, and applies the posting policy. If delivered code that a verdict cites cannot be downloaded again, the job fails, unless GitHub no longer shows the repository. No model is involved. |
 | write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish, but not over a review posted since the run started. If it cannot set the Status, the job fails after everything else is written. |
 | manifest | `manifest.json` | Records what happened in the run. |
@@ -52,7 +52,7 @@ The bot is split into three programs because each one is trusted with something 
 | The hand-written Markdown parser (8,000 lines), the HTML tokenizer and the Unicode tables | The rewrite uses `cmark-gfm`, which is GitHub's own Markdown parser. |
 | The machinery that compared every text against GitHub's rendered HTML page (`held.ts`, `page.ts`, the page recorder and watcher, the emoji table) | This existed to double-check the hand-written parser. With GitHub's own parser, it is no longer needed. |
 | The "gates-only refresh" mode, deferred runs, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. A run that takes the place of one that waited for a listed reviewer's `/verify` does what that asks. |
-| The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
+| The division of a verdict into "parts", "gaps" and "overlaps", and the mark on a claim that rests on code from before the grant | The proposal asks for one verdict and a one-line reason for each criterion. What changed since the grant is a list that the model can ask for (section 5). |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
 | The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |
 | Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer or the milestone's champion can link an author to the grant with `/verify @login`. |
@@ -64,7 +64,7 @@ The bot is split into three programs because each one is trusted with something 
 
 ## 3. Conventions
 
-**Language.** The code uses GHC2024 with `OverloadedStrings`. It does not use `OverloadedRecordDot`, `DuplicateRecordFields`, `RecordWildCards`, `NamedFieldPuns`, Template Haskell, lenses, monad transformers, effect systems or type-level programming. Record fields have a prefix that names their type (`checkRule`, `checkStatus`) and are read with ordinary accessor functions.
+**Language.** The code uses GHC2024 with `OverloadedStrings`. It does not use `OverloadedRecordDot`, `DuplicateRecordFields`, `RecordWildCards`, Template Haskell, lenses outside `Host.Oidc`, monad transformers, effect systems or type-level programming. Record fields have a prefix that names their type (`checkRule`, `checkStatus`) and are read with ordinary accessor functions.
 
 **Pure core, thin IO.** Pure functions make the decisions. Small `IO` functions read from the outside world and pass what they read to the pure functions. When a function needs to read several things, it takes them as arguments or takes a record of `IO` actions (see `Dfreview.Verify.Sources`), so that the decision logic can be tested without a network.
 
@@ -78,7 +78,7 @@ The bot is split into three programs because each one is trusted with something 
 
 **Imports.** `Data.Text` is imported as `import Data.Text (Text)` and `import Data.Text qualified as T`. The same pattern is used for `Map`, `Set` and `ByteString`. Other imports list the names they use.
 
-**Regular expressions and Markdown.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments.
+**Regular expressions, Markdown and PDF.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments. The text of a PDF comes from `Dfreview.Pdf`, which wraps `pdf-toolbox-document`.
 
 **JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
 
@@ -92,7 +92,7 @@ The bot is split into three programs because each one is trusted with something 
 
 ## 4. Modules
 
-All modules are under `src/Dfreview/`.
+Modules are under `src/Dfreview/`, and those that the writer imports under `writer/src/Dfreview/`.
 
 ### Types
 
@@ -108,12 +108,13 @@ All modules are under `src/Dfreview/`.
 | `Types.Verdict` | `Verdict`, `ItemVerdict`, `Assessment` |
 | `Types.Evidence` | `EvidenceMap`, `Completeness` |
 | `Types.Sandbox` | `Plan`, `QueuedRun`, `PlannedRun`, `RunRecord`, `SandboxResult`, `Signed` |
-| `Types.Artifacts` | One record for each file in the run folder |
+| `Types.Artifacts` | The records of `checks.json`, `evidence.json`, `investigate.json`, `assess.json` and `manifest.json`, and the model spend in them |
 | `Types.Findings` | `Findings`, `Finding`, `Rating`: the file a review step writes (`docs/steps.md`) |
+| `Types.Writes` | The files the writer reads and writes (`start.json`, `final.json`, `publish.json`; the type of `board.json` is in `Board`), and the comment, the reaction and the board outcome in them |
 
 ### Shared foundations
 
-`Json`, `Regex`, `Text`, `Markdown`, `Config`, `Artifact`, `GitHub`, `Http` and `Job.Env`.
+`Json`, `Toml`, `Regex`, `Text`, `Markdown`, `Page`, `Pdf`, `Fingerprint`, `Config`, `Artifact`, `Process`, `Steps`, `GitHub`, `Http`, `AsOf` and `Job.Env`.
 
 ### Everything else
 
@@ -141,24 +142,26 @@ All modules are under `src/Dfreview/`.
 
 **Each confirmed claim records what it can support.** When code confirms a claim, it also assigns the claim a *standing*:
 
-- `Observed`: a fact the bot read or ran itself, from a source that the team could not have changed after the report.
+- `Observed`: a fact the bot read or ran itself, from a source that the team could not have changed after the report. For a page that is itself what an item asks for, or another project's page that shows the integration or the use asked for (`DELIVERED_PAGE`), which can change after the report, the fact is that the bot read the quoted words there on the day of the review.
 - `Failed`: the source shows a failure, such as a failing test or a version published after the report.
-- `Stated`: somebody's word, such as a sentence in the delivery report.
+- `Stated`: somebody's word, such as a sentence in the delivery report or in a comment by another account (`COMMENT_TEXT`).
 - `Unverifiable`: the model's explanation of why something could not be checked.
 
 The verdict rules look at standing, at whether a run could show anything of the delivery and, for a few rules, at the kind of a claim and the reason it gives. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
 **A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for proof that the commit existed when the report was posted or last edited: its full hash in the report, which nobody can write before the commit exists, or a time recorded by GitHub (a push, a check suite or a merge). The result is stored in `Target.targetBeforeReport`. If it finds neither, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict. For a commit that the report names, the `MS-REF` check says whether GitHub's records show nothing or could not be read.
 
+**What changed since the grant is a list that shows the model where to look.** Some criteria ask to add to something or to improve it, and the delivered code alone does not show whether that happened. The model's `list_changes` tool gives GitHub's own comparison of two versions of a delivered repository: the files, each with how many lines it gained and lost, and the commits (`Agent.Tools.Changes`). When the model names no versions, the comparison goes from the day on which the proposal was merged to the delivered commit. That day stands for the last commit dated before it, and the committer sets that date, so no rule of code rests on the list. A claim can quote it from the comparison's page on GitHub. Like any page of a delivered repository, that page is the team's word (`Stated`).
+
 **The plan sent to the test host contains no commands.** The jobs on GitHub send the test host `start.json`, `checks.json` and `queued.json`. For its runs it takes from them only the delivered commits, the package versions the report claims, and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
 
-**Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again. For a video on YouTube that function gives the title and the channel, which it asks the site for, since the video's own page may name neither. The description of `read_page` tells the model that it sees no more of a video. The text itself holds only what the site gave, since a claim may quote it.
+**Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The model is shown a long page in parts of 20,000 characters, and a claim may quote any of them. The first part comes with the addresses to which the page links, so that the model can go on to them (`Agent.Tools.Answers.pageAnswer`). The verify job reads each cited page again. The page of a pull request starts with the files that it changes, which the function asks of GitHub's API, since the page names them only to a reader with scripts (`Page.Pull`). While a pull request is open they come without their counts of lines, which the next push changes. The changes themselves are at the address of the pull request with `.diff` after it. The page of a comparison starts with its files and commits in the same way. For a video on YouTube that function gives the title and the channel, which it asks the site for, since the video's own page may name neither, and the day and the description, which that page holds for its script (`Page.Video`). A day without its year, such as "Streamed live 2 hours ago", is left out, since it reads otherwise the second time. For a post on X it gives the words, the author and the day, which it asks X for, since the post's page shows none of them without scripts (`Page.Post`). For a document on Google Docs it gives the text, which it asks Google for in the same way (`Page.Document`). Of a PDF it gives the text of the pages and nothing of their pictures. GitHub's page of a PDF shows no word of it without scripts, so there the function opens the file. `read_file` gives the text of a PDF in a delivered repository in numbered lines. GitHub shows no such lines, so for a claim on them the comment says that they are lines of the PDF's text and links the whole file, when the file's name ends in `.pdf`. The description of `read_page` tells the model that it sees no more of a video, a post or a PDF. The text itself holds only what the site gave, since a claim may quote it.
 
 **There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day. When the bot comment's state cannot be used, every run of the issue that day counts, unless the daily pass started it.
 
 **The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
 
-**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, for a page on GitHub that a gate read and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
+**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, for a page on GitHub that a gate read, for the page on GitHub or on a package registry that a code check names, and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
 
 ## 6. Security properties
 

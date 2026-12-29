@@ -1,9 +1,9 @@
 -- | The job that reads the runs and tries to break each verdict: it reads
 -- the start, the code checks, the investigate artifact and, when there is
--- one, the test host's signed result; it runs the runs pass when a run was
--- asked for or has a record, then the refute pass, and writes
--- @assess.json@ from the pure 'finishAssessment', or with the reason alone
--- when the AI review gave no verdict.
+-- one, the test host's signed result; where the milestone has criteria, it
+-- runs the runs pass when a run was asked for or has a record, then the
+-- refute pass. It writes @assess.json@ from the pure 'finishAssessment', or
+-- with the reason alone when the AI review gave no verdict.
 module Dfreview.Job.Assess (assessJob, tooLate, withoutVerdict, stoppedEarly) where
 
 import Data.Foldable (asum, for_)
@@ -12,11 +12,11 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
+import Dfreview.Agent.Budget (budgetFor, capsFor, spendAfter)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
 import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
-import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.State (AgentState (..), emptyState, takeOver)
 import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadHostKeys, loadThirdParties)
 import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
@@ -28,10 +28,8 @@ import Dfreview.Types.Artifacts
   , PassCost (..)
   , Spend (..)
   , StaticAnalysisArtifact (..)
-  , addPass
   , judgingPasses
   )
-import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
@@ -70,20 +68,16 @@ assessJob env allowUnsigned = do
       refuteCaps <- capsFor (envLimits env) "refute"
       facts <- factsOf env checks runs
       sources <- passSources env start facts
-      let state0 =
-            (emptyState sources facts False)
-              { agentClaims = Map.fromList [(claimId c, c) | c <- investigateClaims investigate]
-              , agentVerdicts = Map.fromList [(verdictItem v, v) | v <- investigateVerdicts investigate]
-              }
+      let state0 = takeOver (investigateClaims investigate) (investigateVerdicts investigate) (emptyState sources facts False)
           deadline = startDeadline start
           transcript = envDir env </> "assess.transcript.jsonl"
-      -- The runs pass only when a run was asked for or has a record; the refute pass always.
+      -- Each of the two passes gives 'Nothing', and costs nothing, when it has nothing to judge.
       runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript queued state0
       let afterRuns = maybe state0 resultState runsResult
-          spendAfterRuns = maybe spend (\result -> addPass (passCostOf "runs" result) spend) runsResult
+          spendAfterRuns = spendAfter "runs" runsResult spend
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript queued afterRuns
       let afterRefute = maybe afterRuns resultState refute
-          spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
+          spendAfterRefute = spendAfter "refute" refute spendAfterRuns
           verdicts = agentVerdicts afterRefute
           artifact =
             AssessArtifact

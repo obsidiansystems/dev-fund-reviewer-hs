@@ -9,28 +9,28 @@ import Control.Monad (forM)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
 import Data.List (find, partition)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
-import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, targetUrl, unreadRepos)
 import Dfreview.Checks.License (licenseChecks)
 import Dfreview.Checks.Paths (candidatePaths, libraryName, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels)
 import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (GitHub, TreeAnswer (..), getTree, logUnread)
-import Dfreview.Http (Response (..), escapedPart, httpGet)
+import Dfreview.Http (Response (..), escapedPart, httpGet, readAddress)
 import Dfreview.Markdown (codeSpans, ownText)
-import Dfreview.Page (answeredPage)
+import Dfreview.Page (Page (..), answeredPage)
 import Dfreview.Regex (Regex, firstMatch, matches, regex)
 import Dfreview.Text (day, isAre, mentioned, plural, sentenceList, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime)
-import Network.URI (URI (..), escapeURIString, isAllowedInURI, nullURI, parseURI, relativeTo)
+import Network.URI (URI (..), nullURI, relativeTo)
 
 -- | The file, license and CI checks of the delivery. While a named path is
 -- in none of the archives, GitHub's own lists of files are read too: at the
@@ -129,8 +129,11 @@ pathChecks rules named unresolved trees
     (built, missing) = partition mayBeBuilt notFound
     -- the pass names the trees that hold a found path, not every tree
     passChecks =
-      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt (holding trees found) <> ".")
+      [ (check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt holders <> "."))
+          { checkUrl = firstUrl holders
+          }
       | not (null found)
+      , let holders = holding trees found
       ]
     failChecks =
       [ ( check
@@ -141,6 +144,7 @@ pathChecks rules named unresolved trees
             (notIn trees missing <> ".")
         )
           { checkCode = Just Absent
+          , checkUrl = firstUrl readable
           }
       | not (null missing)
       ]
@@ -156,7 +160,12 @@ pathChecks rules named unresolved trees
           "; GitHub's lists of the files of " <> sentenceList noList <> ", at the delivered commit and at the report, could not all be read whole."
       | otherwise = "; the review did not read the delivered code of " <> sentenceList noCode <> "."
     -- a repository whose archive was read lacks only GitHub's list of files
-    (noList, noCode) = partition (`elem` map (targetRepo . fst) (readTrees trees)) unread
+    (noList, noCode) = partition (`elem` map (targetRepo . fst) readable) unread
+    readable = readTrees trees
+
+-- | GitHub's page of the first of these delivered trees.
+firstUrl :: [(Target, [FilePath])] -> Maybe Text
+firstUrl = fmap (targetUrl . fst) . listToMaybe
 
 -- | The start of a sentence on paths of the report.
 theReportNames :: [Text] -> Text
@@ -207,9 +216,8 @@ servedAt report documents = (take askedAtMost addresses, length addresses)
   where
     addresses = [T.pack (show (atRoot document `relativeTo` site)) | site <- sites, document <- documents]
     atRoot document = nullURI{uriPath = "/" <> T.unpack (escapedPart document)}
-    sites = nubOrdOn uriAuthority (mapMaybe (readAddress . snd) (deploymentLinks report))
     -- in lower case, since nothing after the host and its port is used
-    readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack . T.toLower
+    sites = nubOrdOn uriAuthority (mapMaybe (readAddress . T.toLower . snd) (deploymentLinks report))
 
 -- | What an address gave for a document, in one sentence that says whether
 -- the commit in it is one of the delivered commits, or 'Left' that it gave
@@ -219,8 +227,8 @@ servedAnswer :: [Target] -> Text -> Either Text Response -> Either Text Text
 servedAnswer targets url = \case
   Right response
     | not ("html" `T.isInfixOf` T.toLower (responseContentType response))
-    , Right (_, text) <- answeredPage response ->
-        Right (named <> maybe " is there, and the review found no commit in it." given (firstMatch commitPattern text))
+    , Right page <- answeredPage response ->
+        Right (named <> maybe " is there, and the review found no commit in it." given (firstMatch commitPattern (pageText page)))
   _ -> Left (named <> " could not be read.")
   where
     named = dropScheme url

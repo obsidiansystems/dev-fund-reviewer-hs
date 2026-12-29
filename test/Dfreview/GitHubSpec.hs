@@ -13,7 +13,7 @@ import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, readAnswer, retryStatuses, retrying, statusIn)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), comparisonPath, comparisonStatusPath, describeError, getTree, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, pullPath, readAnswer, retryStatuses, retrying, statusIn)
 import Dfreview.StandIn (Call (..), answeringPages, asking)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
@@ -201,6 +201,19 @@ spec = do
     it "gives GitHub's path for a comment from its repository and its id, without the number of its issue" $
       map (uncurry issueCommentPath) [("acme/sdk", 42), ("acme/cli", 7)]
         `shouldBe` ["repos/acme/sdk/issues/comments/42", "repos/acme/cli/issues/comments/7"]
+
+  describe "pullPath" $
+    it "gives GitHub's path for a pull request from its repository and its number" $
+      map (uncurry pullPath) [("acme/sdk", 42), ("acme/cli", 7)]
+        `shouldBe` ["repos/acme/sdk/pulls/42", "repos/acme/cli/pulls/7"]
+
+  describe "comparisonPath" $
+    it "gives GitHub's path for a comparison from its repository and its two versions" $
+      comparisonPath "acme/sdk" "v1.0.0...v1.1.0" `shouldBe` "repos/acme/sdk/compare/v1.0.0...v1.1.0"
+
+  describe "comparisonStatusPath" $
+    it "asks for the page of a comparison that lists no file" $
+      comparisonStatusPath "acme/sdk" "v1.0.0" "main" `shouldBe` "repos/acme/sdk/compare/v1.0.0...main?per_page=1&page=2"
 
 -- | The words for the error an answer gives, 'Nothing' when it gives none.
 wordsOf :: Either GhError Value -> Maybe Text

@@ -16,6 +16,7 @@ import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), emptyPlan)
 import Dfreview.Sandbox.Plan.Daml (damlPackages, fetchWords, folderPlan, foldersPlan, packageFiles, packageFolders, withDaml)
+import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand, scriptsRun)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -325,6 +326,14 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       commands [package]
         `shouldBe` [Right ("dpm install 3.7.1", "printf '%s\\n' 'packages:' '  - ./main' > multi-package.yaml && " <> command) | command <- ["cd 'main' && dpm build", "cd 'main' && dpm build && dpm test"]]
 
+    it "runs the scripts of a Daml package on a sandbox, in its folder with the SDK it pins or in a root that is a package itself, and in no root that only lists packages" $ do
+      let project = [("multi-package.yaml", "packages:\n  - ./main\n"), ("main/daml.yaml", "sdk-version: 3.7.1\n")]
+          commands files args = (\run -> (plannedCommand run, snd (T.breakOnEnd "$PATH && " (plannedTest run)))) <$> asked files DamlScript args
+      commands project ["main"] `shouldBe` Right ("cd 'main' && " <> scriptsCommand, "cd 'main' && " <> scriptsRun)
+      snd . T.breakOnEnd " && " . plannedFetch <$> asked project DamlScript ["main"] `shouldBe` Right "dpm install 3.7.1"
+      commands [("daml.yaml", "")] [] `shouldBe` Right (scriptsCommand, scriptsRun)
+      commands project [] `shouldBe` Left "the root of the repository has no readable daml.yaml at the delivered commit, so a run of a package's scripts must name its folder"
+
     it "refuses a run in a folder of a Daml package that it cannot build, or whose daml.yaml it did not read, and one in a root with no Daml project" $ do
       let refused files = asked files DamlTest
       refused [("main/daml.yaml", "sdk-version: 2.10.0\n")] ["main"] `shouldBe` Left "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
@@ -398,6 +407,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       let onLocalnet known env = fmap plannedLocalnet (planQueued known [] target (filesWith (("Cargo.toml", "[package]\n") : env)) (queued CargoTest []){queuedLocalnet = True})
       onLocalnet versions [(".env", "SPLICE_VERSION=0.7.0\n")] `shouldBe` Left "the bot pins no images and compose tree for LocalNet 0.7.0"
       onLocalnet versions{versionsMainnet = ""} [] `shouldBe` Left "the test environment names no LocalNet version to run"
+
+    it "refuses to run the scripts of a Daml package on LocalNet" $
+      planQueued versions ["3.6.3"] target (filesWith [("daml.yaml", "")]) (queued DamlScript []){queuedLocalnet = True}
+        `shouldBe` Left "the scripts of a Daml package run on a Canton sandbox of their own, not on LocalNet"
 
     it "gives a variable of the project the value of a LocalNet variable, before the command" $
       case planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedLocalnet = True, queuedEnv = [("LEDGER_URL", "LOCALNET_APP_PROVIDER_JSON_API_URL")]} of

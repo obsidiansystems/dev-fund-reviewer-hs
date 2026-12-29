@@ -35,7 +35,7 @@ import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
-import Dfreview.Text (firstLine)
+import Dfreview.Text (firstLine, isFence)
 import Dfreview.Trigger.Verify (isVerifyLine)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
@@ -194,9 +194,6 @@ withMentions = go False . T.splitOn "\n"
       | isFence line = (line, []) : go (not inside) rest
       | inside || "<!--" `T.isPrefixOf` T.stripStart line = (line, []) : go inside rest
       | otherwise = (line, mentionsIn line) : go inside rest
-    isFence line =
-      let stripped = T.dropWhile (== ' ') line
-       in T.isPrefixOf "```" stripped || T.isPrefixOf "~~~" stripped
 
 -- | The logins mentioned by @\@login@ outside inline code on one line.
 mentionsIn :: Text -> [Text]

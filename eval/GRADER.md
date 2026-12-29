@@ -91,7 +91,7 @@ mkdir -p sheets/554
 result/bin/dfreview eval sheet blind --run runs/554 --out sheets/554/step1.json
 ```
 
-Open `sheets/554/step1.json`. Judge the delivery as it stood at the cutoff, from the issue up to then and the links of its report. Read the code at the tag or commit that the report names, or else the default branch as it was at the cutoff. The page `https://github.com/<owner>/<repository>/activity` lists the pushes to it with their times. The date of a commit does not say when it reached the branch. A link to `main` shows today's code. If the report was edited after the cutoff, GitHub keeps its earlier text under `edited` at the head of the comment. Add these fields to each entry of `criteria`:
+Open `sheets/554/step1.json`. Judge the delivery as it stood at the cutoff, from the issue up to then and the links of its report. Read the code at the tag or commit that the report names, or else the default branch as it was at the cutoff. The page `https://github.com/<owner>/<repository>/activity` lists the pushes to it with their times. The date of a commit does not say when it reached the branch. A link to `main` shows today's code. A web page outside GitHub has no history, so take what it shows as there at the cutoff, except a part that a source says came later. The date of a page's version, last change or newest data does not say that a part came then. If the report was edited after the cutoff, GitHub keeps its earlier text under `edited` at the head of the comment. Add these fields to each entry of `criteria`:
 
 - `verdict`: `met` when all that the criterion asks for was delivered as written, `partly` when some of it was and some is missing or different, `not_met` when none of it was, and `cannot_verify` when even you cannot decide it from what was there at the cutoff. The report's own word is no proof. A part that you could not check is not missing. When the rest was delivered, the verdict is then `cannot_verify`, not `partly`;
 - `checkable`: `true` when the bot could have checked it from public sources, the delivered code, or its test environment with LocalNet, and `false` otherwise. `sandbox/README.md`, under "A run that needs a node", says what that LocalNet holds;
@@ -125,7 +125,7 @@ Last, write your GitHub login in `grader` and the time you finish in `recordedAt
 result/bin/dfreview eval sheet reveal --step1 sheets/554/step1.json
 ```
 
-If step 1 is not finished, this lists what is missing. Otherwise it prints the hash of step 1. Post that hash in a comment on a public issue or pull request on github.com, for example an issue opened for the measurement in the bot's repository. The reveal reads the comment without a token, so it must be public. Copy the comment's address with Copy link in its menu. It looks like `https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>`.
+If step 1 is not finished, this lists what is missing. Otherwise it prints the hash of step 1. The hash leaves out white space and the order of the fields, so `sha256sum` of the file gives another. Post the printed hash in a comment on a public issue or pull request on github.com, for example an issue opened for the measurement in the bot's repository. The reveal reads the comment without a token, so it must be public. Copy the comment's address with Copy link in its menu. It looks like `https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>`.
 
 Then reveal the bot's lines:
 
@@ -140,23 +140,23 @@ The reveal refuses unless the comment holds the hash and was posted, or last edi
 Open `sheets/554/step2.json`. Each entry of `lines` is one line of the bot's report. Add a `judgment` to each:
 
 - `correct`: what the line says is true of the delivery at the cutoff, and each source it names says it;
-- `wrong`: something in the line is false, or a source does not say what the line claims;
+- `wrong`: something in the line is false, even if it is one word such as `every`, or a source does not say what the line claims. What the line leaves out does not make it wrong;
 - `not_useful`: the line is true, but it tells a reviewer nothing that helps decide the milestone. It scores as correct.
 
 A line without a judgment counts in the total, and not as correct. You may write in `note`. Change nothing else: the scorer refuses a step 2 whose lines changed.
 
-For a verdict line, judge its reason and its sources. If it names a run, such as `a1`, the run's log is `runs/554/logs/a1.log`. You need not hold its verdict to your step 1: the scorer does that.
+For a verdict line, judge its reason and its sources. Do not judge its verdict, since the scorer holds it to your step 1. GitHub shows no line numbers in a report, so find a source such as `line 32 of the delivery report` by its words, which `runs/554/final.md` quotes under "What the sources say". If the line names a run, such as `a1`, the run's log is `runs/554/logs/a1.log`. The number of passed tests is the sum of the totals in the log, less the tests that only printed that they skipped their work.
 
 One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs`):
 
 - A verdict: `{"id": "verdict:A1", "item": "A1", "kind": "verdict", "note": "", "text": "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."}`. Open the source. If the README at the delivered commit shows the command, the line is `correct`.
 - A heads-up, of the kind `verdict` too: `"text": "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."`. It is `correct` if the bot checked what it says it checked and found what it says it found.
-- A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check the first verdict.`, is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a page behind a login, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
+- A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check the first verdict.`, is `not_useful`. Any other "Can't verify" is `correct` if each cause it names is true, such as a page behind a login. Its sources name a cause too, after `not verifiable`. There `needs TestNet, DevNet or MainNet` is false if the step can run on a LocalNet. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
 - An evidence item: `{"id": "evidence:EC-01", "item": "EC-01", "kind": "evidence", "note": "", "text": "Release link: missing. The report does not link the release. Add a link to the release."}`. It is `correct` if the report, up to the cutoff, links no release, and `wrong` if it does. For a real item, its entry in `criteria/evidence-checklist.json` says what the report should contain and what does not count as missing.
 - An evidence item that the bot did not decide: `{"id": "evidence:EC-G1", "item": "EC-G1", "kind": "evidence", "note": "", "text": "The evidence check did not decide these. The delivered version: not decided. The report links acme/widget at what may be a branch, and a branch can change. Name a release."}`. It is `correct` if the report, up to the cutoff, has such a link and names no release, and `wrong` if it names one.
 - An evidence item that the bot found the report need not add: `{"id": "evidence:EC-12", "item": "EC-12", "kind": "evidence", "note": "", "text": "The evidence check found that the report need not add these. One hosted docs entry point: need not be added. Sources: [README.md says it runs](<https://example.test/readme>)."}`. It is `correct` if a source shows that the report gives the item, that it does not count as missing here or that nothing the milestone promises needs it, and `wrong` if none shows any of these.
 - A gate: `{"id": "gate:G1", "item": "G1", "kind": "gate", "note": "", "text": "**Gate one**: Pass. The committee accepted the proposal."}`. It is `correct` if the committee accepted the proposal. A run with a cutoff runs no gates, so only the review of this grant's own milestone has gate lines.
-- A code check: `{"id": "check:b882bf", "kind": "check", "note": "", "text": "Passed checks. **acme/widget.** LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT. MS-LICENSE, a tool rule"}`. It is `correct` if the repository has that file at that commit and GitHub names that license for it.
+- A code check: `{"id": "check:b882bf", "kind": "check", "note": "", "text": "Passed checks. **acme/widget.** LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT. Sources: [acme/widget](<https://github.com/acme/widget/blob/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/LICENSE>). MS-LICENSE, a tool rule"}`. It is `correct` if the repository has that file at that commit and GitHub names that license for it. A short path such as `tests/live.rs` counts as found if a longer path in the repository ends with it. The bot opens links on the day of its run, not at the cutoff, so for `link opens` try the link as it is now.
 
 ## 6. Score
 
@@ -171,10 +171,10 @@ The score stops, and says why, if a run's cutoff is not that of its step 1 or of
 What it prints:
 
 - The first four lines are the held-out evaluation's figures: agreement per criterion, and the sent-back milestones caught. They are not the Milestone 1 score.
-- `Milestone 1: <correct> of <total> correct`, and whether that meets the 85.0% bar. The total is every line of the milestones that count. A verdict line is correct when you judged it `correct` or `not_useful` and its verdict agrees with your step 1. Any other line is correct when you judged it `correct` or `not_useful`. A criterion that the bot gave no verdict counts as one wrong verdict line. The bar is met when `correct * 100 >= total * 85`.
+- `Milestone 1: <correct> of <total> correct`, and whether that meets the 85.0% bar. The total is every line of the milestones that count. A verdict line is correct when you judged it `correct` or `not_useful` and its verdict agrees with your step 1. Any other line is correct when you judged it `correct` or `not_useful`. A criterion that the bot gave no verdict counts as one wrong verdict line. The bar is met when `correct * 100 >= total * 85`. The two lines under it say the same of the verdict lines alone and of the other lines alone.
 - `measurement: ...: enough for the Milestone 1 row`, or `not enough`, with each reason under it: the own milestone missing, too few milestones of other grants or with LocalNet steps, milestones that do not count and why, milestones without step 2, no draw yet. The teams make the draw (`eval/METHOD.md`, sections 3 to 5), and you can grade before it. When it is made, score again with `DFREVIEW_ROOT` set to the folder of a newer checkout, since the program reads `eval/heldout.json` as it was at the commit you built.
 
-`summary.json` holds the same. Under `m1` it also gives the verdict lines alone and the other lines alone; `barsDiverge` is `true` when the three readings disagree on the bar.
+`summary.json` holds the same. Under `m1`, `barsDiverge` is `true` when the three readings disagree on the bar.
 
 ## This grant's own milestone
 

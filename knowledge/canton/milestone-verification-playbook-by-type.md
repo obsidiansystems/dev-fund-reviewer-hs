@@ -15,12 +15,12 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 
 ## 2. Checks for every delivery
 
-1. Map AC to evidence, one row per AC bullet. A row with no artifact is "missing".
+1. Map AC to evidence, one row per AC bullet. A row with no artifact in the report is not missing yet: look for it where it would stand.
 2. Read the AC literally. "PR submitted" is not "PR merged". "MainNet or TestNet" means TestNet is enough [#438]. Reviewers passed a delivery meeting the literal wording (PR opened) and said future AC would be stricter, "e.g. merge of a PR" [#286]. When the AC required merges, they waited for them [#529, #287].
 3. Open every link logged out. Check that it resolves; that it points to the right repo (GitHub autolinks bare `#N` to the current repo, which produced wrong-repo links [#287]); that content matches the claim; that listed files exist (a file the report cited was absent [#446]).
-4. Dates: release or publish date on or before the delivery comment and the deadline. A tag with no release has no date of GitHub's own.
+4. Dates: release or publish date on or before the day of the delivery report. A tag with no release has no date of GitHub's own.
 5. Access: private LMS links stalled review until fixed [#200]. Repos under a personal account drew a "make a github org" recommendation, not a blocker [#446].
-6. Third-party comments: who posts, are they affiliated, did they post commands and outputs or only praise?
+6. Third-party comments: who posts, and did they post commands and outputs or only praise? Whether they are affiliated is not assessed.
 
 ## 3. Playbook by type
 
@@ -38,7 +38,7 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
   - Packages: `splice-api-token-{metadata,holding,transfer-instruction,allocation,allocation-request,allocation-instruction}-v1`. V2 packages exist for all but metadata and are being validated on a temporary Token Standard V2 DevNet. [https://github.com/canton-network/splice/tree/main/token-standard]
   - `HoldingView`: `owner`, `instrumentId` (`admin`, `id`), `amount`, `lock`, `meta`. [https://github.com/canton-network/splice/blob/main/token-standard/splice-api-token-holding-v1/daml/Splice/Api/Token/HoldingV1.daml]
   - Look for `interface instance` declarations and data-dependencies on these packages.
-- **Accepted evidence:** reviewer-reproduced build and test output. Green CI on the tagged commit is the team's own CI (MS-CI), which shows which named jobs ran and never supports `met`.
+- **Accepted evidence:** reviewer-reproduced build and test output. Green CI on the tagged commit is the team's own CI (MS-CI), which shows which named jobs ran and alone supports no `met`.
 - **Can't verify? Ask for:** tag or SHA, and a CI log showing node-dependent tests actually ran.
 
 ### 3.2 SDK or package publish (npm, crates.io, Go, PyPI, VS Code Marketplace, model hubs)
@@ -61,7 +61,7 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 - **Can't verify? Ask for:** a reviewer account or demo video, plus update IDs from the claimed network.
 
 ### 3.4 On-chain usage, traffic or transaction counts
-- Usage numbers (users, transactions, traffic, downloads) are not assessed by the agent. Record the report line that states them as REPORT_TEXT, and give the item `cannot_verify` with USAGE_OR_AFFILIATION, citing that line, when the number is what the item is about.
+- Usage numbers (users, transactions, traffic, downloads) are not assessed by the agent. Record the report line that states them as REPORT_TEXT, and give the item `cannot_verify` with USAGE_OR_AFFILIATION, citing that line, when the number is what the item is about and the report's own number is not below the one it asks for.
 - You may still confirm that update IDs and parties cited as evidence exist, on which network and when: `GET /v2/updates/{update_id}`, then `GET /v0/events/{update_id}` for a private transaction (verdict only). [https://github.com/canton-network/splice/blob/main/apps/scan/src/main/openapi/scan.yaml]
 
 ### 3.5 Integration with another product, upstream contribution or CIP
@@ -85,7 +85,7 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 
 ### 3.8 Community or adoption
 - **A good report names each adopter**, gives their repository or public announcement, and has each adopter confirm on the issue.
-- **Counts of users, adopters or apps are usage numbers:** list them for a person (see 3.4).
+- **Counts of users are usage numbers** (see 3.4). A count of named adopters or apps is not one: look each up in its own repository, pull requests or pages and in the comments on the issue.
 - **About user counts:** platform accounts are not Canton parties; a wallet link without a signature challenge is self-asserted, not proof of control [#220].
 - **Failures found:** endorsements without usage detail [#272].
 - **Can't verify? Ask for:** a statement from the adopter on the issue, or a public commit or release by the adopter.
@@ -98,7 +98,7 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 ### 3.10 Maintenance
 - **A good report has:** the period, a line per committed SLA (green CI, open vulnerabilities, patch times, dependency bumps, PR response times), links to releases and PRs.
 - **How reviewers checked:** approved annual maintenance quarterly, splitting the milestone into 2a–2d [#464]; a quarter was accepted after the previous one was documented [#648]. AC items to check: "No new features, no roadmap work, no API surface changes" [#464]; release-note funding tags where required [#421].
-- **Can't verify? Do this:** recompute response times from PR timestamps with `gh`.
+- **Can't verify? Do this:** recompute response times from the times on the pages of the pull requests, read with `read_page`.
 
 ### 3.11 Client library or SDK
 - **Each named behaviour:** a behaviour an item names (compression, a circuit breaker, connection pooling, a heartbeat, a graceful shutdown) is traced on each transport the item names, in the code path that provides it, to what that path does in the case the behaviour is for, and held to `ledger-api-clients.md` for a Ledger API client and to the project's own README and docs. A function, type or setting of that name is not the behaviour.

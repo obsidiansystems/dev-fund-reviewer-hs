@@ -430,6 +430,14 @@ spec = do
       (targetSha target, targetHow target) `shouldBe` (suiteSha, "version 1.2.0 named in the delivery report")
       (targetSha guessed, checkStatus refCheck) `shouldBe` (pushedSha, Unverified)
 
+    it "links the code it takes as delivered, or the repository when no commit of it could be read" $ do
+      (_, cited) <- stating "" (commitAt "2026-01-02T00:00:00Z")
+      (_, guessed) <- stating "" (404, Null)
+      ((_, unknown), _) <- asking (const (404, Null)) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] "" [])
+      (_, failed) <- stating "" (500, Null)
+      map checkUrl [cited, guessed, unknown, failed]
+        `shouldBe` map (Just . ("https://github.com/acme/widget" <>)) ["/tree/" <> suiteSha, "/tree/" <> pushedSha, "", ""]
+
     it "fails the check for a tag the report cites that the repository does not have, though a version the report says is published has a commit after the report" $ do
       (_, refCheck) <- stating "Released v1.3.0. " (commitAt "2026-01-06T00:00:00Z")
       outcome refCheck `shouldBe` (Fail, "The delivery report names tag v1.3.0, which acme/widget does not have.")

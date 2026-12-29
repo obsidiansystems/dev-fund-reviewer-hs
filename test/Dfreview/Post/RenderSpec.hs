@@ -20,7 +20,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
-import Dfreview.Post.Render.Checks (checkWords)
+import Dfreview.Post.Render.Checks (checkSources, checkWords)
 import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
@@ -123,7 +123,7 @@ start =
 checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
-    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextOthers = [], contextTargets = []}
+    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextEarlier = [], contextOthers = [], contextTargets = []}
     , checksUnlinked = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
@@ -376,8 +376,8 @@ spec = do
         renderComment (review Open []){reviewEvidence = Just asked{evidenceStop = False}, reviewAssess = Just skipped{assessSpend = Spend [(costing 0.5){passCostName = "investigate"}]}} (rechecked [])
           `shouldSatisfy` T.isInfixOf "\n> Model: `claude-opus-5-5` for the evidence check, the AI review did not finish."
 
-      it "says that a new review starts when the report changes or on `/verify`" $
-        afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the report changes, or on `/verify`."]
+      it "says that a new review starts when the grantee posts or edits a delivery report or on `/verify`" $
+        afterwards Open [] [report "Delivered."] `shouldBe` ["The bot starts a new review when the grantee posts or edits a delivery report, or on `/verify`."]
 
       it "says who can start a new review on a closed issue" $ do
         afterwards Closed [] [report "Delivered."]
@@ -486,6 +486,11 @@ spec = do
       withMap (Just unfinished) [] [undecided "A1"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map did not finish; criteria without a decision are left to the review."
 
+    it "says over the gates what they show, and that none stops the review" $
+      renderComment (review Open verdicts) (rechecked verdicts)
+        `shouldSatisfy` T.isInfixOf
+          "### Gates\n\nThese gates show where the milestone stands in the committee's process. Each gate reports a result. No gate stops the review.\n\n- `"
+
     it "says that a measurement with a cutoff runs no gates" $ do
       let measured = (review Open verdicts){reviewStart = start{startAsOf = Just at}, reviewChecks = (checks Open){checksGates = []}}
       renderComment measured (rechecked verdicts)
@@ -563,6 +568,7 @@ spec = do
           followed step = renderComment (review Open verdicts){reviewChecks = reported, reviewInvestigate = Just (investigated step)} (rechecked verdicts)
       followed (TextAtRef "example/repo" "docs/`run`\n.md" 12 12)
         `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing `docs/'run' .md` line 12, with no network:"
+      followed (TextAtRef "example/repo" "docs/guide.pdf" 12 12) `shouldSatisfy` T.isInfixOf "citing `docs/guide.pdf` line 12 of its text, with no network:"
       followed (ReportText 0 3 3) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the delivery report, with no network:"
       followed (ReportText 7 1 1) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the grantee's later comment of 2026-01-01, with no network:"
       followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"
@@ -582,6 +588,18 @@ spec = do
         `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for the whole grant, so they apply here, at its last milestone: A1 and A2.\n\nThe proposal sets these criteria for another milestone, so they are not judged here:\n\n- D9"
       proposing openProposal `shouldSatisfy` (not . T.isInfixOf "so they apply here")
       proposing openProposal `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:\n\n- D9"
+
+    it "says that no criterion is judged and why when none could be read, with each note ended as a sentence, and no such thing beside criteria" $ do
+      let noted criteria =
+            specification
+              { specCriteria = criteria
+              , specNotJudged = []
+              , specNotes = ["The proposal's section for Milestone 1 has no list or table of criteria.", "proposals/acme.md was renamed to proposals/acme-sdk.md, so the text at its new path is read"]
+              }
+          commentOn spec' = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = spec'}}} (rechecked [])
+      commentOn (noted [])
+        `shouldSatisfy` T.isInfixOf "### Criteria\n\nNo criterion is judged. The proposal's section for Milestone 1 has no list or table of criteria. proposals/acme.md was renamed to proposals/acme-sdk.md, so the text at its new path is read.\n\n### Findings"
+      commentOn (noted [criterion "A1" "The tool runs;"]) `shouldSatisfy` T.isInfixOf "### Criteria\n\n- `"
 
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
@@ -689,15 +707,19 @@ spec = do
       let championless reviewed = renderComment reviewed{reviewStart = start{startChampions = []}} (rechecked verdicts)
       championless (unreadReview ["outsider"])
         `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+      championless (unreadReview [])
+        `shouldSatisfy` T.isInfixOf " a listed reviewer can link its author to the grant and start the review with `/verify @login`.\n"
       championless (review Open verdicts)
         `shouldSatisfy` T.isInfixOf " A listed reviewer can continue the review without these with `/verify`.\n"
 
-    it "says that no report was found, and names no account, when nobody posted one" $ do
+    it "says that no report was found, how a listed reviewer has a shorter comment read, and names no account, when nobody posted one" $ do
       unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
       unread []
         `shouldSatisfy` T.isInfixOf
-          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
+          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. When a comment with a link is the delivery, \
+          \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
+      checkPublish 12 [] (unread []) Nothing `shouldBe` []
 
     it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
       let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
@@ -773,7 +795,7 @@ spec = do
           noResult = "The test host gave no result."
           early = "The AI review stopped early (time limit). A criterion it did not reach is Can't verify."
           untested = noResult <> " This review built and tested nothing of the delivered code."
-          again = "The bot starts a new review when the report changes, or on `/verify`."
+          again = "The bot starts a new review when the grantee posts or edits a delivery report, or on `/verify`."
       noticesOf (Just "time limit") (Just noResult) `shouldBe` [early, untested, again]
       noticesOf (Just "time limit") Nothing `shouldBe` [early, again]
       noticesOf Nothing (Just noResult) `shouldBe` [untested, again]
@@ -795,6 +817,17 @@ spec = do
     it "names the repository of a finding on its CI or on the settings its README names, whose words leave it out, and of no other finding" $
       [checkWords (check Map.empty rule Fail "acme/sdk" "The words of the finding.") | rule <- ["MS-CI", "MS-NAMES", "MS-REF"]]
         `shouldBe` ["**acme/sdk.** The words of the finding. MS-CI, a tool rule", "**acme/sdk.** The words of the finding. MS-NAMES, a tool rule", "The words of the finding. MS-REF, a tool rule"]
+
+    it "links the page where a reader can see what a check found, and shows the address a check is about as code alone" $ do
+      let page = "https://github.com/acme/sdk/blob/abc123/LICENSE"
+          line status subject = checkWords (check Map.empty "MS-LICENSE" status subject "GitHub reads it as MIT."){checkUrl = Just page}
+          linked = "GitHub reads it as MIT. Sources: [acme/sdk](<" <> page <> ">). MS-LICENSE, a tool rule"
+      map (`line` "acme/sdk") [Fail, Unverified, Pass] `shouldBe` [linked, "**acme/sdk.** " <> linked, "**acme/sdk.** " <> linked]
+      map (`line` page) [Fail, Unverified, Pass] `shouldBe` replicate 3 ("**`" <> page <> "`.** GitHub reads it as MIT. MS-LICENSE, a tool rule")
+      checkWords (check Map.empty "MS-CI" Fail "acme/sdk" "The build fails."){checkUrl = Just page}
+        `shouldBe` ("**acme/sdk.** The build fails. Sources: [acme/sdk](<" <> page <> ">). MS-CI, a tool rule")
+      map checkWords (deliveryCheck [] [report "Delivered."])
+        `shouldBe` ["**Delivery report.** 1 delivery comment by grantee-one, first on 2026-01-01. Sources: [Delivery report](<https://example.test/issues/12#issuecomment-5>). MS-DELIVERY, a tool rule"]
 
   describe "droppedWords" $
     it "names the sources cited for a dropped item, and says first that a source changed where the second read did not confirm every claim" $ do
@@ -861,6 +894,27 @@ spec = do
       body `shouldSatisfy` T.isInfixOf ("The committee accepted the proposal. Sources: [proposal PR](<" <> page <> ">); board.\n")
       linkProblems (allowedLinks reviewed (rechecked [])) body `shouldBe` []
       linkProblems (allowedLinks unread (rechecked [])) body `shouldSatisfy` (not . null)
+
+  describe "checkSources" $ do
+    it "are none for a link that the report writes without its scheme" $
+      concatMap (\address -> checkSources (check Map.empty "MS-EVIDENCE" Unverified address "The page could not be read."){checkUrl = Just address}) ["docs/guide.md", "github.com/acme/sdk"]
+        `shouldBe` []
+
+    it "are none for a link with a word before its address, since the page that answered may be anyone's" $
+      checkSources (check Map.empty "MS-EVIDENCE" Pass "GET https://acme.example/demo" "link opens"){checkUrl = Just "https://other.example/page"}
+        `shouldBe` []
+
+    it "are what the check's line links, and the posting policy allows them only when a code check of the review names them" $ do
+      let unread = review Open []
+          page = "https://github.com/acme/sdk/blob/abc123/LICENSE"
+          licensed = (check Map.empty "MS-LICENSE" Pass "acme/sdk" "GitHub reads it as MIT."){checkUrl = Just page}
+          reviewed = unread{reviewChecks = (checks Open){checksChecks = [licensed, licensed{checkUrl = Just "https://www.npmjs.com/package/@acme/sdk/v/1.0.0"}]}}
+          body = wholeComment reviewed (rechecked [])
+      checkSources licensed `shouldBe` [("acme/sdk", Just page)]
+      linkProblems (allowedLinks reviewed (rechecked [])) body `shouldBe` []
+      linkProblems (allowedLinks unread (rechecked [])) body `shouldSatisfy` (not . null)
+      -- a check about the address, such as one of a link in the report, allows no link to it
+      linkProblems (allowedLinks unread{reviewChecks = (checks Open){checksChecks = [licensed{checkSubject = page}]}} (rechecked [])) body `shouldSatisfy` (not . null)
 
   describe "a claim that the review could not verify" $
     it "names its reason in words, without the reason's code or the searches" $ do

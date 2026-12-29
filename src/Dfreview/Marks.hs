@@ -36,7 +36,7 @@ import Dfreview.Json (enumOptions)
 import Dfreview.Marks.Command (Mark (..))
 import Dfreview.People (isReviewer, isTeamStaff)
 import Dfreview.Regex (Regex, capture, regex)
-import Dfreview.Text (linesOf)
+import Dfreview.Text (isFence, linesOf)
 import Dfreview.Types.People (People)
 import GHC.Generics (Generic)
 
@@ -125,11 +125,6 @@ data Scan = Scan
   , scanFence :: Bool
   , scanSeen :: Set Text
   }
-
-isFence :: Text -> Bool
-isFence line =
-  let stripped = T.dropWhile (== ' ') line
-   in T.isPrefixOf "```" stripped || T.isPrefixOf "~~~" stripped
 
 -- | The id that leads a list item or a table row of the comment.
 leadingId :: Text -> Maybe Text

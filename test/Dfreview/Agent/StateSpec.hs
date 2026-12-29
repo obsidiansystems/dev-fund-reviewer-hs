@@ -5,15 +5,18 @@ module Dfreview.Agent.StateSpec (spec) where
 
 import Control.Monad (void)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.State
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as MS
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Verify.Claims.Common (verified)
 import Dfreview.Verify.Sources (Facts (..))
 import Test.Hspec
 
@@ -29,6 +32,20 @@ spec = do
       let dropping item cited = DroppedAsk{droppedItem = item, droppedClaims = [cited]}
           state = dropAsk (dropping "EC-06" "bbb222") emptyState'{agentDropped = [dropping "EC-06" "aaa111", dropping "EC-12" "aaa111"]}
        in agentDropped state `shouldBe` [dropping "EC-06" "bbb222", dropping "EC-12" "aaa111"]
+
+  describe "takeOver" $
+    it "starts from the claims and the verdicts of an earlier pass, and lets each page that its claims quote be opened" $ do
+      let claimed input = verified input Web Stated "what code read there" Nothing []
+          claims = [claimed (UrlText "https://docs.acme.dev/guide" "Install with npm."), claimed (RunResult "a1")]
+          state = takeOver claims [verdictOf "D1"] emptyState'
+      agentClaims state `shouldBe` Map.fromList [(claimId claim, claim) | claim <- claims]
+      agentVerdicts state `shouldBe` Map.singleton "D1" (verdictOf "D1")
+      agentAddresses state `shouldBe` Set.singleton "https://docs.acme.dev/guide"
+
+  describe "addAddresses" $
+    it "keeps the addresses that were given before" $
+      let state = addAddresses ["https://docs.acme.dev/next"] (addAddresses ["https://docs.acme.dev/guide"] emptyState')
+       in agentAddresses state `shouldBe` Set.fromList ["https://docs.acme.dev/guide", "https://docs.acme.dev/next"]
 
   describe "setVerdict and reviseVerdict" $ do
     it "records a verdict by item" $
@@ -60,7 +77,7 @@ emptyState' = emptyState noSources noFacts True
 noFacts :: Facts
 noFacts =
   Facts
-    { factsContext = Context issue emptySpec [] [] [] []
+    { factsContext = Context issue emptySpec [] [] [] [] []
     , factsChecks = []
     , factsRuns = []
     , factsThirdParties = ThirdParties [] [] []

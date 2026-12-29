@@ -10,11 +10,11 @@ Twelve past milestones of other grants are set aside for this, the category `bac
 
 Each review ran with the model and the test environment, in the mode `measure`. That mode posts nothing and goes on where a normal review stops for missing evidence. The gates were left out, since they read the issue as it is now. Each review read the issue as it stood at the first delivery comment, so it could not see what the reviewers wrote later. The pages that a report links were read as they were on the day of the run.
 
-The first round covered all twelve. The second round ran five of them again with the repairs. On 388 it showed that the bot had read a commit seven weeks older than the report, so that was repaired too and 388 ran twice more.
+The first round covered all twelve. The second round ran five of them again with the repairs. On 388 it showed that the bot had read a commit seven weeks older than the report, so that was repaired too and 388 ran twice more. The third round ran all twelve. After the repairs that came from it, 221, 274, 313, 388, 446 and 539 ran again. The new comments asked for more repairs, so 221, 274 and 446 ran once more, and at last 221 alone. The table of this round gives the last run of each issue. The comments on the other six were written without most of these repairs.
 
 ## How the comments were read
 
-A session of a language model held each comment against the issue, the code and pages that the review had recorded, the logs of its runs and what the reviewers had written. A second session saw these judgements. It judged again each verdict, each finding, each line called wrong or not useful and at least one in three of the others, and its word stands.
+A session of a language model held each comment against the issue, the code and pages that the review had recorded, the logs of its runs and what the reviewers had written. A second session saw these judgements. It judged again each verdict, each finding, each line called wrong or not useful and at least one in three of the others, and its word stands. In the last runs on 221, 274 and 446 a line that had not changed kept its earlier judgement.
 
 - A step is something that a reviewer did or asked for on the issue. It is covered when the comment gives the same fact or asks for the same thing.
 - A line of the comment is right when the sources bear out all of it. One wrong half makes the whole line wrong. A line that is true and tells a reviewer nothing new is not useful.
@@ -48,7 +48,7 @@ The next table sets what a reader of each comment would have taken from it besid
 |---|---|---|
 | 221 | No item met in full | A page is read without its scripts, the API needs a key and push notifications need a phone |
 | 274 | Three of fourteen items met, and evidence called incomplete | Go tests that need Docker counted as failed, and two items that only repeat the Fund's template counted as items without evidence |
-| 313 | Seven of ten items met | The other three rest on who uses the kit, which a review does not judge |
+| 313 | Seven of ten items met | The other three rest on who uses the kit, which the review did not judge then |
 | 388 | Nothing could be verified | The report links the project's site and no repository, so no code was read |
 | 446 | The same gaps in the documents and the proof | It did not say that the project's own Daml build fails |
 | 478 | The same reason to send it back, a promised package that is not on npm | Six verdicts were too strict, since the report names no commit |
@@ -82,6 +82,43 @@ The program of this round held the repairs below but those that came from what i
 | 539 | The project's script passes all of its 19 tests on a sandbox. A normal review would still stop, since the report links no log of them |
 | 554 | The reasons to send it back are the same. One test failed because the review gave it the wrong kind of synchronizer ID |
 
+## The third round
+
+| Issue | The reviewers | Steps | Covered | In part | Not covered | Lines | Right | Wrong | Not useful |
+|---|---|---|---|---|---|---|---|---|---|
+| 221 | accepted | 5 | 0 | 5 | 0 | 47 | 44 | 2 | 1 |
+| 274 | accepted | 6 | 0 | 5 | 1 | 88 | 87 | 1 | 0 |
+| 313 | accepted | 6 | 2 | 1 | 3 | 35 | 33 | 2 | 0 |
+| 388 | sent back | 6 | 2 | 1 | 3 | 28 | 27 | 0 | 1 |
+| 446 | sent back | 19 | 5 | 3 | 11 | 25 | 23 | 2 | 0 |
+| 478 | sent back | 9 | 3 | 4 | 2 | 67 | 65 | 2 | 0 |
+| 538 | accepted | 4 | 3 | 0 | 1 | 31 | 29 | 1 | 1 |
+| 539 | accepted | 4 | 4 | 0 | 0 | 26 | 26 | 0 | 0 |
+| 554 | sent back | 9 | 8 | 0 | 1 | 53 | 46 | 1 | 6 |
+| 555 | accepted | 5 | 2 | 1 | 2 | 59 | 55 | 2 | 2 |
+| 558 | accepted | 4 | 2 | 0 | 2 | 34 | 32 | 0 | 2 |
+| 789 | sent back | 4 | 0 | 2 | 2 | 31 | 29 | 1 | 1 |
+| All | | 81 | 31 | 22 | 28 | 524 | 496 | 14 | 14 |
+
+Of the 102 verdicts among these lines 94 were right and 8 were wrong. Two of the wrong ones, both on 478, read `Met` and `Can't verify` where `Partly met` was right. In the other six only a part of the reason was wrong. Of the 28 steps that were not covered, 11 came after the first delivery comment and 4 need a live service or a person. The other 13 are gaps of the bot. It missed 7 of them, and 6 are things that it does not do.
+
+In nine of the twelve the evidence check found something missing that stops a normal review. The reviewers accepted four of these, 221, 538, 539 and 555.
+
+| Issue | What changed for a reader of the comment |
+|---|---|
+| 221 | No item is met in full, as before. Five read `Partly met` for parts that the report itself calls missing or different, such as holder distribution and the calls a minute of the free tier. The others read `Can't verify`, each with its cause, such as an API key or a phone. The item on the SDK no longer reads `Not met`, and its reason says that npm lists no such package |
+| 274 | Five of fourteen items are met, where the second round had seven. The comment names what falls short of the words of three items. One of the listed examples uses generated types where two are asked for, the upgrade playbook has no step for a new Daml-LF version, and the report itself says that the dApp client does not follow the current CIP-0103. For the first two `Met` could be defended too. On the third the comment leaves out that the report puts this work outside the grant |
+| 313 | Seven of ten items are met, as in the first round. The reason on an outside adapter says that its page shows less than the report names, which is not so, and another reason does not say that it was the review that ran nothing on TestNet |
+| 388 | The items on `token create`, `token mint` and `token transfer` read `Can't verify`, and each reason says that the review did not run the command on LocalNet. The two tests that had failed because of the review's own image pass now. One test still fails, most likely because the run has no Docker, and the reasons that name this test do not say so |
+| 446 | The comment says that `withdraw` and `cancel` refuse by default the streams that `create` makes, that the review's own Daml build lacked a file and which script fetches it, and that the integration guide reads a field that `createStream` does not return |
+| 478 | The missing package reads `Not met` again, since an earlier version is no part of it, and a type error in a test file no longer lowers the item on monitoring adapters. It still counts against the item on bundle size, which reads `Can't verify` though the review's own run of the size check passed. The item on log events reads `Met`, though two others say that one of the phases has no event |
+| 538 | The ask for documents on a site is taken back, with its sources. The comment names the two steps of the prototype that the review did not run |
+| 539 | All five items are met, by runs in memory and on a sandbox. A normal review would still stop, since the report links no log of the project's script |
+| 554 | The comment names a gap in the WebSocket client. It also says that errors there never retry, which is not so. The test that had failed because of the review's own synchronizer ID passes, since the run no longer gets that ID |
+| 555 | One of the four items is met, as in the first round, though the reviewers accepted the milestone. The comment says that the generator decodes packages with its own Rust code, and not with the library that the item names. It does not say that a document of the project calls this a departure from the proposal, to be raised with the committee |
+| 558 | The comment names the version of Splice that the release pins, and says that GitHub names no license for the repository |
+| 789 | The tool and the libraries are met, since the modules that the proposal calls optional no longer count against them. The comment says that the Daml code was neither built nor tested. It also says that both repositories hold the `dpm` steps and the composition of modules, and only one of them does |
+
 ## What was wrong, and what was changed for it
 
 | What was wrong | Issues | What was changed |
@@ -91,7 +128,7 @@ The program of this round held the repairs below but those that came from what i
 | The bot passed over a line with a link between two lines that it cited, and called the item bare of evidence | 274 | The lines between count too |
 | A report that links only the project's GitHub Pages site had no delivered repository | 388 | The repository that publishes the site is taken |
 | The bot read only the newest hundred entries of GitHub's record of pushes, and took a commit seven weeks older than the report | 388 | The record is read back to the report, up to a thousand entries |
-| An item that asks for a flow on LocalNet was met from its code alone | 388 | It needs a run, a log or an update ID that shows the flow there |
+| An item that asks for a flow on LocalNet was met from its code alone | 388 | It needed a run, a log or an update ID that shows the flow there. Since the last round only an item that asks that something happened needs one, and a command is judged by its code |
 | A reason said that a step did not run, and not that it was the review that did not run it | 274, 388 | Each pass is told to say who did not run it |
 | Go tests were counted by package | 274 | Each test prints a line and is counted |
 | Two tests failed only in the review's own image, whose basic tools were one program that goes by its name | 388 | After these runs each tool was made a program of its own |
@@ -101,12 +138,12 @@ The program of this round held the repairs below but those that came from what i
 | A milestone without an audit was asked who its auditor is | 446 | Only a named audit asks for one |
 | The line on a release named the reviewed commit, which was another version | 789 | It names the repository alone |
 | Code could not decide an item of the evidence check that can stop a review, and the comment was silent about it | 274, 313, 388, 538, 539 | The comment lists each such item with what to give |
-| A verdict was `Not met` only because the report was silent | 554 | The silence alone gives `Can't verify` |
-| Something that a page shows by a script was called missing | 221 | What the report says of such a page was not seen, and is not missing |
+| A verdict was `Not met` only because the report was silent | 554 | The silence alone gave `Can't verify`. Since the last round the bot looks where the item would stand, and what it does not find there is missing |
+| Something that a page shows by a script was called missing | 221 | What the report says of such a page was not seen, and is not missing. Since the last round it is missing when the text of the page gives what stands beside it and not even its name |
 | The failed build of an example's test lowered an item that does not ask for it | 478 | A failed part, or a failed test file, counts only for the items that ask for a build, for tests or for that part |
 | A limit that the report or a source states was left out of a verdict | 539, 554, 558 | The reason names it |
 | What the work has in place of an item was not looked for | 478 | The reason names both |
-| An earlier version of a package counted as a part of the promised one | 478 | It is no part of it |
+| An earlier version of a package counted as a part of the promised one | 478 | It was no part of it. Since the last round an earlier form of what the item asks for is some of it |
 | A script of the repository ran before anything was built | 539 | It runs after the project's build |
 | A script found no `dpm`, though the repository holds Daml packages in folders | 313, 446 | It has the Daml SDK that a package pins |
 | `dpm build` in the root of a project with several packages stopped, since the SDK that it pins wants `--all` there | 539 | The run takes `--all`, and the review's own run shows it |
@@ -114,18 +151,45 @@ The program of this round held the repairs below but those that came from what i
 | A reason said that tests skipped for want of a party, though the run had been given one | 554 | The passes that read the logs see the variables of each run |
 | `dpm test` ended with exit 0 and no count, and that read like passed tests | 388 | The line says that no test was counted |
 | Only the first line of a failed Go test's message was quoted | 388 | The further lines of the message are quoted too, and the heading says that the test environment does not provide Docker |
+| An item that asks for a command was met from the command's code, though no run showed what it does on a ledger | 388 | The rule on flows named such a command too. Since the last round the command is judged by its code again, followed up to the request that it sends, and the reason says what the review did not run |
+| A verdict was raised to `Met` because the items beside it were met | 388 | The last pass is told that this is no ground for it |
+| A fact lowered two items and left a third one that cites the same claim | 478 | The answer to a changed verdict names the other items that cite it |
+| A reason said that no Daml build ran, though the review's own build had run and failed | 446 | Each pass is told that a run that failed did run |
+| A reason said that a page shows no date, though only the title and the channel of its video had been read | 274 | It says that the review did not see it, and the line on a link to a recording says that too |
+| A reason took the teams of the report for apps | 274 | The first pass is told to say when a source counts something else than the item. The last run on 274 did so in one of two reasons |
+| A reason passed over a guide that the code contradicts | 274, 446 | It says where the two disagree |
+| A reason said `never`, `no`, `only` or `both` where its claims showed less | 221, 446, 554, 789 | Such a word needs claims that show each case |
+| `A private repository` was given as the cause, though the report names no repository | 221 | The words are `no repository that the review can read` |
+| A reason blamed a missing repository, though a key would have shown the item | 221 | The bot is told when each of the two causes fits |
+| A reason was lost at the final check, since a quote held the time at which the page was read | 221 | The first and the last pass are told to quote no words that change with each read |
+| The last pass lowered six verdicts because the pages were read after the report | 221 | What a web page shows counts as there on the day of the report, unless a source dates it later |
+| The bot had found no such package on npm, and no claim could say so | 221 | The claim on a version of a package can say that the registry lists none |
+| An example did not count since the report calls it reworked | 274 | What was there before the grant counts too, unless the item asks to add or to change it, and the reason says so |
+| An open question was shown as a heads-up | 274 | What the review could not read or run is `Can't verify` |
+| A linked CI run of a merged pull request was a major finding, though the linked run of the delivered commit had passed | 555 | It is left to a person |
+| A reason said that a published crate failed to build, though Cargo had left it out since it holds no library | 555 | The run names such a crate, and the target of a crate that did not compile |
+| The comment did not say what is unclear in an item that code could not decide, nor which asks the model had dropped | 274, 313, 388, 446, 538, 789 | It says both, the dropped asks with their sources |
+| The report links a page as the proof of an item, and the evidence check still asked for it | 221 | The evidence check is told that the line with that link counts. The last run on 221 did not follow this |
+| The line on the project's CI named the two checks of thirty that failed and none of the others, and a commit taken by guess did not name its branch | 388, 539 | The line also names up to eight of the others, and the head of the comment names the branch |
+| The comment said that the review cannot tell whether a link goes to a branch or to a tag, though its own head names the branch | 538 | The line says that the link may go to a branch, and that a branch can change |
+| The codes that colour a terminal took up room in the quote of a test log, which then held under 1,000 characters | 446, 478 | The codes go before the quote is cut to 1,500 |
 
 ## What stays open
 
 - **Steps on a node without a log.** The evidence check asks for a log or a CI run when the report describes such steps, and stops the review without one. Issues 538, 539 and 555 were accepted without it. Question 9 to the committee covers this.
-- **Who uses a product.** The review does not judge whether an account belongs to an outside team, so an item on use by others stays `Can't verify`.
-- **Live services, devices and scripts of a page.** They stay with the reviewer. The comment names what is missing to check them.
+- **Who uses a product.** The review does not judge whether an account belongs to an outside team. Since the last round an item on use by a named project or team is judged all the same, by that party's own repository, pull requests and pages and by the comments that other accounts posted before the report, each at its word, and the reason says that the review did not check who owns the account. A comment alone supports no `Met`. Numbers of users stay `Can't verify`, unless the report's own number is below the one asked for.
+- **Live services, devices and scripts of a page.** Since the last round the page of a live service can show that it is there. How it behaves, what needs a device and what a page shows by a script stay with the reviewer, and the comment names what is missing to check them.
+- **Pages of the team.** In these rounds a page that the team controls was only the team's word, and that alone supported no `Met`. On 221 the reviewers opened two such pages and accepted the milestone, while no item that rests on such a page could read `Met` in the comment. Since the last round the model can cite a page that is itself what an item asks for as words that the bot read there on the day of the review (`DELIVERED_PAGE`), and that can support `Met`.
 - **Files that the report names.** The bot looks whether each of them is there and does not read them all. On 388 it did not read the one in which a reviewer found why the mint failed, and does not say so.
-- **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages. It does not start `dpm sandbox` and `dpm script` by hand, make a new app from a template or run an installer from a release.
+- **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages, and since the third round also the scripts of a Daml package on a Canton sandbox. It does not make a new app from a template or run an installer from a release.
 - **Numbers and prices.** The comment gives the number that a milestone asks for and the number found. It does not work out what part of an amount is due.
-- **A change against the approved proposal.** On 555 the generator decodes packages in Rust, where the proposal chose a helper on the JVM. The comment quotes both and does not say that they differ.
+- **Asks that the model drops.** The comment lists them with their sources and does not say why. On 446 it dropped two that reviewers made later, on hosted documents and on the security review.
+- **A proof on the line of another item.** On 221 the evidence check says that the report gives only a statement for the API tiers, though the report says on the line of the documentation page that this page holds them.
+- **The project's own CI.** When a run of the review fails, the comment does not say beside it how the project's CI ended at the same commit, as on 478 and 555.
+- **Crates that hold a program.** Cargo leaves such a published crate out of a build. The comment names it, and the review does not install it.
 - **Small finds of a careful reader.** The comment does not tell of compiler warnings.
 - **The review's own LocalNet.** The comment does not say which version it is. The review gives a run the logical ID of the synchronizer and not the physical one, which some tests of the admin API want. The model is told to leave the variable for that one out.
 - **Dependencies of the day.** A build takes the newest dependencies that a project allows, which can be younger than the report.
 - **Room in a reason.** A reason is one sentence of at most 200 characters, so for an item with many parts it leaves out gaps or what the work has in their place, as on 478. Question 15 to the committee asks about this.
-- **Daml code that needs a step of its own.** 446 and 789 take packages that a script of the project fetches. A run cannot reach the internet, so that code is neither built nor tested. The comment names a DAR that a build lacks and says that the project may fetch it in a step that the review does not run. It does not say when the documents leave out the SDK version that the code pins, which is why 789 was sent back.
+- **Daml code that needs a step of its own.** 446 and 789 take packages that a script of the project fetches. A run cannot reach the internet, so that code is neither built nor tested. The comment says so. On 446 its reason names the script, and on 789 only the sources do.
+- **The version of `dpm` that a user has.** The reviewers sent 789 back because a newer `dpm` fails on the SDK version that the code pins, and no document named that version. The review installs that version, so it does not meet the failure. The comment does not say that the documents leave it out.

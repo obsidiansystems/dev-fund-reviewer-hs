@@ -42,6 +42,10 @@ spec = describe "toolText and isCut" $ do
     let lines' = object ["lines" .= block "code" (T.replicate 300_000 "x")]
     afterCut (call "read_file" [("repo", "acme/widget"), ("path", "public/app.min.js"), ("start_line", "1"), ("end_line", "")]) lines' `shouldBe` Just "\\n</data>\n[The answer was cut here. Narrow the request.]"
 
+  it "asks the model to narrow a request that gives the version to start from" $ do
+    let changes = object ["changes" .= block "code" (T.replicate 300_000 "x")]
+    afterCut (call "list_changes" [("repo", "acme/widget"), ("from", "v1.0.0"), ("to", "")]) changes `shouldBe` Just "\\n</data>\n[The answer was cut here. Narrow the request.]"
+
   it "says only that an answer was cut when its call takes nothing that asks for less" $ do
     let report = object ["comments" .= [object ["id" .= (1 :: Int), "body" .= teamLines 3_000]]]
     afterCut (call "read_report" []) report `shouldBe` Just "\\n</data>\n[The answer was cut here.]"

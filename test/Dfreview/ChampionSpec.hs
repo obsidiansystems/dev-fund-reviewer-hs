@@ -10,8 +10,8 @@ import Dfreview.Types.People
 import Dfreview.Types.TestMilestone (milestone, openProposal)
 import Test.Hspec
 
--- | Two listed reviewers: a committee member whose name the line may use,
--- and a Foundation reviewer.
+-- | Three listed reviewers: a committee member whose name the line may use,
+-- a Foundation reviewer, and one listed with a name of one word.
 people :: People
 people =
   People
@@ -37,6 +37,16 @@ people =
                 , personTeam = Nothing
                 }
             )
+          ,
+            ( "dana-example"
+            , Person
+                { personLogin = "dana-example"
+                , personName = Just "Dana"
+                , personRoles = [Committee]
+                , personOrgs = ["Sample Foundation", "Example Labs"]
+                , personTeam = Nothing
+                }
+            )
           ]
     }
 
@@ -51,16 +61,29 @@ spec = do
       championOf people [] spec' `shouldBe` Just ["Alice-Dev", "bob-foundation"]
 
     it "takes the line's name when exactly one listed reviewer has it" $ do
-      let spec' = emptyMilestone{M.specChampionLines = ["Alice Dev"]}
-      championOf people [] spec' `shouldBe` Just ["alice-dev"]
+      let named = championOf people{peopleByLogin = Map.insert "alice-two" namesake (peopleByLogin people)} []
+          namesake = Person{personLogin = "alice-two", personName = Just "Alice Dev", personRoles = [], personOrgs = [], personTeam = Nothing}
+      map (stating (championOf people [])) ["Alice Dev", "Alice Dev, Example Labs", "Alice Dev (SIG lead, Example Labs)"]
+        `shouldBe` replicate 3 (Just ["alice-dev"])
+      stating named "Alice Dev, Example Labs" `shouldBe` Nothing
 
-    it "takes a name of one word for nobody" $ do
-      let spec' = emptyMilestone{M.specChampionLines = ["Alice"]}
-      championOf people [] spec' `shouldBe` Nothing
+    it "takes a name of one word only with an organization of the reviewer who has it, and one word that is a listed login alone too" $
+      map (stating (championOf people [])) ["Dana, Example Labs", "Dana (Example Labs Ltd)", "Dana", "Dana, Acme", "Alice", "Alice-Dev", "alice-dev, Acme"]
+        `shouldBe` [Just ["dana-example"], Just ["dana-example"], Nothing, Nothing, Nothing, Just ["alice-dev"], Just ["alice-dev"]]
+
+    it "takes a reviewer listed with no name, or with one word and no organization, by the login alone, in any letter case, and nobody for a line that starts with a bracket" $ do
+      let dana = Person{personLogin = "Dana-Example", personName = Just "Dana", personRoles = [Committee], personOrgs = [], personTeam = Nothing}
+          erin = dana{personLogin = "erin-example", personName = Nothing}
+          listed = People{peopleByLogin = Map.fromList [("dana-example", dana), ("erin-example", erin)]}
+      map (stating (championOf listed [])) ["Dana", "Dana, Example Labs", "(to be named)", "dana-example", "Erin-Example"]
+        `shouldBe` [Nothing, Nothing, Nothing, Just ["Dana-Example"], Just ["erin-example"]]
 
     it "takes nobody when the name is not a listed reviewer's" $ do
       let spec' = emptyMilestone{M.specChampionLines = ["Carol Missing"]}
       championOf people [] spec' `shouldBe` Nothing
+
+    it "takes a name that the line writes with an accent and the list without it" $
+      championOf people [] emptyMilestone{M.specChampionLines = ["Alic\xe9 Dev, Example Labs"]} `shouldBe` Just ["alice-dev"]
 
     it "takes a line that names nothing for no champion, so the assignees rule reads" $ do
       let spec' = emptyMilestone{M.specChampionLines = ["the proposal's authors"]}
@@ -70,8 +93,7 @@ spec = do
       championOf people [] emptyMilestone `shouldBe` Nothing
 
     -- A proposal that states its champion in its table of fields and again in
-    -- its prose states one champion. Joined into one line the two are a name no
-    -- reviewer has, and the champion the proposal named was lost.
+    -- its prose states one champion.
     it "finds the champion a proposal states twice, in its table and in its prose" $ do
       let spec' = emptyMilestone{M.specChampionLines = ["Alice Dev", "Alice Dev (SIG lead)"]}
       championOf people [] spec' `shouldBe` Just ["alice-dev"]
@@ -95,6 +117,11 @@ spec = do
       assigneeChampions people [] "alice-dev" ["a-bot[bot]"] `shouldBe` []
       assigneeChampions people [] "alice-dev" ["dave-other"] `shouldBe` []
 
+  describe "namedReviewer" $
+    it "gives the login of the one listed reviewer whose name starts the line, in any letter case and with any spaces, and none for other words" $
+      map (namedReviewer people) ["ALICE  dev, Acme", "dana (Example Labs)", "the proposal's authors"]
+        `shouldBe` [Just "alice-dev", Just "dana-example", Nothing]
+
   describe "findChampions" $ do
     it "takes the proposal PR's assignees who are committee or foundation when the proposal names no champion" $ do
       (gh, _) <- answering (pullAnswers 12 [] ["alice-dev", "bob-foundation", "dave-other"])
@@ -110,3 +137,5 @@ spec = do
         `shouldThrow` errorStarting "the assignees of the proposal PR could not be read"
   where
     emptyMilestone = milestone{M.specMilestone = Nothing, M.specOrganization = Nothing}
+    -- what a rule makes of a proposal with this one Champion line
+    stating rule line = rule emptyMilestone{M.specChampionLines = [line]}

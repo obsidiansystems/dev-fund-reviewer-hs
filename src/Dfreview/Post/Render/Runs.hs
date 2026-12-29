@@ -19,6 +19,7 @@ import Dfreview.Types.Milestone (commentName, commentWithId)
 import Dfreview.Types.Run (RunInfo, runLink)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
+import Dfreview.Verify.Claims.Common (fileLinesWords)
 
 -- | The section, as lines. A review with no runs has no section.
 runsSection :: Int -> ReviewData -> [Text]
@@ -77,7 +78,7 @@ stepWords review record = maybe "" (", citing " <>) (named =<< step)
     step = Map.lookup (recordId record) . investigateSteps =<< reviewInvestigate review
     context = checksContext (reviewChecks review)
     named = \case
-      TextAtRef _ path line _ -> Just (codeOf (oneLine (T.pack path)) <> " line " <> T.pack (show line))
+      TextAtRef _ path from to -> Just (codeOf (oneLine (T.pack path)) <> " " <> fileLinesWords path from to)
       ReportText ident _ _ -> commentName context <$> commentWithId context ident
       SpecText ProposalText _ _ -> Just "the proposal"
       _ -> Nothing

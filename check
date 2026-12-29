@@ -11,5 +11,5 @@ files=("$@")
 if [ ${#files[@]} -eq 0 ]; then
   mapfile -t files < <(find src writer/src test -name '*.hs' | sort)
 fi
-run() { ghc -fno-code -no-keep-hi-files -no-keep-o-files -hide-package base64-bytestring -XGHC2024 -XOverloadedStrings -Wall -isrc -iwriter/src -itest -iapp "${files[@]}"; }
+run() { ghc -fno-code -no-keep-hi-files -no-keep-o-files -hide-package base64-bytestring -hide-package cryptohash -hide-package cryptonite -hide-package crypto-api -hide-package memory -XGHC2024 -XOverloadedStrings -Wall -isrc -iwriter/src -itest -iapp "${files[@]}"; }
 if command -v ghc >/dev/null && ghc-pkg list aeson 2>/dev/null | grep -q aeson; then run; else nix develop -c bash -c "$(declare -f run); files=($(printf '%q ' "${files[@]}")); run"; fi

@@ -18,4 +18,4 @@ spec = describe "Dfreview.Spec.Proposal" $ do
   describe "withoutCommit" $
     it "reads the default branch without a cutoff, and nothing with one, saying why" $
       map (`withoutCommit` "proposals/acme.md") [Nothing, Just (read "2026-06-30 13:03:42 UTC")]
-        `shouldBe` [Right "HEAD", Left "no commit of proposals/acme.md is at or before the cutoff"]
+        `shouldBe` [Right "HEAD", Left "No commit of proposals/acme.md is at or before the cutoff"]

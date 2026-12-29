@@ -6,7 +6,7 @@
 module Dfreview.Job.Investigate (investigateJob) where
 
 import Data.Map.Strict qualified as Map
-import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
+import Dfreview.Agent.Budget (budgetFor, capsFor, spendAfter)
 import Dfreview.Agent.Model (modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
 import Dfreview.Agent.Passes (investigatePass)
@@ -18,13 +18,14 @@ import Dfreview.Types.Artifacts
   ( EvidenceArtifact (..)
   , InvestigateArtifact (..)
   , StaticAnalysisArtifact (..)
-  , addPass
   )
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..))
 import System.FilePath ((</>))
 
 -- | The first model pass: draft verdicts, and the runs the model asks for.
+-- A milestone with no criteria has nothing to judge, so its artifact is
+-- written with no verdict and the model is not asked.
 investigateJob :: Env -> IO InvestigateArtifact
 investigateJob env = do
   start <- readInput env Start
@@ -39,8 +40,9 @@ investigateJob env = do
       facts <- factsOf env checks
       sources <- passSources env start facts
       let budget = budgetFor (envLimits env) (startDeadline start) spend
-      result <- investigatePass (envRoot env) model budget caps (envDir env </> "investigate.transcript.jsonl") (emptyState sources facts True)
-      let state = resultState result
+          state0 = emptyState sources facts True
+      made <- investigatePass (envRoot env) model budget caps (envDir env </> "investigate.transcript.jsonl") state0
+      let state = maybe state0 resultState made
           artifact =
             InvestigateArtifact
               { investigateVerdicts = Map.elems (agentVerdicts state)
@@ -48,7 +50,7 @@ investigateJob env = do
               , investigateQueued = agentQueued state
               , investigateSteps = agentSteps state
               , investigateAiSkipped = Nothing
-              , investigateSpend = addPass (passCostOf "investigate" result) spend
+              , investigateSpend = spendAfter "investigate" made spend
               }
       _ <- writeResult env Investigate artifact
       _ <- writeResult env Queued (agentQueued state)

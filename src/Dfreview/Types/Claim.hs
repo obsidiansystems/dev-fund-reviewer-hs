@@ -14,6 +14,7 @@ module Dfreview.Types.Claim
   , ClaimInput (..)
   , claimType
   , claimIdOf
+  , quotedPage
   , Trust (..)
   , Standing (..)
   , VerifiedClaim (..)
@@ -43,8 +44,8 @@ ecosystemName = \case
   Crates -> "crates.io"
   Pypi -> "PyPI"
 
--- | One version of a package on its registry, as the report claims it or
--- the milestone promises it.
+-- | One version of a package on its registry, as the report or a claim of
+-- the model names it, or as the milestone promises it.
 data PackageVersion = PackageVersion
   { packageEcosystem :: Ecosystem
   , packageName :: Text
@@ -89,7 +90,7 @@ data Reason
     PrivateData
   | -- | A page shows a login or a bot check instead of its content.
     LoginOrBotWall
-  | -- | Usage, adoption and affiliation are not assessed.
+  | -- | Usage and affiliation are not assessed.
     UsageOrAffiliation
   | -- | The review searched and did not find it.
     NotFoundAfterSearch
@@ -145,8 +146,9 @@ data ClaimInput
     FileAtRef Text FilePath Bool
   | -- | Whether a name occurs anywhere in the delivered code: repository, name, present.
     NameAtRef Text Text Bool
-  | -- | A version on a registry: ecosystem, package, version.
-    PackageAtDate Ecosystem Text Text
+  | -- | Whether a registry has a version of a package: ecosystem, package,
+    -- version, present. An empty version stands for the package itself.
+    PackageAtDate Ecosystem Text Text Bool
   | -- | Whether a repository has a release or tag: repository, tag, present.
     ReleaseAtDate Text Text Bool
   | -- | The outcome of a run in the test environment, by its id.
@@ -155,8 +157,16 @@ data ClaimInput
     RunLines Text Int Int
   | -- | A quote on a web page: address, quote.
     UrlText Text Text
-  | -- | Lines of a delivery comment: comment id (0 is the issue body), first and last line.
+  | -- | A quote on a web page that is itself what an item asks for, such as a
+    -- hosted manual, or on another project's page that shows an integration or
+    -- a use: address, quote.
+    DeliveredPage Text Text
+  | -- | Lines of the delivery report or of another comment of the grantee's:
+    -- comment id (0 is the issue body), first and last line.
     ReportText Int Int Int
+  | -- | Lines of a comment that another account posted on the issue before
+    -- the report: comment id, first and last line.
+    CommentText Int Int Int
   | -- | Lines of the issue body or the proposal.
     SpecText SpecDoc Int Int
   | -- | A value in a Scan answer: request path, JSON pointer.
@@ -178,7 +188,9 @@ claimType = \case
   RunResult{} -> "RUN_RESULT"
   RunLines{} -> "RUN_LINES"
   UrlText{} -> "URL_TEXT"
+  DeliveredPage{} -> "DELIVERED_PAGE"
   ReportText{} -> "REPORT_TEXT"
+  CommentText{} -> "COMMENT_TEXT"
   SpecText{} -> "SPEC_TEXT"
   ScanFact{} -> "SCAN_FACT"
   CodeCheck{} -> "CODE_CHECK"
@@ -191,12 +203,14 @@ instance ToJSON ClaimInput where
         TextAtRef repo path from to -> ["repo" .= repo, "path" .= path, "start_line" .= from, "end_line" .= to]
         FileAtRef repo path present -> ["repo" .= repo, "path" .= path, "present" .= present]
         NameAtRef repo name present -> ["repo" .= repo, "name" .= name, "present" .= present]
-        PackageAtDate eco name version -> ["ecosystem" .= eco, "name" .= name, "version" .= version]
+        PackageAtDate eco name version present -> ["ecosystem" .= eco, "name" .= name, "version" .= version, "present" .= present]
         ReleaseAtDate repo tag present -> ["repo" .= repo, "tag" .= tag, "present" .= present]
         RunResult run -> ["run_id" .= run]
         RunLines run from to -> ["run_id" .= run, "start_line" .= from, "end_line" .= to]
         UrlText url quote -> ["url" .= url, "quote" .= quote]
+        DeliveredPage url quote -> ["url" .= url, "quote" .= quote]
         ReportText comment from to -> ["comment" .= comment, "start_line" .= from, "end_line" .= to]
+        CommentText comment from to -> ["comment" .= comment, "start_line" .= from, "end_line" .= to]
         SpecText doc from to -> ["source" .= doc, "start_line" .= from, "end_line" .= to]
         ScanFact path pointer -> ["path" .= path, "pointer" .= pointer]
         CodeCheck finding -> ["finding" .= finding]
@@ -209,12 +223,15 @@ instance FromJSON ClaimInput where
       "TEXT_AT_REF" -> TextAtRef <$> o .: "repo" <*> o .: "path" <*> o .: "start_line" <*> o .: "end_line"
       "FILE_AT_REF" -> FileAtRef <$> o .: "repo" <*> o .: "path" <*> o .: "present"
       "NAME_AT_REF" -> NameAtRef <$> o .: "repo" <*> o .: "name" <*> o .: "present"
-      "PACKAGE_AT_DATE" -> PackageAtDate <$> o .: "ecosystem" <*> o .: "name" <*> o .: "version"
+      -- a claim written before absence could be cited has no such field
+      "PACKAGE_AT_DATE" -> PackageAtDate <$> o .: "ecosystem" <*> o .: "name" <*> o .: "version" <*> o .:? "present" .!= True
       "RELEASE_AT_DATE" -> ReleaseAtDate <$> o .: "repo" <*> o .: "tag" <*> o .: "present"
       "RUN_RESULT" -> RunResult <$> o .: "run_id"
       "RUN_LINES" -> RunLines <$> o .: "run_id" <*> o .: "start_line" <*> o .: "end_line"
       "URL_TEXT" -> UrlText <$> o .: "url" <*> o .: "quote"
+      "DELIVERED_PAGE" -> DeliveredPage <$> o .: "url" <*> o .: "quote"
       "REPORT_TEXT" -> ReportText <$> o .: "comment" <*> o .: "start_line" <*> o .: "end_line"
+      "COMMENT_TEXT" -> CommentText <$> o .: "comment" <*> o .: "start_line" <*> o .: "end_line"
       "SPEC_TEXT" -> SpecText <$> o .: "source" <*> o .: "start_line" <*> o .: "end_line"
       "SCAN_FACT" -> ScanFact <$> o .: "path" <*> o .: "pointer"
       "CODE_CHECK" -> CodeCheck <$> o .: "finding"
@@ -227,6 +244,14 @@ instance FromJSON ClaimInput where
 claimIdOf :: ClaimInput -> Text
 claimIdOf = T.take 6 . sha1Hex . canonicalJson . (toJSON :: ClaimInput -> Value)
 
+-- | The address of the web page that a claim quotes; 'Nothing' for a claim on
+-- any other source.
+quotedPage :: ClaimInput -> Maybe Text
+quotedPage = \case
+  UrlText url _ -> Just url
+  DeliveredPage url _ -> Just url
+  _ -> Nothing
+
 -- | Whose word a source is.
 data Trust
   = -- | Only a third party can write it: a registry's record, GitHub's own
@@ -237,7 +262,8 @@ data Trust
   | -- | The team wrote it or could have: the report, their repository's
     -- pages, an issue, a wiki.
     Grantee
-  | -- | Any other web page.
+  | -- | Any other web page, and a comment by an account that the review does
+    -- not know.
     Web
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
@@ -248,7 +274,9 @@ instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
 -- when it opens the source, and the verdict rules go by it.
 data Standing
   = -- | A fact the bot read or ran itself, at a time the team cannot
-    -- choose. Only such a fact can support a Met verdict.
+    -- choose. For a page that is itself what an item asks for, it is that
+    -- the bot read the quoted words there on the day of the review. Only
+    -- such a fact can support a Met verdict.
     Observed
   | -- | The source shows a failure: a check that did not pass, a run that
     -- failed, a version published after the report.
@@ -276,16 +304,15 @@ data VerifiedClaim = VerifiedClaim
   , claimSources :: [Text]
   -- ^ Addresses a reader can open to see the same thing, or the words
   -- that name a run, a Scan answer or a code check without an address.
-  -- Apart from the page of the review's own run, the comment links nothing
-  -- else, and never those words.
+  -- Of these the comment links only web addresses, never those words.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON VerifiedClaim where toJSON = genericToJSON (recordOptions "claim")
 instance FromJSON VerifiedClaim where parseJSON = genericParseJSON (recordOptions "claim")
 
--- | Whether a claim cites lines of the delivery report or of a later
--- comment.
+-- | Whether a claim cites lines of the delivery report or of another
+-- comment of the grantee's.
 isReportText :: VerifiedClaim -> Bool
 isReportText claim = case claimInput claim of
   ReportText{} -> True

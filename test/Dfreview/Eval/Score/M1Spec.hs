@@ -80,6 +80,20 @@ spec = describe "Dfreview.Eval.Score.M1" $ do
       m1CountEvidence <$> counts `shouldBe` Right Count{countCorrect = 0, countTotal = 0}
       m1CountVerdicts <$> counts `shouldBe` Right Count{countCorrect = 1, countTotal = 2}
 
+  describe "m1Lines" $
+    it "says of every line, of the verdict lines alone and of the other lines alone how many are correct and whether that meets the bar" $ do
+      let counts = M1Counts{m1CountAll = Count{countCorrect = 43, countTotal = 48}, m1CountVerdicts = Count{countCorrect = 2, countTotal = 7}, m1CountEvidence = Count{countCorrect = 41, countTotal = 41}, m1CountUnjudged = 0}
+      m1Lines (m1Totals [counts])
+        `shouldBe` [ "Milestone 1: 43 of 48 correct, meets the 85.0% bar"
+                   , "  verdict lines alone: 2 of 7 correct, does not meet the 85.0% bar"
+                   , "  other lines alone: 41 of 41 correct, meets the 85.0% bar"
+                   ]
+      m1Lines (m1Totals []) `shouldBe` map (<> ": 0 of 0 correct, does not meet the 85.0% bar") ["Milestone 1", "  verdict lines alone", "  other lines alone"]
+
+  describe "percent" $
+    it "gives a share to a tenth of a percent" $
+      map percent [0, 0.85, 43 / 48, 1] `shouldBe` ["0.0%", "85.0%", "89.6%", "100.0%"]
+
   describe "asBotLine" $
     it "gives the bot's line of a judged line, without the judgment and the note" $
       asBotLine JudgedLine{judgedLineId = "gate:G1", judgedLineKind = GateLine, judgedLineItem = Just "G1", judgedLineText = "Gate one", judgedLineJudgment = Just JudgmentWrong, judgedLineNote = "no"}

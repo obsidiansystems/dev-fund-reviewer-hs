@@ -60,7 +60,7 @@ aiSkippedWhy review = case reviewEvidence review of
 -- the report is unchanged, and it skips closed issues.
 repeatLine :: IssueState -> [Text] -> Text
 repeatLine state champions = case state of
-  Open -> "The bot starts a new review when the report changes, or on `/verify`."
+  Open -> "The bot starts a new review when the grantee posts or edits a delivery report, or on `/verify`."
   Closed -> "A " <> whoCanVerify champions <> " can start a new review with `/verify`."
 
 -- | What a measurement run says of itself.

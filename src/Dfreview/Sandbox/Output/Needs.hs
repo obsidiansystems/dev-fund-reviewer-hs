@@ -1,7 +1,7 @@
 -- | What a failed run needed that the test environment does not give, and
--- the line of its log that shows it: a running Canton node, Docker, a
--- browser, credentials, the network or any other service. Also the first
--- failed test that needed none of these, and its error.
+-- the line of its log that shows it: a running Canton node, a fresh ledger,
+-- Docker, a browser, credentials, the network or any other service. Also the
+-- first failed test that needed none of these, and its error.
 --
 -- Once tests are counted as failed, a need is read in each failed test's
 -- own report ("Dfreview.Sandbox.Output.Reports"), and it stands only when
@@ -67,10 +67,10 @@ ownFailure reports =
     , Just line <- [reportError (reportLines report)]
     ]
 
--- | The need that a failed test's report shows. The line that names the
--- test is not in its report, and those of 'whereItFailed' are not read: a
--- test of what a client does when no node answers can have the words of a
--- need there, whatever made it fail.
+-- | The need that a failed test's report shows. The name of the test is not
+-- in its report, and the lines of 'whereItFailed' are not read: a test of
+-- what a client does when no node answers can have the words of a need
+-- there, whatever made it fail.
 reportNeed :: Network -> Report -> Maybe Need
 reportNeed network = needIn network . filter (not . matches whereItFailed) . reportLines
 
@@ -120,6 +120,7 @@ localnetNeeds = [cantonNode, runningService]
 needs :: [(Text, [Regex])]
 needs =
   [ (cantonNode, noNode)
+  , ("a fresh ledger", usedLedger)
   , ("Docker", noDocker)
   , ("a browser", noBrowser)
   , ("credentials", noCredentials)
@@ -130,13 +131,14 @@ needs =
 -- | The words of a line that shows that a Canton node did not answer. After
 -- the words a client has for any address, as @cannot connect to host@, a
 -- node's port counts and its name does not, since @docs.canton.network@
--- has that name too.
+-- has that name too. Daml Script gives no address, only its own command.
 noNode :: [Regex]
 noNode =
   [ regexI ("(?:\\b(?:" <> names <> ")\\b|" <> nodePort <> ")" <> near <> "(?:" <> silent <> ")")
   , regexI ("(?:" <> refused <> ")" <> near <> "(?:\\b(?:" <> names <> "|ledger)\\b|" <> nodePort <> ")")
   , regexI ("(?:" <> notConnected <> ")" <> near <> nodePort)
   , regexI (nodePort <> near <> "max retries exceeded")
+  , regex "\\bCommand \\w+ failed: UNAVAILABLE\\b"
   ]
   where
     -- a bare ledger counts only after the words, since before them it can
@@ -145,6 +147,19 @@ noNode =
     silent = refused <> "|" <> notConnected <> "|not running|(?<!network is )unreachable"
     -- a client can print an address or a cause between the two
     near = ".{0,160}?"
+
+-- | The words of a line that shows that a party or a user was on the ledger
+-- already, or that the ledger's time was past the one that a script set, as
+-- a Canton node and Daml Script say it. The scripts of a package share the
+-- ledger of their sandbox, and the runs of a review that of its LocalNet, so
+-- another of them can be the cause. A node's error code alone does not count,
+-- since a project's own test can name it.
+usedLedger :: [Regex]
+usedLedger =
+  [ regex "\\bParty already exists: party |\\bcreating user failed, as user \\S+ already exists\\b"
+  , regex "\\bDaml\\.Script\\.Internal\\.\\S*:UserAlreadyExists\\b"
+  , regex "\\bSetting time backwards is not allowed\\b"
+  ]
 
 -- | The words of a line that shows that no Docker daemon answered, as
 -- Docker's own client, Go programs, Testcontainers and scripts print it, or

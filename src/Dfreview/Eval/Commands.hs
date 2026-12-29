@@ -44,7 +44,7 @@ import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
 import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, readRecord)
 import Dfreview.Eval.Score
-import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
+import Dfreview.Eval.Score.M1 (M1Counts, m1Lines, m1Milestone, m1Totals, percent)
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication (commentPath, publicationOf)
 import Dfreview.Eval.Sheet.Reveal
@@ -117,9 +117,10 @@ poolLines p =
 -- Draw ------------------------------------------------------------------
 
 -- | Print the draw for a seed, or for the beacon round one day after a
--- merge time.
-runDraw :: Maybe Text -> Maybe Text -> IO ()
-runDraw mseed mmerged = case (mseed, mmerged) of
+-- merge time. Given a file, write the draw there too, as
+-- @eval/heldout.json@ holds it.
+runDraw :: Maybe Text -> Maybe Text -> Maybe FilePath -> IO ()
+runDraw mseed mmerged out = case (mseed, mmerged) of
   (Just seed, _) -> printDraw seed
   (_, Just merged) -> do
     at <- maybe (fail "not an ISO time with Z or an offset") pure (parseInstant merged)
@@ -133,7 +134,9 @@ runDraw mseed mmerged = case (mseed, mmerged) of
       ledger <- ledgerOf root
       case draw seed frame ledger of
         Left why -> fail (T.unpack why)
-        Right held -> mapM_ TIO.putStrLn (drawLines held)
+        Right held -> do
+          mapM_ TIO.putStrLn (drawLines held)
+          forM_ out (`writeJson` held)
 
 -- | What @eval draw@ prints of a draw: its seed and sizes, the held-out
 -- issues of each stratum, the guard, and the order of each stratum.
@@ -320,21 +323,11 @@ reportLines s =
   , "agreement, sent-back: " <> rateText (summarySentBack s)
   , "agreement, overall: " <> maybe "not computable" percent (summaryOverall s)
   , "caught " <> showText caught <> " of " <> showText sentBack <> " sent-back milestones"
-  , m1Line (summaryM1 s)
   ]
+    <> maybe ["Milestone 1: not scored (no step-2 sheets)"] m1Lines (summaryM1 s)
     <> foldMap compositionLines (summaryComposition s)
   where
     (caught, sentBack) = summaryCaught s
-    m1Line = \case
-      Nothing -> "Milestone 1: not scored (no step-2 sheets)"
-      Just t ->
-        "Milestone 1: "
-          <> countText (m1TotalsAll t)
-          <> " correct, "
-          <> (if m1TotalsMeetsBar t then "meets" else "does not meet")
-          <> " the "
-          <> percent m1Bar
-          <> " bar"
     compositionLines made =
       ( "measurement: own delivery "
           <> showText (length (compositionOwn made))
@@ -348,8 +341,6 @@ reportLines s =
       )
         : map ("  " <>) (compositionProblems made)
     rateText m = maybe "no criteria" (\r -> percent r <> " (" <> showText (metricsAgree m) <> " of " <> showText (metricsCriteria m) <> ")") (metricsRate m)
-    countText c = showText (countCorrect c) <> " of " <> showText (countTotal c)
-    percent r = showText (fromIntegral (round (r * 1000) :: Int) / 10 :: Double) <> "%"
 
 -- Gate ------------------------------------------------------------------
 

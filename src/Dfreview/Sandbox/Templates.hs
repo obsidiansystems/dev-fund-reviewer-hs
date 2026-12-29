@@ -5,15 +5,17 @@
 --
 -- Some templates build or test: they run the project's own suite. The
 -- others run a program of the delivery, for the build, test and demo
--- steps a team describes: an example or binary of a Rust crate, an sbt
--- task, a target of the root Makefile, or a shell script of the
--- repository. What these run is the team's own code, in the same
--- container with no network as its tests.
+-- steps a team describes: an example or binary of a Rust crate, the
+-- scripts of a Daml package on a Canton sandbox, an sbt task, a target of
+-- the root Makefile, or a shell script of the repository. What these run is
+-- the team's own code, in the same container with no network as its tests.
 module Dfreview.Sandbox.Templates
   ( templateCommand
+  , inPackage
   , describeTemplates
   , scriptPath
   , definesTarget
+  , checkLocalnet
   , localnetExports
   ) where
 
@@ -23,6 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Sandbox.Localnet.Provision (localnetVariables)
+import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand)
 import Dfreview.Sandbox.Shell (argOk, shellQuote)
 import Dfreview.Types.Sandbox (RunTemplate (..))
 
@@ -35,7 +38,8 @@ maxArgs = 12
 -- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and the root of a Daml
 -- project is built and tested as its own plan does. Their lines here are
 -- shown only for a run that the plan refuses or that came back with no
--- record.
+-- record. The line of a Daml package's scripts leaves out how they wait for
+-- their sandbox ('Dfreview.Sandbox.Plan.DamlScript.scriptsRun').
 templateCommand :: RunTemplate -> [Text] -> Either Text Text
 templateCommand template args
   | length args > maxArgs = Left ("the run takes at most " <> count <> " arguments")
@@ -50,6 +54,7 @@ templateCommand template args
       Pytest -> pytest
       DamlTest -> daml "dpm build && dpm test"
       DamlBuild -> daml "dpm build"
+      DamlScript -> daml scriptsCommand
       MavenTest -> maven
       GradleTest -> gradle
       SbtTask -> sbt
@@ -84,10 +89,7 @@ templateCommand template args
       [path] | argOk path -> Right ("python -m pytest -rs " <> shellQuote path <> " --verbosity=0")
       _ -> Left "give one test file or folder"
     -- dpm: in the root, or in the folder of one package.
-    daml command = case args of
-      [] -> Right command
-      [folder] | argOk folder -> Right ("cd " <> shellQuote folder <> " && " <> command)
-      _ -> Left "give no argument, or one package folder"
+    daml = inPackage args
     -- The build tools run offline, on the flags the report cites.
     maven
       | all argOk args = Right ("mvn -B -ntp -o " <> T.unwords (map shellQuote args))
@@ -110,6 +112,14 @@ templateCommand template args
         , all argOk rest ->
             Right (T.unwords (("bash " <> shellQuote ("./" <> clean)) : map shellQuote rest))
       _ -> Left "give the path of a shell script in the repository, then its arguments"
+
+-- | A command of a Daml package: in the root, or in the one folder that the
+-- arguments name. Any other arguments are refused.
+inPackage :: [Text] -> Text -> Either Text Text
+inPackage args command = case args of
+  [] -> Right command
+  [folder] | argOk folder -> Right ("cd " <> shellQuote folder <> " && " <> command)
+  _ -> Left "give no argument, or one package folder"
 
 sbtTask :: Regex
 sbtTask = regex "^[A-Za-z][A-Za-z0-9_-]*(?:/[A-Za-z][A-Za-z0-9_-]*){0,2}$"
@@ -144,6 +154,14 @@ definesTarget makefile target = any rule (T.lines makefile)
         | T.null rest || "\t" `T.isPrefixOf` line || "#" `T.isPrefixOf` line -> False
         | otherwise -> target `elem` T.words names && not ("=" `T.isPrefixOf` T.dropWhile (== ':') rest)
 
+-- | Refuse LocalNet to a template that has no use for one: the scripts of a
+-- Daml package run on the sandbox that their run starts.
+checkLocalnet :: RunTemplate -> Bool -> Either Text ()
+checkLocalnet template localnet
+  | localnet && template == DamlScript =
+      Left "the scripts of a Daml package run on a Canton sandbox of their own, not on LocalNet"
+  | otherwise = Right ()
+
 -- | The commands that give variables of a run's own the values of
 -- LocalNet: @export LEDGER_HOST=\"$LOCALNET_APP_PROVIDER_GRPC_URL\"@. A
 -- project's tests often read a node's address, a party or a token from
@@ -177,14 +195,15 @@ describeTemplates =
     , "pytest: `python -m pytest -rs <path> --verbosity=0`; one test file or folder."
     , "daml_test: `dpm build && dpm test`, in one package folder, or in the root for all packages of the project."
     , "daml_build: `dpm build`, in one package folder, or in the root for all packages of the project."
+    , "daml_script: `dpm script --all`, which runs all scripts of a Daml package that take no argument, on a Canton sandbox that starts in the run's own container: a single participant without Splice, whose ledger the scripts share. In one package folder, or in the root when the root is a package itself, and with no localnet. It is for scripts that the team runs on a sandbox or a ledger: daml_test runs them in memory only."
     , "maven_test: `mvn -B -ntp -o <goals>`; phases or goals of the build."
     , "gradle_test: `gradle --offline --no-daemon --console=plain <tasks>`; tasks of the build."
     , "sbt_task: `sbt -batch -no-colors <tasks>`; tasks such as test, run or core/test."
     , "make_target: `make <target>`; one target that the Makefile in the repository's root defines, run after the build of a Node or a Daml project in the root."
     , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments, run after the same build."
-    , "cargo_run, sbt_task, make_target and repo_script are for the other build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
+    , "cargo_run, daml_script, sbt_task, make_target and repo_script are for the other build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
     , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no Docker, and no network or only the review's LocalNet."
-    , "step: for a run with arguments, the one line of the report, a later comment of the team's, the proposal or a file of the repository that tells a reader to run it, with a name of its tool, for a shell script its path, and each argument as words of that line: the JSON of a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim, with start_line and end_line the same. A run without arguments needs none."
+    , "step: for a run with arguments, the one line of the report, another comment of the team's, the proposal or a file of the repository that tells a reader to run it, with a name of its tool, for a shell script its path, and each argument as words of that line: the JSON of a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim, with start_line and end_line the same. Lines that a backslash joins into one command are read as one line, so any of them will do. A path in a Daml package's folder, such as that of its DAR, names the folder. A run without arguments needs none."
     , "localnet: true runs the command on a Splice LocalNet started for this review and shared by all its runs on LocalNet, with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
     , "LocalNet has no identity provider, but LOCALNET_TOKEN_URL answers a request with client credentials with the token of its admin user. A run with that token shows how the code asks for one, not a login at a provider."
     , "No DAR is uploaded to LocalNet: the project's own test or script must upload the DARs it needs, with LOCALNET_ADMIN_TOKEN."

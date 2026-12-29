@@ -5,13 +5,17 @@ module Dfreview.HttpSpec (spec) where
 
 import Control.Monad (filterM, forM_)
 import Data.Aeson (Value (..))
-import Dfreview.Http (Http (..), Response (..), httpGet, httpGetWith, isPublicAddress, newHttp, redirectTarget)
+import Dfreview.Http (Http (..), Response (..), addressAt, escapedPath, httpGet, httpGetWith, isPublicAddress, newHttp, plainAddress, readAddress, redirectTarget, textAnswer)
 import Dfreview.StandIn (Call (..), asking, literalAddress, webReader)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
+  describe "textAnswer" $
+    it "gives a text in UTF-8 in place of what an answer held, at the same address" $ do
+      let image = Response{responseStatus = 200, responseBody = "\x89PNG", responseCut = False, responseUrl = "https://team.example/logo", responseContentType = "image/png"}
+      textAnswer "R\xe9sum\xe9" image `shouldBe` image{responseBody = "R\xc3\xa9sum\xc3\xa9", responseContentType = "text/plain; charset=utf-8"}
   describe "redirectTarget" $ do
     it "follows a redirect to a path on the same host" $
       redirectTarget answered "/docs/setup"
@@ -25,6 +29,21 @@ spec = do
       redirectTarget answered "/r\xc3\xa9sum\xc3\xa9 of%20us" `shouldBe` Just "https://team.example/r%C3%A9sum%C3%A9%20of%20us"
     it "does not follow what is not UTF-8 text or no address" $
       map (redirectTarget answered) ["/\xff", "/%zz"] `shouldBe` [Nothing, Nothing]
+  describe "addressAt" $
+    it "reads a link from the address of the page that holds it, and none that is no address" $
+      map (\link -> readAddress "https://team.example/docs/r\xe9sum\xe9" >>= (`addressAt` link)) ["next", "/a b", "%zz"]
+        `shouldBe` [Just "https://team.example/docs/next", Just "https://team.example/a%20b", Nothing]
+  describe "readAddress" $
+    it "escapes what an address may not hold, and gives nothing for a path or a text" $
+      map (fmap show . readAddress) ["https://team.example/r\xe9sum\xe9", "/docs", "the guide"]
+        `shouldBe` [Just "https://team.example/r%C3%A9sum%C3%A9", Nothing, Nothing]
+  describe "plainAddress" $
+    it "reads the escapes of plain characters and takes the steps up the path, also an escaped one and one after two slashes, and keeps an escaped slash" $
+      map (fmap show . plainAddress) ["https://team.example/%64ocs/x/../r\xe9sum\xe9", "https://team.example/a/%2e%2e/b%2Fc", "https://team.example/a//../docs", "the guide"]
+        `shouldBe` [Just "https://team.example/docs/r%C3%A9sum%C3%A9", Just "https://team.example/b%2Fc", Just "https://team.example/docs", Nothing]
+  describe "escapedPath" $
+    it "keeps the slashes of a path, and escapes in its parts a space, a bracket, an at sign, a hash and a letter outside ASCII" $
+      escapedPath "docs/r\xe9sum\xe9 (v2)/@acme#1.md" `shouldBe` "docs/r%C3%A9sum%C3%A9%20%28v2%29/%40acme%231.md"
   describe "isPublicAddress" $ do
     it "refuses the unspecified, private, carrier-grade NAT, loopback and link-local ranges of IPv4 and all from multicast up, from first address to last, and no address beside them" $ do
       let refused = ["0.0.0.0", "0.255.255.255", "10.0.0.0", "10.255.255.255", "100.64.0.0", "100.127.255.255", "127.0.0.0", "127.255.255.255", "169.254.0.0", "169.254.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.0", "192.168.255.255", "224.0.0.0", "255.255.255.255"]
@@ -46,6 +65,9 @@ spec = do
     it "refuses a redirect to an address of another scheme than http and https" $
       reading (const (302, "ftp://other.example/docs")) "https://93.184.216.34/start"
         `shouldReturn` (Left "not an address: ftp://other.example/docs", ["/start"])
+    it "reads nothing at an address with a word before it" $
+      reading moved "POST https://93.184.216.34/old"
+        `shouldReturn` (Left "not an address: POST https://93.184.216.34/old", [])
     it "reads a page of a host by its name, and refuses a host with one address that is not public, and one that no lookup finds" $ do
       let at addresses = asking (const (200, Null)) (\gh -> httpGet (webReader gh){httpAddresses = const addresses} "https://team.example/docs")
           refused = (Left "the address is not a public one: https://team.example/docs", [])

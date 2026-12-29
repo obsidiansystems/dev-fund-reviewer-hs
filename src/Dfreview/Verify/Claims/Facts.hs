@@ -1,49 +1,68 @@
--- | Claims whose source is a record rather than a text: a package version on
--- a registry, a release or tag on GitHub, and a value in a Scan answer.
+-- | Claims whose source is a record rather than a text: a package version
+-- that a registry has or lacks, a release or tag on GitHub, and a value in a
+-- Scan answer.
 module Dfreview.Verify.Claims.Facts
   ( verifyPackage
   , verifyRelease
   , verifyScanFact
   ) where
 
-import Data.List (find)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.List (find, sortOn)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Registry (Published (..), versionPage)
+import Dfreview.Registry (Published (..), packagePage, versionPage)
+import Dfreview.Sandbox.Shell (validPackage)
 import Dfreview.Text (day)
-import Dfreview.Types.Claim (ClaimInput (..), Ecosystem, Standing (..), Trust (..), VerifiedClaim, ecosystemName)
+import Dfreview.Types.Claim (ClaimInput (..), PackageVersion (..), Standing (..), Trust (..), VerifiedClaim, ecosystemName)
 import Dfreview.Types.Milestone (Target (..), contextReportTime)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 
 -- | A version of a package, and whether it was published by the day of the
--- report. The summary gives the day it was published, so there is no quote.
-verifyPackage :: Sources -> Facts -> ClaimInput -> Ecosystem -> Text -> Text -> IO (Either Text VerifiedClaim)
-verifyPackage sources facts input ecosystem name version = do
+-- report, or that the registry lists no such version. An empty version stands
+-- for the package itself, which is as old as its first version. A version
+-- that is absent has to be a whole one ('validPackage'), since no registry
+-- lists a range. The summary gives the day it was published, so there is no
+-- quote.
+verifyPackage :: Sources -> Facts -> ClaimInput -> PackageVersion -> Bool -> IO (Either Text VerifiedClaim)
+verifyPackage sources facts input package@(PackageVersion ecosystem name version) present = do
   history <- sourceVersions sources ecosystem name
   pure $ case history of
-    Left why -> Left ("the " <> ecosystemName ecosystem <> " registry could not be read: " <> why)
-    Right versions -> case find (matchesVersion version) versions of
-      Nothing -> Left (name <> " " <> version <> " is not on the " <> ecosystemName ecosystem <> " registry")
-      Just published ->
-        let report = contextReportTime (factsContext facts)
-            publishedDay = day (publishedAt published)
-            standing = case report of
-              Nothing -> Stated
-              Just reported
-                | publishedDay > day reported -> Failed
-                | otherwise -> Observed
-            reportWords = maybe "no report time is known" (\reported -> "the report is dated " <> day reported) report
-         in Right
-              ( verified
-                  input
-                  Independent
-                  standing
-                  (name <> " " <> publishedVersion published <> " was published on " <> publishedDay <> "; " <> reportWords)
-                  Nothing
-                  [versionPage ecosystem name (publishedVersion published)]
-              )
+    Left why -> Left ("the " <> registry <> " could not be read: " <> why)
+    Right versions -> case listed versions of
+      Just published
+        | present -> Right (publishedClaim published)
+        | otherwise -> Left (nameOf published <> " is on the " <> registry <> ", so it is not absent")
+      Nothing
+        | present -> Left absence
+        | wholePackage || validPackage package -> Right absentClaim
+        | otherwise -> Left (version <> " is not one whole version: name one such as 1.0.0, or leave it empty for the package itself")
+  where
+    registry = ecosystemName ecosystem <> " registry"
+    nameOf published = name <> " " <> publishedVersion published
+    wholePackage = T.null version
+    listed versions
+      | wholePackage = listToMaybe (sortOn publishedAt versions)
+      | otherwise = find (matchesVersion version) versions
+    absence = "the " <> registry <> " lists no " <> (if wholePackage then "package " else "version " <> version <> " of ") <> name
+    absentClaim = verified input Independent Observed absence Nothing [packagePage ecosystem name]
+    publishedClaim published =
+      let report = contextReportTime (factsContext facts)
+          publishedDay = day (publishedAt published)
+          standing = case report of
+            Nothing -> Stated
+            Just reported
+              | publishedDay > day reported -> Failed
+              | otherwise -> Observed
+          reportWords = maybe "no report time is known" (\reported -> "the report is dated " <> day reported) report
+       in verified
+            input
+            Independent
+            standing
+            (nameOf published <> " was published on " <> publishedDay <> "; " <> reportWords)
+            Nothing
+            [versionPage ecosystem name (publishedVersion published)]
 
 matchesVersion :: Text -> Published -> Bool
 matchesVersion wanted published = publishedVersion published == wanted || publishedVersion published == stripV wanted

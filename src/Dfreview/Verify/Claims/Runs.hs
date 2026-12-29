@@ -51,9 +51,12 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
   Just record -> do
     content <- runLog sources record
     pure $ do
-      (summary, quote) <- quotedLines from to ("the log of run " <> runId) =<< content
-      -- a runner's colour codes would show in the quote as text such as [90m
-      pure (verified input Grantee Stated summary (quoteText . clean =<< quote) ["run " <> runId <> " log " <> linesAnchor from to])
+      sliced <- lineSlice from to =<< content
+      let summary = linesWords from to <> " of the log of run " <> runId
+          -- a runner's colour codes would show in the quote as text such as
+          -- [90m and take up its room, so they go before it is cut
+          quote = quoteText (clean sliced)
+      pure (verified input Grantee Stated summary quote ["run " <> runId <> " log " <> linesAnchor from to])
 
 -- | One code check, by the id the comment gives it. Its summary names
 -- what the check is about after its rule and status and before what it

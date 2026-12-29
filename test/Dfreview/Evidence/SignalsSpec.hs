@@ -23,7 +23,6 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
-  , OtherComment (..)
   , ReportComment (..)
   , SpecSource (..)
   , Target (..)
@@ -944,7 +943,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "credits a comment another account posted on the issue before the report, or one the report links, and cannot tell where the criteria count apps" $ do
       let comment = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"
-          commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = comment}]} [])
+          commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [(commentOf 2 "We run the SDK."){reportAuthor = "acme-pay"}]} [])
           confirmed criteria = adopters criteria ("Confirmed in " <> comment)
       commented [] `shouldBe` Yes "comments on the issue by other accounts"
       confirmed [] `shouldBe` Yes "a link to a comment on an issue"
@@ -1173,6 +1172,7 @@ reviewOf criteria body targets =
           }
     , contextDelivery = [commentOf 1 body]
     , contextLater = []
+    , contextEarlier = []
     , contextOthers = []
     , contextTargets = targets
     }

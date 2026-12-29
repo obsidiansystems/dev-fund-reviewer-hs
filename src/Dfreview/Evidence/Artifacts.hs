@@ -38,7 +38,7 @@ import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName, pathLabels, sharedEnding)
-import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
+import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo, shortPulls)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, linesOutsideCode, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, regexSource, replaceAll)
@@ -150,10 +150,6 @@ notAPath = regexI ("[\\w.-]+\\.(?:com|io|org|net|dev|xyz)/|@[\\w-]+$|" <> regexS
 packagePattern :: Regex
 packagePattern = regex "`((?:(?:npm|crate) )?(?:@?[\\w.-]+/)?[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*)`"
 
--- | A pull request written short: @owner/repo#N@.
-shortPullPattern :: Regex
-shortPullPattern = regex "(?<![\\w/.@-])([\\w.-]+/[\\w.-]+)#(\\d+)\\b"
-
 -- | A bare issue number, which GitHub links to the Fund's own repository.
 bareRefPattern :: Regex
 bareRefPattern = regex "(?<![\\w/&#])#(\\d{1,5})\\b"
@@ -249,10 +245,7 @@ artifactsIn text =
     labels = pathLabels text
     packageArtifacts =
       [Artifact KindPackage p | groups <- groupsOf packagePattern text, Just p <- [firstFull groups]]
-    pullArtifacts =
-      [ Artifact KindPull (owner <> "#" <> number)
-      | [owner, number] <- groupsOf shortPullPattern text
-      ]
+    pullArtifacts = map (Artifact KindPull) (shortPulls text)
     bareRefArtifacts =
       [ Artifact KindUrl ("https://github.com/" <> fundRepo <> "/issues/" <> number)
       | prose <- [withoutLinks (withoutCode text)]
@@ -507,7 +500,7 @@ deadEvidence context checks cited
 -- | The claims the map may cite: report lines, a quote on a page it read,
 -- and a code check. Every other kind names a place no one re-reads.
 mapClaimKinds :: [Text]
-mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "CODE_CHECK"]
+mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "DELIVERED_PAGE", "CODE_CHECK"]
 
 -- | The rules whose pass is a fact about the delivered work, which a code
 -- check claim may cite as evidence. A check of the report itself names the
@@ -579,6 +572,7 @@ judgeMapping context checks accepted mapping
     holdsSomething claim = case claimInput claim of
       ReportText{} -> not (null (artifactsIn (citedWords claim)))
       UrlText{} -> True
+      DeliveredPage{} -> True
       CodeCheck ident -> case find ((== ident) . findingId) checks of
         Just check ->
           checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)

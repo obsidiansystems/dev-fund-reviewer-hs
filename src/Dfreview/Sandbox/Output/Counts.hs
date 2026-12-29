@@ -19,8 +19,9 @@
 -- that says @[dfreview] setup done@ and at the line that says
 -- @[dfreview] build exited 2@ or @[dfreview] the build before this script
 -- exited 2@, so that the setup's or the build's own summary never adds to
--- the tests' count. Blank lines and lines over 500 characters are not read,
--- and a runner's prefix is taken off each line, so that the packages of
+-- the tests' count. Blank lines are not read, and of the lines over 500
+-- characters only that of a script on a ledger, which also holds its error.
+-- A runner's prefix is taken off each line, so that the packages of
 -- @pnpm -r test@ count together.
 --
 -- The counts are what the log says. A project writes its own log, so a count
@@ -38,6 +39,7 @@ module Dfreview.Sandbox.Output.Counts
   , saysSkipped
   , clean
   , runnerPrefix
+  , scriptName
   ) where
 
 import Control.Applicative ((<|>))
@@ -198,7 +200,11 @@ damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
 -- | A module, a script and its result, with the error in brackets after a
 -- failure.
 ledgerScript :: Regex
-ledgerScript = regex "^[A-Z][\\w.]*:[\\w']+ (SUCCESS|FAILURE)(?: \\(|$)"
+ledgerScript = regex ("^" <> scriptName <> " (SUCCESS|FAILURE)(?: \\(|$)")
+
+-- | How @dpm script@ names a script: its module, a colon and its own name.
+scriptName :: Text
+scriptName = "[A-Z][\\w.]*:[\\w']+"
 
 -- | The text without its terminal's colour and cursor sequences, one that
 -- a cut left without its end included, and with each carriage return that
@@ -210,9 +216,10 @@ clean = replaceAll carriageReturn "\n" . replaceAll escapes ""
     carriageReturn = regex "\\r(?!\\n)"
 
 -- | Whether the runners read the line: a summary line is short, so blank
--- lines and lines over 500 characters go first.
+-- lines and lines over 500 characters go first. Only the line of a script
+-- that ran on a ledger can be longer, since it also holds the script's error.
 counted :: Text -> Bool
-counted l = T.length l <= 500 && not (T.null (T.strip l))
+counted l = not (T.null (T.strip l)) && (T.length l <= 500 || matches ledgerScript l)
 
 -- | A line without the prefix that a runner of several packages' scripts
 -- puts before it.

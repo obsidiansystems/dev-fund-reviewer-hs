@@ -28,6 +28,7 @@ import Dfreview.GitHub
   , ghGet
   , ghGetAll
   , ghRaw
+  , pullPath
   )
 import Dfreview.Spec.Proposal.File (CommitFiles (..), proposalFiles, renamedTo)
 import Dfreview.Text (isoSeconds)
@@ -74,7 +75,7 @@ readProposal gh cutoff n = do
                 []
             )
         else do
-          listed <- ghGetAll gh 3 ("repos/" <> fundRepository <> "/pulls/" <> number n <> "/files")
+          listed <- ghGetAll gh 3 (pullPath fundRepository n <> "/files")
           case listed of
             Left (GhFailed message)
               | "longer than" `T.isInfixOf` message ->
@@ -210,7 +211,7 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
           Right txt ->
             pure
               ( Just (txt, sha, path)
-              , notes <> ["the file is not on the default branch, so the merge commit is read"]
+              , notes <> ["The file is not on the default branch, so the merge commit is read"]
               )
           Left GhNotFound -> pure (Nothing, notes)
           Left err -> failRead path err
@@ -251,7 +252,7 @@ makeProposal pull path commit txt =
 withoutCommit :: Maybe UTCTime -> Text -> Either Text Text
 withoutCommit cutoff here = case cutoff of
   Nothing -> Right "HEAD"
-  Just _ -> Left ("no commit of " <> here <> " is at or before the cutoff")
+  Just _ -> Left ("No commit of " <> here <> " is at or before the cutoff")
 
 commitsPath :: Text -> Maybe UTCTime -> Text
 commitsPath path cutoff =

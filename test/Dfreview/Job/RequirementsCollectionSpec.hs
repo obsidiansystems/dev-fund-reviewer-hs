@@ -10,7 +10,7 @@ import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Job.RequirementsCollection (ChecksData (..), GatesData (..), collectForChecks)
-import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (ReportComment (..), Spec (..), SpecSource (..))
 import Test.Hspec (describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec qualified as Hspec
 
@@ -121,6 +121,21 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReports cd `shouldBe` []
 
+    it "reads the grantee's short comments with a link when nobody posted a report, and tells of a report by an account outside the grant instead" $ do
+      let short = comment 10 "grantee-one" "2026-01-10T00:00:00Z" "PRs: https://github.com/acme/sdk/pull/7"
+          outside = comment 11 "stranger" "2026-01-11T00:00:00Z" sampleReport
+          collected comments = collectForChecks limits ["grantee-one"] (gatesData (issue "") comments)
+          alone = collected [short]
+          besides = collected [short, outside]
+      (map reportId (cdReports alone), cdUnlinked alone, cdNotes alone) `shouldBe` ([10], [], ["The issue holds no delivery report."])
+      (cdReports besides, cdUnlinked besides) `shouldBe` ([], ["stranger"])
+
+    it "gives the gates a delivery report, and none when short comments are read in its place" $ do
+      let collected body = collectForChecks limits ["grantee-one"] (gatesData (issue "") [comment 10 "grantee-one" "2026-01-10T00:00:00Z" body])
+          forGates = map reportId . cdGateReports . collected
+      forGates sampleReport `shouldBe` [10]
+      forGates "PRs: https://github.com/acme/sdk/pull/7" `shouldBe` []
+
     it "takes a repository the report links by its page alone as delivered when the issue's title names it" $ do
       let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" (T.replace "acme/sdk/tree/v1.2.0" "acme-labs/acme-devkit" sampleReport)
           delivered title = cdRepos (collectForChecks limits ["grantee-one"] (gatesData (issue ""){issueTitle = title} [c]))
@@ -140,12 +155,19 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [report', followUp])
       map reportId (cdLaterComments cd) `shouldBe` [11]
 
+    it "puts a grantee comment posted before the report into earlierComments, unless a listed reviewer wrote it" $ do
+      let submission = comment 8 "grantee-one" "2026-01-08T00:00:00Z" "The adoption report is at https://acme.example/adoption."
+          question = comment 9 "reviewer-one" "2026-01-09T00:00:00Z" "Which teams use the SDK?"
+          report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one", "reviewer-one"] (gatesData (issue "") [submission, question, report']){gdReviewers = ["reviewer-one"]}
+      map reportId (cdEarlierComments cd) `shouldBe` [8]
+
     it "keeps the comments other accounts posted before the report, of those the cutoff kept" $ do
       let confirmation = comment 8 "acme-pay" "2026-01-08T00:00:00Z" "We run the SDK in our wallet."
           dropped = comment 9 "beta-wallet" "2026-01-09T00:00:00Z" "We use the SDK in production."
           report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [confirmation, report']){gdAllComments = [confirmation, dropped, report']}
-      map otherUrl (cdOthers cd) `shouldBe` [commentUrl confirmation]
+      map reportId (cdOthers cd) `shouldBe` [8]
 
     it "keeps no comment of the champion or a listed reviewer, who confirm no adoption" $ do
       let question = comment 8 "Reviewer-One" "2026-01-08T00:00:00Z" "Which teams use the SDK?"

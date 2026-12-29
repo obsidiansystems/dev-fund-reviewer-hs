@@ -51,7 +51,7 @@ import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Signals.Facts (videoPattern)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
-import Dfreview.Http (Response (..), escapedPart)
+import Dfreview.Http (Response (..), escapedPart, escapedPath)
 import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
 import Dfreview.Page (openPage)
 import Dfreview.Regex (Regex, allMatches, matches, regexI)
@@ -153,6 +153,7 @@ linkCheck input cited
       LinkIssue repo number -> issueCheck input cited repo number
       LinkIssueComment repo ident -> commentCheck input link repo ident
       LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
+      LinkCompare repo _ -> pageCheck input link repo
       LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
@@ -438,7 +439,7 @@ otherPath input link place = do
 placeAddress :: Place -> Text
 placeAddress place
   | T.null (placePath place) = "repos/" <> placeRepo place <> "/commits/" <> ref
-  | otherwise = "repos/" <> placeRepo place <> "/contents/" <> T.intercalate "/" (map escapedPart (T.splitOn "/" (placePath place))) <> "?ref=" <> ref
+  | otherwise = "repos/" <> placeRepo place <> "/contents/" <> escapedPath (placePath place) <> "?ref=" <> ref
   where
     ref = escapedPart (placeRef place)
 

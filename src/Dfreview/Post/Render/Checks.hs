@@ -2,15 +2,17 @@
 -- not pass, grouped by severity, each with its finding id; then the other
 -- checks in folds of their own, so every check has a line and the
 -- findings stay at the top.
-module Dfreview.Post.Render.Checks (findingsSection, failedChecks, notChecked, checkGroup, checkWords) where
+module Dfreview.Post.Render.Checks (findingsSection, failedChecks, notChecked, checkGroup, checkWords, checkSources) where
 
 import Data.List (partition)
 import Data.Text (Text)
-import Dfreview.Checks.Url (isWeb)
+import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Post.Escape (codeOf, oneLine, plain, prose)
 import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Post.Render.Sources (Source, sourcesEnd)
+import Dfreview.Regex (matches)
 import Dfreview.Text (cut)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
@@ -81,35 +83,48 @@ checkGroup check = case checkStatus check of
   Pass -> "Passed checks"
 
 -- | A check's words after its id, as its line shows them: a finding's
--- detail and the rule it failed; in a fold, the check's subject, its
--- detail and its rule. A finding on an address, such as a link or a CI run,
--- or by one of the 'repositoryRules' shows its subject too, since its
--- detail does not name it. An address is shown as code, whole up to 300
--- characters, so that a reader can copy it. The grader's sheet shows a
+-- detail, its source and the rule it failed; in a fold, the check's subject,
+-- its detail, its source and its rule. A finding on an address, such as a
+-- link or a CI run, or by one of the 'repositoryRules' shows its subject too,
+-- since its detail does not name it. An address is shown as code, whole up to
+-- 300 characters, so that a reader can copy it. The grader's sheet shows a
 -- check in these words ("Dfreview.Eval.Sheet.Reveal").
 checkWords :: Check -> Text
 checkWords check
   | checkStatus check == Fail =
       (if showsSubject then subject else "")
         <> sentence (plain findingDetail (checkDetail check))
-        <> ruleOf check
+        <> ending
   | otherwise =
       subject
         <> sentence (shown foldedDetail (checkDetail check))
-        <> ruleOf check
+        <> ending
   where
-    showsSubject = isAddress || checkRule check `elem` repositoryRules
+    ending = sourcesEnd (checkSources check) <> ruleOf check
+    onAddress = isAddress check
+    showsSubject = onAddress || checkRule check `elem` repositoryRules
     subject = "**" <> named (checkSubject check) <> ".** "
     named
-      | isAddress = codeOf . cut 300 . oneLine
+      | onAddress = codeOf . cut 300 . oneLine
       | otherwise = plain 140
-    isAddress = isWeb (checkSubject check)
     -- In a fold MS-DELIVERY's detail is the bot's own words and the logins
     -- GitHub gave, so an account in backquotes is code, as in the header. The
     -- detail of any other rule can hold a submission's words.
     shown
       | checkRule check == "MS-DELIVERY" = prose
       | otherwise = plain
+
+-- | Where a reader can see what a check found, under the check's subject: a
+-- page on GitHub or on a package registry, whose address the bot or GitHub
+-- wrote. A check on an address has no source here, since that address may be
+-- anyone's, nor has one on a link that the report writes without its scheme.
+checkSources :: Check -> [Source]
+checkSources check = [(checkSubject check, Just url) | not (isAddress check), Just url <- [checkUrl check], isWeb url]
+
+-- | Whether a check is about an address, such as a link of the report, also
+-- one that has a word before its address.
+isAddress :: Check -> Bool
+isAddress = matches bareUrlPattern . checkSubject
 
 -- | The rules whose findings name the delivered repository in their subject
 -- alone: its own CI, and the settings its README and its tests name. One on

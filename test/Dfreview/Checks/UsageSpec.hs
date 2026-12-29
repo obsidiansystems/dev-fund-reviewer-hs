@@ -2,9 +2,11 @@
 module Dfreview.Checks.UsageSpec (spec) where
 
 import Data.Text qualified as T
+import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.TestInput (inputOnDisk)
 import Dfreview.Checks.Usage (countOf, sentencesCounting, usageChecks, usageSentences)
 import Dfreview.Types.Check (Check (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -16,10 +18,15 @@ spec = do
         `shouldBe` ["It has 1,200 active accounts.", "Parties: 40."]
 
   describe "usageChecks" $
-    it "names the line of a claim once, and quotes the claim as a reader sees it" $ do
-      input <- inputOnDisk ["Our numbers.\n\n- Registered users: **34,328**."] []
+    it "names the line of a claim once, gives the comment that makes it, quotes the claim as a reader sees it, and stops after ten claims" $ do
+      input <- inputOnDisk ["Our numbers.\n\n- Registered users: **34,328**.", "The app has 900 users today."] []
       [(checkSubject c, checkDetail c) | c <- usageChecks input]
-        `shouldBe` [("Claim on line 3 of the delivery report", "The report states \"Registered users: 34,328\". It is listed for a person to check; usage is not assessed.")]
+        `shouldBe` [ ("Claim on line 3 of the delivery report", "The report states \"Registered users: 34,328\". It is listed for a person to check; usage is not assessed.")
+                   , ("Claim on line 1 of the delivery report", "The report states \"The app has 900 users today\". It is listed for a person to check; usage is not assessed.")
+                   ]
+      map checkUrl (usageChecks input) `shouldBe` map (Just . reportUrl) (contextDelivery (inputContext input))
+      eleven <- inputOnDisk [T.replicate 11 "The app has 900 users today.\n"] []
+      map checkLine (usageChecks eleven) `shouldBe` map Just [1 .. 10]
 
 usageSentencesSpec :: Spec
 usageSentencesSpec = do

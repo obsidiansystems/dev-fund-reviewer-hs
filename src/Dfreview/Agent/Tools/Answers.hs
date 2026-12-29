@@ -12,11 +12,13 @@ module Dfreview.Agent.Tools.Answers
   , searchAnswer
   , versionsAnswer
   , releasesAnswer
+  , changesAnswer
   , pageAnswer
   , scanAnswerOf
   , runLogAnswer
   , listCap
   , pageCap
+  , linkCap
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -24,11 +26,15 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
+import Dfreview.Checks.Report (cutOthers)
 import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Page (Page (..))
+import Dfreview.Page.Pull (Comparison (..), comparisonLines)
 import Dfreview.Registry (Published (..), newestFirst)
+import Dfreview.Text (day, numberLines, plural)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), contextMergeDay)
 import Dfreview.Verify.Claims.Runs (runLog, runOf)
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
@@ -42,25 +48,39 @@ ecosystemOf name = case T.toLower name of
   "pypi" -> Just Pypi
   _ -> Nothing
 
--- | The milestone texts of the review, numbered by line.
+-- | The milestone texts of the review, numbered by line, and the day on which
+-- the proposal was merged.
 milestoneAnswer :: Facts -> Value
 milestoneAnswer facts =
   object
     [ "items" .= map criterionOf (specCriteria (contextSpec context))
     , "issue_body" .= teamText (issueRefBody (contextIssue context))
     , "proposal" .= maybe Null (teamText . proposalText) (specProposal (contextSpec context))
+    , "proposal_merged" .= contextMergeDay context
     ]
   where
     context = factsContext facts
     criterionOf item = object ["id" .= criterionId item, "text" .= block "team" (criterionText item), "line" .= criterionLine item]
 
--- | The report comments, each numbered by line.
+-- | The report comments, the grantee's from before the report, and those
+-- that other accounts posted before it, each numbered by line. Those from
+-- before the report have the day of their last edit, which can be after it.
+-- With the numbers those of other accounts can pass the limit of 'cutOthers'
+-- again.
 reportAnswer :: Facts -> Value
 reportAnswer facts =
-  object ["comments" .= map commentOf (contextDelivery context <> contextLater context)]
+  object
+    [ "comments" .= map (object . commentOf) (contextDelivery context <> contextLater context)
+    , "earlier" .= map (dated commentOf) (contextEarlier context)
+    , "others" .= map (dated otherOf) (cutOthers (map numbered (contextOthers context)))
+    ]
   where
     context = factsContext facts
-    commentOf comment = object ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
+    commentOf comment = ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
+    otherOf comment = ["id" .= reportId comment, "account" .= theirs (reportAuthor comment), "body" .= theirs (reportBody comment)]
+    dated fields comment = object (fields comment <> ["posted" .= day (reportCreatedAt comment), "edited" .= fmap day (reportEditedAt comment)])
+    numbered comment = comment{reportBody = numberLines (reportBody comment)}
+    theirs = block "another account"
 
 -- | The code checks, each with the finding id a claim cites. A subject and
 -- a detail can quote the delivery, so each is in a data block.
@@ -131,17 +151,51 @@ releasesAnswer repo history = case history of
       , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
       ]
 
+-- | What changed between two versions of a repository, by GitHub's comparison
+-- at this address: the files it lists and the commits, in a data block, and
+-- how many there are.
+changesAnswer :: Text -> Either Text Comparison -> Value
+changesAnswer url comparison = case comparison of
+  Left why -> failure why
+  Right found ->
+    object
+      [ "url" .= url
+      , "file_count" .= length (comparedFiles found)
+      , "commit_count" .= comparedCommitCount found
+      , "changes" .= block "code" (T.unlines (comparisonLines found))
+      ]
+
 -- | The most characters of a page that an answer shows.
 pageCap :: Int
 pageCap = 20_000
 
--- | A page's text, cut at 20,000 characters, in a data block. Why a page
--- could not be read is in one too, since it can repeat the address and the
--- media type that the page's server gave.
-pageAnswer :: Text -> Either Text Text -> Value
-pageAnswer url page = case page of
+-- | The most links of a page that an answer lists.
+linkCap :: Int
+linkCap = 100
+
+-- | A part of a page's text, counted from 1, in a data block, and which of
+-- how many it is when the page has more than one. The first part comes with
+-- the page's links. Why a page could not be read is in a data block too,
+-- since it can repeat the address and the media type that the page's server
+-- gave.
+pageAnswer :: Text -> Int -> Either Text Page -> Value
+pageAnswer url part answer = case answer of
   Left why -> failure (block "web" why)
-  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take pageCap text))]
+  Right page -> case drop (part - 1) parts of
+    shown : _
+      | part > 0 ->
+          object $
+            ["url" .= url, "text" .= block "web" shown]
+              <> ["part" .= (T.pack (show part) <> " of " <> T.pack (show count)) | count > 1]
+              <> ["links" .= block "web" (T.intercalate "\n" listed) | part == 1, not (null listed)]
+    _ -> failure ("the page has " <> plural count "part")
+    where
+      -- a page without text has one part
+      parts = T.take pageCap text : drop 1 (T.chunksOf pageCap text)
+      count = length parts
+      text = visible (pageText page)
+      (first, others) = splitAt linkCap (pageLinks page)
+      listed = first <> [plural (length others) "more link" | not (null others)]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.

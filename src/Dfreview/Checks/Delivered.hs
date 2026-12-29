@@ -53,9 +53,10 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Checks.Url (isHash, linksInto, repoOf)
+import Dfreview.Checks.Input (targetUrl)
+import Dfreview.Checks.Url (isHash, linksInto, linksRepo, repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, ghGetUntil, logUnread)
+import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonStatusPath, describeError, ghGet, ghGetUntil, logUnread)
 import Dfreview.Http (escapedPart)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, capture, matches, regex, regexI)
@@ -156,10 +157,6 @@ versionWithV = regex (versionPattern "v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][\\w-]++(?
 -- ones after a product's name.
 versionsOf :: Regex -> Text -> [Text]
 versionsOf pattern text = [version | [named, version] <- allCaptures pattern text, T.null named]
-
--- | Whether one of a part's links goes into the repository.
-linksRepo :: Text -> [Text] -> Bool
-linksRepo repo = not . null . linksInto repo
 
 -- | What a report names in one of its sections, from a heading to the next.
 data Section = Section
@@ -515,7 +512,7 @@ pushShows gh repo sha reportAt = do
       | any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) pushes = pure (Right True)
       | otherwise = maybe (pure (Right False)) aheadOfIt (pushedHead reportAt pushes)
     aheadOfIt tip = do
-      answer <- ghGet gh (comparisonPath repo sha tip)
+      answer <- ghGet gh (comparisonStatusPath repo sha tip)
       case answer of
         Right (Comparison status) -> pure (Right (status == Ahead))
         Left err
@@ -623,7 +620,7 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       stated = statedRefs repo reportText sections cited
   (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
-  case chooseRef reportAt resolved of
+  linked <$> case chooseRef reportAt resolved of
     Just pick -> do
       let sha = resolvedSha pick
       shownBy <- if reportNamesSha reports sha then pure (Right (Just FullHash)) else shownByGitHub gh reportAt repo sha
@@ -635,6 +632,9 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
           releases <- if checkStatus refCheck == Fail then pure [] else releasesOf gh repo
           pure (target, nameRelease reportAt releases refCheck)
       | otherwise -> pure (unreadTarget rules repo unread)
+  where
+    -- the check links the code that was taken as delivered
+    linked (target, refCheck) = (target, refCheck{checkUrl = Just (targetUrl target)})
 
 -- | The other commits among the citations the repository has, each once, by
 -- the first words the report has for it.

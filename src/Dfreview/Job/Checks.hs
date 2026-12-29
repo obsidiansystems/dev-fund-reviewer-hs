@@ -48,7 +48,7 @@ import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
   , IssueRef
-  , OtherComment
+  , Proposal (..)
   , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
@@ -56,6 +56,7 @@ import Dfreview.Types.Milestone
   , reportAuthors
   , reportTime
   )
+import Dfreview.Verify.Claims.Common (proposalUrl)
 import Dfreview.Verify.Sources (configuredScan)
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
@@ -74,7 +75,8 @@ data ChecksInput = ChecksInput
   , ciReports :: [ReportComment]
   , ciUnlinked :: [Text]
   , ciLaterComments :: [ReportComment]
-  , ciOthers :: [OtherComment]
+  , ciEarlierComments :: [ReportComment]
+  , ciOthers :: [ReportComment]
   , ciRepos :: [Text]
   , ciReposPastLimit :: [Text]
   -- ^ The other delivered repositories, past the limit, which no check reads.
@@ -111,6 +113,7 @@ collectChecks input = do
           , contextSpec = ciSpec input
           , contextDelivery = ciReports input
           , contextLater = ciLaterComments input
+          , contextEarlier = ciEarlierComments input
           , contextOthers = ciOthers input
           , contextTargets = targets
           }
@@ -197,11 +200,12 @@ readChecks input =
               "These checks could not be run: " <> failureLine problem
           ]
 
--- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
--- a report of the grantee set counts. Without one, the check names, as
--- code, the accounts not linked to the grant that posted a report, in the
--- words of the review's header. A report gives the day of its first comment,
--- and those of its last comment and of its last edit when they are later.
+-- | MS-DELIVERY: the delivery report is posted on the milestone issue, or
+-- comments that the review reads in its place. Only those of the grantee set
+-- count. Without either, the check names, as code, the accounts not linked
+-- to the grant that posted a report, in the words of the review's header.
+-- What was read gives the day of its first comment, and those of its last
+-- comment and of its last edit when they are later.
 deliveryCheck :: [Text] -> [ReportComment] -> [Check]
 deliveryCheck unlinked [] =
   [ Check
@@ -253,7 +257,8 @@ deliveryCheck _ reports@(first : _) =
         ]
 
 -- | MS-SPEC: the milestone's deliverables and acceptance criteria can be
--- read, with how many of each and where they were read from.
+-- read, with how many of each and where they were read from. The check links
+-- the milestone's section of the proposal.
 specChecks :: Spec -> [Check]
 specChecks spec
   | null criteria = [unverifiedSpec]
@@ -271,7 +276,7 @@ specChecks spec
                 <> ", read from "
                 <> source
           , checkSeverity = Minor
-          , checkUrl = Nothing
+          , checkUrl = page
           , checkLine = Nothing
           , checkCode = Nothing
           , checkAtGuess = False
@@ -283,9 +288,10 @@ specChecks spec
     criteria = specCriteria spec
     (deliverables, acceptance) = partition isDeliverable criteria
     nAcceptance = length acceptance
-    source = case specSource spec of
-      FromProposal -> "the proposal"
-      FromIssue why -> "the issue body, because " <> why
+    (source, page) = case specSource spec of
+      FromProposal -> ("the proposal", sectionUrl <$> specProposal spec)
+      FromIssue why -> ("the issue body, because " <> why, Nothing)
+    sectionUrl proposal = proposalUrl proposal (proposalSection proposal)
 
 -- | The check that says no list of criteria could be read.
 unverifiedSpec :: Check

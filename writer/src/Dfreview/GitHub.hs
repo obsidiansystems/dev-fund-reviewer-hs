@@ -21,6 +21,7 @@ module Dfreview.GitHub
   , ghRaw
   , ghExists
   , comparisonPath
+  , comparisonStatusPath
   , ComparisonStatus (..)
   , TreeAnswer (..)
   , getTree
@@ -42,6 +43,7 @@ module Dfreview.GitHub
   , issueCommentPath
   , getComment
   , getComments
+  , pullPath
   , getPull
   , isBotLogin
   ) where
@@ -354,12 +356,17 @@ ghExists gh path = do
     Left GhNotFound -> Right False
     Left err -> Left err
 
+-- | The path of GitHub's comparison of two versions of a repository, which
+-- are given as in the address of its page: @v1.0.0...v1.1.0@.
+comparisonPath :: Text -> Text -> Text
+comparisonPath repo versions = "repos/" <> repo <> "/compare/" <> versions
+
 -- | The path of GitHub's comparison of two commits or branches, which says
 -- how the second stands to the first. A branch is given by its name with
 -- the escapes of an address. The second page of a comparison one commit a
 -- page long has no list of files, so the answer stays small.
-comparisonPath :: Text -> Text -> Text -> Text
-comparisonPath repo first second = "repos/" <> repo <> "/compare/" <> first <> "..." <> second <> "?per_page=1&page=2"
+comparisonStatusPath :: Text -> Text -> Text -> Text
+comparisonStatusPath repo first second = comparisonPath repo (first <> "..." <> second) <> "?per_page=1&page=2"
 
 -- | How the second of two commits stands to the first, in the words of
 -- @status@ in GitHub's comparison of them.
@@ -489,6 +496,8 @@ data Pull = Pull
   , pullHeadSha :: Text
   , pullBaseRef :: Text
   , pullUrl :: Text
+  , pullChangedFiles :: Int
+  -- ^ How many files it changes; 0 in an answer that does not say.
   }
   deriving stock (Eq, Show)
 
@@ -508,6 +517,7 @@ instance FromJSON Pull where
     headSha <- o .: "head" >>= (.: "sha")
     baseRef <- o .: "base" >>= (.: "ref")
     url <- o .: "html_url"
+    changedFiles <- o .:? "changed_files" .!= 0
     pure
       Pull
         { pullNumber = number
@@ -527,6 +537,7 @@ instance FromJSON Pull where
         , pullHeadSha = headSha
         , pullBaseRef = baseRef
         , pullUrl = url
+        , pullChangedFiles = changedFiles
         }
 
 -- | An issue of a repository (@owner/name@) by its number.
@@ -545,6 +556,10 @@ getComment gh repo ident = ghGet gh (issueCommentPath repo ident)
 getComments :: GitHub -> Text -> Int -> IO (Either GhError [Comment])
 getComments gh repo number = ghGetAll gh 10 ("repos/" <> repo <> "/issues/" <> T.pack (show number) <> "/comments")
 
+-- | The API's path of a pull request, by its number.
+pullPath :: Text -> Int -> Text
+pullPath repo number = "repos/" <> repo <> "/pulls/" <> T.pack (show number)
+
 -- | A pull request of a repository (@owner/name@) by its number.
 getPull :: GitHub -> Text -> Int -> IO (Either GhError Pull)
-getPull gh repo number = ghGet gh ("repos/" <> repo <> "/pulls/" <> T.pack (show number))
+getPull gh repo number = ghGet gh (pullPath repo number)
