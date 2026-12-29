@@ -155,6 +155,13 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [report', followUp])
       map reportId (cdLaterComments cd) `shouldBe` [11]
 
+    it "puts a grantee comment posted before the report into earlierComments, unless a listed reviewer wrote it" $ do
+      let submission = comment 8 "grantee-one" "2026-01-08T00:00:00Z" "The adoption report is at https://acme.example/adoption."
+          question = comment 9 "reviewer-one" "2026-01-09T00:00:00Z" "Which teams use the SDK?"
+          report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one", "reviewer-one"] (gatesData (issue "") [submission, question, report']){gdReviewers = ["reviewer-one"]}
+      map reportId (cdEarlierComments cd) `shouldBe` [8]
+
     it "keeps the comments other accounts posted before the report, of those the cutoff kept" $ do
       let confirmation = comment 8 "acme-pay" "2026-01-08T00:00:00Z" "We run the SDK in our wallet."
           dropped = comment 9 "beta-wallet" "2026-01-09T00:00:00Z" "We use the SDK in production."

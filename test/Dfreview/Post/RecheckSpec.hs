@@ -107,6 +107,7 @@ facts =
           , contextSpec = Milestone.Spec{specSource = FromProposal, specMilestone = Nothing, specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLines = [], specOrganization = Nothing, specNotes = []}
           , contextDelivery = []
           , contextLater = []
+          , contextEarlier = []
           , contextOthers = []
           , contextTargets = []
           }

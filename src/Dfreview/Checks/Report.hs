@@ -1,7 +1,7 @@
 -- | The delivery report of a milestone issue: whether a text reads as one,
--- which of the issue's texts are it, what the grantee said after it, and
--- what other accounts said before it. Everything here is decided on the
--- text alone; the caller reads GitHub.
+-- which of the issue's texts are it, what the grantee said before and after
+-- it, and what other accounts said before it. Everything here is decided on
+-- the text alone; the caller reads GitHub.
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
@@ -15,6 +15,7 @@ module Dfreview.Checks.Report
   , unlinkedAuthors
   , unlinkedWords
   , laterComments
+  , earlierComments
   , othersBefore
   , cutOthers
   , othersCap
@@ -222,6 +223,22 @@ laterComments reports comments = case reverse reports of
       T.toLower commentAuthor == author
         && commentId > afterId
         && not (isBotAuthor commentAuthor)
+
+-- | The grantee's comments before the last one of the report that are no
+-- part of it: the team, and not only the report's author as in
+-- 'laterComments', may have posted there what an item asks for. One of the
+-- given reviewers and champions can be in the grantee set, and speaks for
+-- the team only when the report is theirs.
+earlierComments :: (Text -> Bool) -> [Text] -> [ReportComment] -> [Comment] -> [ReportComment]
+earlierComments isGrantee reviewers reports comments =
+  [ earlier
+  | earlier <- granteeComments (const True) speaksForTeam comments
+  , any ((reportId earlier <) . reportId) reports
+  , earlier `notElem` reports
+  ]
+  where
+    speaksForTeam login = isGrantee login && (login `notElem` reviewers || login `elem` authors)
+    authors = reportAuthors reports
 
 -- | The comments posted before the report by accounts other than a bot or
 -- one that takes part in the delivery or its review: an adopter may have

@@ -134,7 +134,7 @@ data Spec = Spec
 instance ToJSON Spec where toJSON = genericToJSON (recordOptions "spec")
 instance FromJSON Spec where parseJSON = genericParseJSON (recordOptions "spec")
 
--- | A comment of the delivery report, a later one of the grantee's, or one
+-- | A comment of the delivery report, another one of the grantee's, or one
 -- that another account posted before the report. Id 0 is the issue body.
 data ReportComment = ReportComment
   { reportId :: Int
@@ -222,6 +222,9 @@ data Context = Context
   -- ^ The delivery report, or the grantee's comments read in its place, oldest first.
   , contextLater :: [ReportComment]
   -- ^ The grantee's comments after the report.
+  , contextEarlier :: [ReportComment]
+  -- ^ The grantee's other comments before the last one of the report, oldest
+  -- first, where it may have posted what an item asks for.
   , contextOthers :: [ReportComment]
   -- ^ The comments posted on the issue before the report by accounts other
   -- than a bot, a grantee, the champion or a listed reviewer, where an
@@ -234,10 +237,10 @@ data Context = Context
 instance ToJSON Context where toJSON = genericToJSON (recordOptions "context")
 
 -- | A context written by an older build, which the eval may read from a
--- past run folder, has no @others@, or only the author and the address of
--- each; it reads as one with none.
+-- past run folder, has no @earlier@, and no @others@ or only the author and
+-- the address of each; it reads as one with none.
 instance FromJSON Context where
-  parseJSON = genericParseJSON (recordOptions "context") . emptyWhenMissing "others" . withoutBareOthers
+  parseJSON = genericParseJSON (recordOptions "context") . emptyWhenMissing "earlier" . emptyWhenMissing "others" . withoutBareOthers
 
 -- | A context's JSON without its @others@ when these have no text.
 withoutBareOthers :: Value -> Value
@@ -264,18 +267,19 @@ contextMergeDay ctx = day <$> (proposalMergedAt =<< specProposal (contextSpec ct
 contextRepos :: Context -> [Text]
 contextRepos = map targetRepo . contextTargets
 
--- | The comment of the delivery report, or of the grantee's after it, that
--- has this id.
+-- | The comment of the delivery report, or of the grantee's before or after
+-- it, that has this id.
 commentWithId :: Context -> Int -> Maybe ReportComment
-commentWithId ctx ident = find ((== ident) . reportId) (contextDelivery ctx <> contextLater ctx)
+commentWithId ctx ident = find ((== ident) . reportId) (contextDelivery ctx <> contextLater ctx <> contextEarlier ctx)
 
 -- | What the review calls a comment of the grantee: the delivery report,
 -- its place when the report is several comments, or its day when it came
--- after the report.
+-- before or after the report.
 commentName :: Context -> ReportComment -> Text
 commentName ctx comment = case findIndex ((== reportId comment) . reportId) delivery of
-  Nothing -> "the grantee's later comment of " <> day (reportCreatedAt comment)
+  Nothing -> "the grantee's " <> place <> " comment of " <> day (reportCreatedAt comment)
   Just 0 | length delivery == 1 -> "the delivery report"
   Just before -> "delivery comment " <> T.pack (show (before + 1))
   where
     delivery = contextDelivery ctx
+    place = if comment `elem` contextEarlier ctx then "earlier" else "later"

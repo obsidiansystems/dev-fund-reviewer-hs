@@ -29,6 +29,7 @@ facts =
           , contextSpec = milestone
           , contextDelivery = []
           , contextLater = []
+          , contextEarlier = []
           , contextOthers = []
           , contextTargets = []
           }

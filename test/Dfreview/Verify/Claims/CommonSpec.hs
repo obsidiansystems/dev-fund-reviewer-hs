@@ -173,6 +173,7 @@ facts =
           , contextSpec = Spec{specSource = FromProposal, specMilestone = Nothing, specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLines = [], specOrganization = Nothing, specNotes = []}
           , contextDelivery = []
           , contextLater = []
+          , contextEarlier = []
           , contextOthers = []
           , contextTargets = [Target{targetRepo = "acme/widget", targetSha = "abc123", targetHow = "tag v1.0.0", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}]
           }

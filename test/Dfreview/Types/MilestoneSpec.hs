@@ -24,7 +24,8 @@ spec = describe "Dfreview.Types.Milestone" $ do
     eitherDecode "{\"repo\": \"acme/sdk\", \"sha\": \"abc124\", \"how\": \"tag v1.1.0\", \"guessed\": false, \"beforeReport\": true}"
       `shouldBe` Right target{M.targetAlsoNamed = []}
 
-  it "reads a context an older build wrote, with no others, as one with none" $
+  it "reads a context an older build wrote, with no earlier or no others, as one with none" $ do
+    eitherDecode (withoutField "earlier" aContext) `shouldBe` Right aContext{contextEarlier = []}
     eitherDecode (withoutField "others" aContext) `shouldBe` Right aContext{contextOthers = []}
 
   it "reads a context an older build wrote, with only the author and the address of each of its others, as one with none" $ do
@@ -45,16 +46,17 @@ spec = describe "Dfreview.Types.Milestone" $ do
         `shouldBe` [Just "1970-01-02", Nothing, Nothing]
 
   describe "commentWithId" $
-    it "finds a comment of the report or a later one by its id, and none for an id that neither has" $
-      map (fmap reportBody . commentWithId aContext) [1, 2, 3]
-        `shouldBe` [Just "The SDK is delivered.", Just "It is tagged v1.0.0.", Nothing]
+    it "finds a comment of the report, a later or an earlier one of the grantee's by its id, and none for the id of another account's comment" $
+      map (fmap reportBody . commentWithId aContext) [1, 2, 3, 4]
+        `shouldBe` [Just "The SDK is delivered.", Just "It is tagged v1.0.0.", Nothing, Just "The adoption report is submitted."]
 
   describe "commentName" $
-    it "names the only comment of a report as the delivery report, each of two by its place, and a later comment by its day" $ do
-      let names ctx = map (commentName ctx) (contextDelivery ctx <> contextLater ctx)
-      names aContext `shouldBe` ["the delivery report", "the grantee's later comment of 1970-01-01"]
+    it "names the only comment of a report as the delivery report, each of two by its place, and a later or an earlier comment by its day" $ do
+      let names ctx = map (commentName ctx) (contextDelivery ctx <> contextLater ctx <> contextEarlier ctx)
+          byDay = ["the grantee's later comment of 1970-01-01", "the grantee's earlier comment of 1970-01-01"]
+      names aContext `shouldBe` "the delivery report" : byDay
       names aContext{contextDelivery = [aComment 1 "The SDK is delivered.", aComment 3 "The guide is delivered."]}
-        `shouldBe` ["delivery comment 1", "delivery comment 2", "the grantee's later comment of 1970-01-01"]
+        `shouldBe` ["delivery comment 1", "delivery comment 2"] <> byDay
 
 -- | A record as a build older than this field wrote it.
 withoutField :: ToJSON a => Key -> a -> ByteString
@@ -66,8 +68,8 @@ changed change record = encode $ case toJSON record of
   Object written -> Object (change written)
   other -> other
 
--- | A context with a report, a later comment and one comment by another
--- account, and no criteria or targets.
+-- | A context with a report, a later and an earlier comment of the
+-- grantee's and one comment by another account, and no criteria or targets.
 aContext :: Context
 aContext =
   Context
@@ -75,6 +77,7 @@ aContext =
     , contextSpec = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
     , contextDelivery = [aComment 1 "The SDK is delivered."]
     , contextLater = [aComment 2 "It is tagged v1.0.0."]
+    , contextEarlier = [aComment 4 "The adoption report is submitted."]
     , contextOthers = [(aComment 3 "We run the SDK."){reportAuthor = "acme-pay"}]
     , contextTargets = []
     }

@@ -76,12 +76,13 @@ readMilestoneTool =
     (\state _ -> pure (state, milestoneAnswer (agentFacts state)))
 
 -- | The delivery report and the grantee's later comments, and the comments
--- that other accounts posted before the report, numbered by line.
+-- that the grantee and other accounts posted before the report, numbered by
+-- line.
 readReportTool :: Tool AgentState
 readReportTool =
   toolOf
     "read_report"
-    ("The delivery report with line numbers: the report comments and the grantee's later comments, so a REPORT_TEXT claim can cite them. Under others, the comments that other accounts posted on the issue before the report, so a COMMENT_TEXT claim can cite them. When these have more than " <> T.pack (show othersCap) <> " characters together, each is cut at an equal share.")
+    ("The delivery report with line numbers: the report comments and the grantee's later comments, and under earlier the other comments that the grantee posted before the report, so a REPORT_TEXT claim can cite them. Where an earlier comment and the report differ, the report holds. Under others, the comments that other accounts posted on the issue before the report, so a COMMENT_TEXT claim can cite them. When these have more than " <> T.pack (show othersCap) <> " characters together, each is cut at an equal share.")
     []
     False
     (\state _ -> pure (state, reportAnswer (agentFacts state)))
@@ -213,7 +214,7 @@ withOwnLinks page = page{pageLinks = filter isOwn (pageLinks page)}
 -- issue is named in one of the places below, so that it can read what a team
 -- delivered to another project, or appear whole in what a reader of the
 -- milestone sees (the issue, the proposal, the delivery report, the
--- grantee's later comments and those of other accounts before the report),
+-- grantee's other comments and those of other accounts before the report),
 -- in a delivered file already read, or in the text or the links of a page
 -- already read. So an address that the model makes up leads to GitHub, and
 -- never to a server that the team or another account can watch. A page that
@@ -233,7 +234,7 @@ pageRefusal facts seen url
     milestoneTexts =
       issueRefBody (contextIssue context)
         : maybe [] (\p -> [proposalText p]) (specProposal (contextSpec context))
-          <> map reportBody (contextDelivery context <> contextLater context <> contextOthers context)
+          <> map reportBody (contextDelivery context <> contextLater context <> contextEarlier context <> contextOthers context)
     -- the bot's comment prints the address of a page that a claim quotes, so
     -- one that the model makes up is an address and nothing more; a step up
     -- the path, also an escaped one, could lead out of the repository
@@ -253,7 +254,7 @@ pageRefusal facts seen url
 -- | The places where 'pageRefusal' looks for an address, as the description of
 -- @read_page@ and the refusal name them.
 addressPlaces :: Text
-addressPlaces = "the issue, the proposal, the delivery report, another account's comment before it, a delivered file already read, or the text or the links of a page already read"
+addressPlaces = "the issue, the proposal, the delivery report, a comment before it, a delivered file already read, or the text or the links of a page already read"
 
 -- | The https addresses a text holds, each whole: up to white space or a
 -- character that cannot end an address, without a closing full stop,

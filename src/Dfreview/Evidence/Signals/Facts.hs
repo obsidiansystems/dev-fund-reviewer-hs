@@ -85,8 +85,8 @@ data Facts = Facts
   }
 
 -- | The facts of a review, before the map's evidence states are read into
--- them: no criterion is decided and no README is given. The comments and
--- the issue body are what a reader sees of them.
+-- them: no criterion is decided and no README is given. The issue body, the
+-- report and the grantee's later comments are what a reader sees of them.
 factsOf :: Context -> [Check] -> Facts
 factsOf context checks =
   Facts
@@ -99,8 +99,8 @@ factsOf context checks =
     , factsMap = Nothing
     }
 
--- | The context without the hidden text of its comments and of the issue
--- body, their line numbers kept.
+-- | The context without the hidden text of the issue body, the report and
+-- the grantee's later comments, their line numbers kept.
 visibleContext :: Context -> Context
 visibleContext context =
   context

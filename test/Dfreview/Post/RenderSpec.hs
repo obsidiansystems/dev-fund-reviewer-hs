@@ -123,7 +123,7 @@ start =
 checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
-    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextOthers = [], contextTargets = []}
+    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextEarlier = [], contextOthers = [], contextTargets = []}
     , checksUnlinked = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []

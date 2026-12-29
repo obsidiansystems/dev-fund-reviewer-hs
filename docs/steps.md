@@ -22,7 +22,7 @@ A step holds no write credential: it never names the environment `dfreview-write
 | File | What it holds |
 |---|---|
 | `start.json` | The issue, the run with its trigger and mode, the deadline and the grantee set |
-| `checks.json` | `context`: the issue, the proposal and the milestone's criteria (`spec`), the delivery report, or the grantee's comments read in its place (`delivery`), the grantee's later comments (`later`), the comments anyone but a bot, the grantee, the champion and the listed reviewers posted on the issue before the report (`others`, without hidden text, and cut where they have more than 120,000 characters together), and each delivered repository at the commit the review takes as delivered (`targets`). `checks`: the code checks. `gates`: the committee's gates. `unlinked`: when the grantee set has no delivery report on the issue, the accounts not linked to the grant that posted one, which the review did not read. `unread`: each delivered repository whose code the checks could not read, with why |
+| `checks.json` | `context`: the issue, the proposal and the milestone's criteria (`spec`), the delivery report, or the grantee's comments read in its place (`delivery`), the grantee's later comments (`later`), its other comments from before the report, those of the champion or a listed reviewer only when the report is theirs (`earlier`), the comments anyone but a bot, the grantee, the champion and the listed reviewers posted on the issue before the report (`others`, without hidden text, and cut where they have more than 120,000 characters together), and each delivered repository at the commit the review takes as delivered (`targets`). `checks`: the code checks. `gates`: the committee's gates. `unlinked`: when the grantee set has no delivery report on the issue, the accounts not linked to the grant that posted one, which the review did not read. `unread`: each delivered repository whose code the checks could not read, with why |
 | `evidence.json` | The evidence check, and `stop`: whether the review ends there |
 | `sandbox.json` | The test host's result as the text it signed (`payload`), and the signature. The logs the result names are in `logs/` |
 
@@ -67,7 +67,7 @@ A claim is a place that code opens without a model, written as the model writes 
 
 - `TEXT_AT_REF`, `FILE_AT_REF`, `NAME_AT_REF`: lines, a path or a name in a delivered repository at its commit;
 - `RUN_RESULT`, `RUN_LINES`: a run of the test host's result, or lines of its log;
-- `REPORT_TEXT`, `SPEC_TEXT`: lines of the delivery report or of a later comment of the grantee, of the issue or of the proposal;
+- `REPORT_TEXT`, `SPEC_TEXT`: lines of the delivery report or of another comment of the grantee, of the issue or of the proposal;
 - `CODE_CHECK`: a code check of `checks.json`, by its id;
 - `PACKAGE_AT_DATE`, `RELEASE_AT_DATE`: a version that a package registry has or lacks, a release or a tag on GitHub.
 
