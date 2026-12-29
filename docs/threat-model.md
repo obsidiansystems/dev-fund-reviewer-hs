@@ -31,7 +31,7 @@ FTP wrote the threat model of the prototype. This one follows its structure and 
 ## What is trusted
 
 - GitHub: each job runs on a fresh virtual machine, and environments, branch protection, OIDC tokens and the API work as documented.
-- Anthropic: the API and its workspace limits work as documented. The provider sees everything the model reads, and all of it is public.
+- Anthropic: the API and its workspace limits work as documented. The provider sees everything the model reads, and all of it is public. It keeps the requests and the answers for 30 days.
 - gVisor, Docker and the test host's kernel: they are the boundary around code from deliveries.
 - The Foundation's admins, who review every change to the workflow files, the Fund-side lists and the pin of the bot's commit. People with write access can dispatch manual runs, which are not charged, and edit any comment.
 - The maintainers of this repository. In the Fund's workflows their commits run only after the Fund pins them.
@@ -303,7 +303,7 @@ The test host:
 | The bot: code, prompts, knowledge, criteria, config, sandbox files | `REVIEWER_SHA` in both workflow files | not set: the templates carry the zero placeholder |
 | Haskell packages and tools | `flake.lock` at that commit | nixpkgs `e713fda5`, GHC 9.12 |
 | Actions | full SHAs in the workflow files | `install-nix-action` v32.1.0, `upload-artifact` v7.0.1, `download-artifact` v8.0.1, `create-github-app-token` v3.3.0 |
-| The model | `config/limits.json` and `config/prices.json` | `claude-opus-5-5` |
+| The model | `config/limits.json` and `config/prices.json` | `claude-opus-5-6` |
 | Run and proxy images | image ids and identities in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
 | LocalNet | `sandbox/localnet/` | pinned Splice versions with their bundles and image digests |
 | The host, the App, the environments | settings outside the repositories | the host is set up, the App and the environments are not |
