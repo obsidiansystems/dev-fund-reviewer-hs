@@ -16,7 +16,7 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo)
+import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo, shortPulls)
 import Dfreview.Evidence.Artifacts (showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
@@ -329,10 +329,7 @@ docsIndexPage = "docs/(?:README|index|SUMMARY)\\.md\\b"
 -- | A pull request, full or short.
 upstreamPrs :: Facts -> Answer
 upstreamPrs facts
-  | matches pullPattern text || matches shortPullPattern text = Yes "the pull requests"
+  | matches pullPattern text || not (null (shortPulls text)) = Yes "the pull requests"
   | otherwise = No "No pull request is linked."
   where
     text = allText facts
-
-shortPullPattern :: Regex
-shortPullPattern = regex "(?<![\\w/.@-])[\\w.-]+/[\\w.-]+#\\d+\\b"

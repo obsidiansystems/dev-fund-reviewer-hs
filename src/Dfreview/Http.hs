@@ -8,7 +8,9 @@ module Dfreview.Http
   , httpGet
   , httpGetWith
   , redirectTarget
+  , readAddress
   , plainAddress
+  , addressAt
   , escapedPart
   , escapedPath
   , isPublicAddress
@@ -129,20 +131,6 @@ httpGetWith http waits address = do
 getRequest :: Text -> Maybe Client.Request
 getRequest url = readAddress url >>= Client.requestFromURI
 
--- | An address in its parts, once every character that no address may hold is
--- escaped; 'Nothing' when it is none.
-readAddress :: Text -> Maybe URI
-readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack
-
--- | The same with the escapes of plain characters read, slashes that stand
--- together made one and then the steps up the path taken, as a server reads
--- it, to tell where an address leads.
-plainAddress :: Text -> Maybe URI
-plainAddress url = do
-  address <- readAddress url
-  let path = T.unpack (foldMap ("/" <>) (pathParts (T.pack (uriPath address))))
-  parseURI (normalizePathSegments (normalizeEscape (uriToString id address{uriPath = path} "")))
-
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
 readCapped limit response = do
   chunks <- Client.brReadSome (Client.responseBody response) (limit + 1)
@@ -158,10 +146,28 @@ readCapped limit response = do
 -- which may be relative to the address of that request; 'Nothing' when it is
 -- no address, so that the one read fails and no other.
 redirectTarget :: Client.Request -> ByteString -> Maybe Text
-redirectTarget request bytes = do
-  location <- either (const Nothing) Just (TE.decodeUtf8' bytes)
-  reference <- parseURIReference (escapeURIString isAllowedInURI (T.unpack location))
-  pure (T.pack (uriToString id (reference `relativeTo` Client.getUri request) ""))
+redirectTarget request = either (const Nothing) (addressAt (Client.getUri request)) . TE.decodeUtf8'
+
+-- | An address in its parts, once every character that no address may hold is
+-- escaped; 'Nothing' when it is none.
+readAddress :: Text -> Maybe URI
+readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack
+
+-- | The same with the escapes of plain characters read, slashes that stand
+-- together made one and then the steps up the path taken, as a server reads
+-- it, to tell where an address leads.
+plainAddress :: Text -> Maybe URI
+plainAddress url = do
+  address <- readAddress url
+  let path = T.unpack (foldMap ("/" <>) (pathParts (T.pack (uriPath address))))
+  parseURI (normalizePathSegments (normalizeEscape (uriToString id address{uriPath = path} "")))
+
+-- | Where a reference leads that stands at this address, such as a link of
+-- the page there; 'Nothing' when it is no address.
+addressAt :: URI -> Text -> Maybe Text
+addressAt base reference = do
+  address <- parseURIReference (escapeURIString isAllowedInURI (T.unpack reference))
+  pure (T.pack (uriToString id (address `relativeTo` base) ""))
 
 -- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
 escapedPart :: Text -> Text

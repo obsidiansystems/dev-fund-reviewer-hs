@@ -78,6 +78,10 @@ trustOfUrlSpec = do
     trustOfUrl parties delivered "https://github.com/acme/widget/blob/main/src/main.rs"
       `shouldBe` Grantee
 
+  it "is Grantee for a raw file of a delivered repository" $
+    trustOfUrl parties delivered "https://raw.githubusercontent.com/acme/widget/main/src/main.rs"
+      `shouldBe` Grantee
+
   it "is Grantee for a delivered repository named with capitals" $
     trustOfUrl parties ["Acme/Widget"] "https://github.com/acme/widget/blob/main/src/main.rs"
       `shouldBe` Grantee

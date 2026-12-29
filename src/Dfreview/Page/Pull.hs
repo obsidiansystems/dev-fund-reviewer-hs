@@ -11,26 +11,25 @@ module Dfreview.Page.Pull
 import Data.Aeson (FromJSON (..), Value (..), withObject, (.:))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, withoutSection)
 import Dfreview.GitHub (GitHub, Pull (..), PullState (..), comparisonPath, getPull, ghGet, logUnread, pullPath)
 import Dfreview.Http (escapedPath)
+import Dfreview.Page (Page (..))
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Spec.Proposal.File (PullFile (..))
 import Dfreview.Text (firstLine, plural)
 
--- | A page, by the address that answered and its text, where the text of a
--- pull request's page starts with the files that the pull request changes,
--- and that of a comparison with the files and the commits that differ
--- between its two versions. When GitHub does not give them, the page stays
--- as it is, and a line in the job's log says why.
-withChangedFiles :: GitHub -> (Text, Text) -> IO (Text, Text)
-withChangedFiles gh page@(address, text) =
-  -- a link to one comment opens the page of the whole pull request
-  case classifyLink (T.takeWhile (/= '#') address) of
+-- | A page, where the text of a pull request's page starts with the files
+-- that the pull request changes, and that of a comparison with the files and
+-- the commits that differ between its two versions. When GitHub does not give
+-- them, the page stays as it is, and a line in the job's log says why.
+withChangedFiles :: GitHub -> Page -> IO Page
+withChangedFiles gh page =
+  case classifyLink (withoutSection address) of
     LinkPull repo number | not (matches someCommits address) -> do
       pull <- getPull gh repo number
       -- the first hundred alone, so that the page's own text keeps room in
-      -- what the model is shown
+      -- the first part that the model is shown
       files <- ghGet gh (pullPath repo number <> "/files?per_page=100")
       startingWith (pullLines <$> pull <*> files)
     LinkCompare repo versions -> do
@@ -40,9 +39,10 @@ withChangedFiles gh page@(address, text) =
       startingWith (comparisonLines <$> comparison)
     _ -> pure page
   where
+    address = pageAddress page
     startingWith = \case
       Left err -> page <$ logUnread ("the files that change at " <> address) "its page is read without them" err
-      Right found -> pure (address, T.unlines found <> "\n" <> text)
+      Right found -> pure page{pageText = T.unlines found <> "\n" <> pageText page}
 
 -- | The address of a page that shows only one or some commits of a pull
 -- request. Such a page stays as it is, since these may change only some of

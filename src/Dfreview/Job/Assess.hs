@@ -16,7 +16,7 @@ import Dfreview.Agent.Budget (budgetFor, capsFor, spendAfter)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
 import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
-import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.State (AgentState (..), emptyState, takeOver)
 import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadHostKeys, loadThirdParties)
 import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
@@ -30,7 +30,6 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   , judgingPasses
   )
-import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
@@ -69,11 +68,7 @@ assessJob env allowUnsigned = do
       refuteCaps <- capsFor (envLimits env) "refute"
       facts <- factsOf env checks runs
       sources <- passSources env start facts
-      let state0 =
-            (emptyState sources facts False)
-              { agentClaims = Map.fromList [(claimId c, c) | c <- investigateClaims investigate]
-              , agentVerdicts = Map.fromList [(verdictItem v, v) | v <- investigateVerdicts investigate]
-              }
+      let state0 = takeOver (investigateClaims investigate) (investigateVerdicts investigate) (emptyState sources facts False)
           deadline = startDeadline start
           transcript = envDir env </> "assess.transcript.jsonl"
       -- Each of the two passes gives 'Nothing', and costs nothing, when it has nothing to judge.

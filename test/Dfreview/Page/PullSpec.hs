@@ -7,7 +7,9 @@ import Data.Aeson (Result (..), Value (..), fromJSON, object, toJSON, (.=))
 import Data.Aeson.Types (Pair)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Page (Page (..))
 import Dfreview.Page.Pull (comparisonLines, withChangedFiles)
+import Dfreview.Page.TestPage (textPage)
 import Dfreview.StandIn (Answers, Call (..), asking, proposalPull, recorded)
 import Test.Hspec
 
@@ -73,10 +75,13 @@ spec = do
       map afterFiles [1, 2, 251]
         `shouldBe` map Success [["Commits", listed], ["Commits", "1 older commit", listed], ["Commits", "250 older commits", listed]]
 
--- | A page at this address with the files of its pull request or of its
--- comparison, when GitHub answers so, and the paths that GitHub was asked for.
+-- | The address and the text of a page at this address with the files of its
+-- pull request or of its comparison, when GitHub answers so, and the paths
+-- that GitHub was asked for.
 pageAt :: Text -> Answers -> IO ((Text, Text), [Text])
-pageAt address answers = asking answers (\gh -> withChangedFiles gh (address, "Add the widget"))
+pageAt address answers = asking answers $ \gh -> do
+  page <- withChangedFiles gh (textPage address "Add the widget")
+  pure (pageAddress page, pageText page)
 
 -- | The address of a pull request's page.
 pullUrl :: Text

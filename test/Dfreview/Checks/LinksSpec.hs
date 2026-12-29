@@ -13,7 +13,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, withoutSection)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -34,6 +34,10 @@ spec = do
       let page = "https://github.com/acme/tool/blob/main/README.md"
       map (sectionOf . (page <>)) ["#%C3%BCber-uns", "?plain=1#l2-fees", "#quick-start:~:text=npm", "", "#", "#readme", "#README", "#readme-ov-file", "#Apache-2.0-1-ov-file", "#L10", "#L10-L20", "#L10C3-L12C5", "#:~:text=Quick%20start"]
         `shouldBe` [Just "über-uns", Just "l2-fees", Just "quick-start"] <> replicate 10 Nothing
+  describe "withoutSection" $
+    it "leaves out what an address names after the #, and keeps one that names nothing there" $
+      map withoutSection ["https://github.com/acme/tool/pull/7#issuecomment-9", "https://acme.example/docs?lang=en"]
+        `shouldBe` ["https://github.com/acme/tool/pull/7", "https://acme.example/docs?lang=en"]
   describe "normaliseUrl" $
     it "drops every slash at the end of an address, and none inside it" $
       map normaliseUrl ["https://acme.example/docs", "https://acme.example/docs/", "https://acme.example/docs//", "https://acme.example/docs/#fees"]
@@ -304,6 +308,19 @@ spec = do
       let pages = ["acme/tool/blob/main/guide.md", "acme/tool/blob/main/notes.txt", "acme/tool", "acme/cli"]
       (checks, _) <- checksWith [("guide.md", "\0"), ("notes.txt", "Notes")] (const (200, Null)) ["https://github.com/" <> page <> "#upgrade" | page <- pages]
       map checkStatus checks `shouldBe` [Pass, Pass, Pass, Pass]
+  describe "stripGit" $
+    it "leaves out the ending of a clone address, and keeps a name without one" $
+      map stripGit ["widget.git", "widget"] `shouldBe` ["widget", "widget"]
+  describe "shortPulls" $
+    it "finds a pull request or an issue written as owner/repo#7, and none in an address or a path, nor a number alone" $
+      shortPulls "Merged as acme/widget#7 and (Beta/app.js#12), see https://github.com/acme/widget#9, docs/a/b#3 and #5."
+        `shouldBe` ["acme/widget#7", "Beta/app.js#12"]
+  describe "shortPullOf" $
+    it "names the pull request or the issue of an address, also of one of its tabs and of its changes, and nothing for another page" $ do
+      map (shortPullOf . ("https://github.com/Acme/widget/" <>)) ["pull/7", "pull/7/files", "pull/7.diff", "pull/7#issuecomment-9", "issues/7"]
+        `shouldBe` replicate 5 (Just "acme/widget#7")
+      map shortPullOf ["https://github.com/acme/widget", "https://github.com/acme/widget/commit/0123456789ab.diff", "https://team.example/acme/widget/pull/7"]
+        `shouldBe` replicate 3 Nothing
   describe "untilDeadline" $
     it "acts on each item before the deadline, and leaves those it comes to at the deadline or later" $ do
       ticks <- newIORef 0

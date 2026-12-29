@@ -4,8 +4,9 @@ module Dfreview.Page.PostSpec (spec) where
 import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Dfreview.Http (Response (..))
-import Dfreview.Page (answeredPage)
+import Dfreview.Page (Page (..), answeredPage)
 import Dfreview.Page.Post (postAddress, postPage)
+import Dfreview.Page.TestPage (textPage)
 import Test.Hspec
 
 spec :: Spec
@@ -36,11 +37,12 @@ spec = do
   describe "postPage" $ do
     it "gives the words of a post, its author and its day at the post's own address, and of a post without words the last two" $ do
       let shown body = (>>= answeredPage) <$> said 200 body
+          seen text = Just (Right (textPage "https://x.com/acme_1/status/123" text){pageLinks = ["https://x.com/acme_1/status/123"]})
           author = "&mdash; Acme (@acme_1) <a href=\\\"https://x.com/acme_1/status/123\\\">July 14, 2026</a></blockquote>\\n"
       shown ("{\"html\": \"<blockquote><p>Widget 1.2 is out &amp; free.<br>https://t.co/a1</p>" <> author <> "\"}")
-        `shouldBe` Just (Right ("https://x.com/acme_1/status/123", "Widget 1.2 is out & free.\nhttps://t.co/a1\n\8212 Acme (@acme_1) July 14, 2026"))
+        `shouldBe` seen "Widget 1.2 is out & free.\nhttps://t.co/a1\n\8212 Acme (@acme_1) July 14, 2026"
       shown ("{\"html\": \"<blockquote><p></p>" <> author <> "\"}")
-        `shouldBe` Just (Right ("https://x.com/acme_1/status/123", "\8212 Acme (@acme_1) July 14, 2026"))
+        `shouldBe` seen "\8212 Acme (@acme_1) July 14, 2026"
     it "says that X gave no post, and gives nothing for an answer that does not say" $ do
       said 404 "" `shouldBe` Just (Left "X gave no post for this address (404)")
       map (`said` "") [200, 403, 429, 500] `shouldBe` replicate 4 Nothing

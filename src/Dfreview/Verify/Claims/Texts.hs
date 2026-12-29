@@ -22,6 +22,7 @@ import Dfreview.Checks.Url (linksRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Http (plainAddress)
 import Dfreview.Markdown (ownText, shownChars, visible)
+import Dfreview.Page (Page (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId, contextRepos)
 import Dfreview.Verify.Claims.Common
@@ -39,7 +40,7 @@ verifyUrlText sources facts input url quote
       case answer of
         -- without the reason, which can repeat words of the page's server; read_page shows it in a data block
         Left _ -> pure (Left "the page could not be read")
-        Right (answered, page) -> case quoteSpan shown (shownChars page) of
+        Right Page{pageAddress = answered, pageText = text} -> case quoteSpan shown (shownChars text) of
           Nothing -> pure (Left ("the quote is not on the page " <> url))
           Just span' -> do
             trust <- pageTrust sources facts url answered

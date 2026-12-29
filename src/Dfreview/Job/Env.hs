@@ -65,7 +65,7 @@ writeResult = writeArtifact . envDir
 -- and for the second read of its claims.
 passSources :: Env -> StartArtifact -> Facts -> IO Sources
 passSources env start facts =
-  sourcesAsOf (startAsOf start) <$> liveSources (envGitHub env) (envHttp env) (envDir env) facts
+  sourcesAsOf facts (startAsOf start) <$> liveSources (envGitHub env) (envHttp env) (envDir env) facts
 
 -- | Whether a job takes a test result that no host key signed: when the run
 -- allows it, and never in GitHub Actions.
