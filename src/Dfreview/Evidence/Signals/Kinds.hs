@@ -181,13 +181,15 @@ guidePattern =
         <> "|doc|instructions?|how[- ]to|setup|walkthrough|quick[- ]?start|getting[- ]started)\\b"
     )
 
--- | One paragraph that says which wallet the flow was tested with, on
--- which network, and shows connect and sign or a recording.
+-- | Which wallet the flow was tested with, on which network, and connect or
+-- sign, all from the paragraphs that say the first. A recording shows the
+-- flow wherever the report links it, a picture only in these paragraphs. The
+-- answer names only what is missing.
 walletShown :: Facts -> Answer
 walletShown facts
-  | Just one <- firstMaybe good = Yes one
+  | null missing = Yes "the wallet, the network and the flow"
   | not (null naming) =
-      No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+      No ("The report says which wallet the flow was tested with, but the same paragraph does not " <> T.intercalate " or " missing <> ".")
   | matches walletWordPattern text =
       No "The report speaks of a wallet, but does not say which one the flow was tested with."
   | otherwise =
@@ -195,12 +197,10 @@ walletShown facts
   where
     text = allText facts
     naming = filter namesWallet (T.splitOn "\n\n" text)
-    good =
-      [ paragraph
-      | paragraph <- naming
-      , matches networkWordPattern paragraph
-      , matches flowStepPattern paragraph || matches videoPattern paragraph
-      ]
+    missing =
+      ["say on which network" | not (any (matches networkWordPattern) naming)]
+        <> ["show connect, sign and the result" | not (any showsFlow naming || any (matches videoPattern . linkUrl) (links text))]
+    showsFlow paragraph = matches flowStepPattern paragraph || matches videoPattern paragraph
 
 -- | Whether a paragraph says which wallet the flow was tested with. A name
 -- after the word for a wallet may be in bold, in code marks or linked, so

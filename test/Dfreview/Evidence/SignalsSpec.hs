@@ -658,13 +658,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . namesNone) ["Any wallet: " <> opening <> " Loop, Console" | opening <- ["For example", "such as", "Like", "Including"]]
         `shouldBe` []
 
-    it "asks for the network, and for connect, sign or a recording, in the paragraph that names the wallet" $ do
+    it "takes the network and connect or sign from the paragraphs that name the wallet and a recording, but no picture, from anywhere, and names only what is missing" $ do
       let shown = answerTo SignalWalletShown
           withAcme = map ("Tested with the Acme wallet" <>)
-      filter (not . isYes . shown) (withAcme [" on DevNet: connect.", " on DevNet: sign.", " on DevNet: https://www.loom.com/share/abc123"])
+          without gap = No ("The report says which wallet the flow was tested with, but the same paragraph does not " <> gap <> ".")
+      filter (not . isYes . shown) (withAcme [" on DevNet: connect.", " on DevNet: sign.", " on DevNet.\n\nThe recording: https://www.loom.com/share/abc123", " on DevNet.\n\nTested with the Beta wallet: sign.", " on DevNet: ![the flow](https://acme.io/flow.gif)"])
         `shouldBe` []
-      filter ((/= No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result.") . shown) ("It connects a wallet (Loop, Console)." : withAcme [": connect and sign.", " on DevNet by design.", ".\n\nConnect and sign on DevNet."])
+      filter ((/= without "say on which network") . shown) ("It connects a wallet (Loop, Console)." : withAcme [": connect and sign.", ".\n\nThe recording, on DevNet: https://www.loom.com/share/abc123"])
         `shouldBe` []
+      map shown (withAcme [" on DevNet by design.", " on DevNet.\n\n![The dashboard](https://github.com/user-attachments/assets/abc)"])
+        `shouldBe` replicate 2 (without "show connect, sign and the result")
+      shown "Tested with the Acme wallet.\n\nConnect and sign on DevNet." `shouldBe` without "say on which network or show connect, sign and the result"
 
     it "says of a report without a flow only that it speaks of a wallet, and that no wallet is named where it has no word for one" $ do
       answerTo SignalWalletShown "Wallet methods moved into the core SDK."
