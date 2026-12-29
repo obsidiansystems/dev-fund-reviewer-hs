@@ -112,9 +112,12 @@ errorWord = regexI "\\b(?:error|failed|exception|fatal)\\b"
 missingThing :: Regex
 missingThing = regexI "^\\s*missing\\b"
 
--- | The start of a line in which a runner sums up its tests or its tasks.
+-- | The start of a line in which a tool sums up its tests, its tasks or a step.
 summaryLine :: Regex
-summaryLine = regexI "^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed|passing|failing)|=+\\s|> Task )"
+summaryLine =
+  regexI
+    "^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed|passing|failing)|=+\\s|> Task \
+    \|BUILD FAILED in |\\[error\\] Total time: |➤ YN0000: (?:┌|└|· Failed with errors) )"
 
 -- | The first line where a compiler rejects the project's own source:
 -- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python. It names the
@@ -226,6 +229,18 @@ javaTooOld =
 -- | The number of a Java newer than each of the image's 'jdks'.
 newerJava :: Text
 newerJava = "(?:" <> T.intercalate "|" [T.pack (show java) | java <- [maximum jdks + 1 .. 99]] <> ")"
+
+-- | The words of a tool that ran out of memory by itself, which docker does
+-- not report: the JVM's, Node's, and what the system answers to a call for
+-- memory that it does not have, as Go or the C library writes it. The JVM's
+-- error for a thread that it could not start has the same name, but the limit
+-- of processes gives it too.
+outOfMemory :: [Regex]
+outOfMemory =
+  [ regex "java\\.lang\\.OutOfMemoryError: (?!unable to create )"
+  , regex "JavaScript heap out of memory"
+  , regex "[Cc]annot allocate memory"
+  ]
 
 -- | The first of some lines that one of the patterns matches and that no
 -- build tool printed as a warning.
@@ -389,21 +404,25 @@ notStarted exit startedAt logText = do
 -- it while they fetch, and only once they have what it needs: a host the
 -- proxy refused does not excuse a compiler's error, though the words name
 -- it too. No other plan compiles the delivered code there, so no other
--- compiler's error is read.
+-- compiler's error is read. A refused host is the cause only when the log
+-- shows no error, since a tool can go on without a host that it asked for.
 fetchFailed :: PhaseOutcome -> (Status, Text)
 fetchFailed fetch
   | Just (status, cause) <- stopped =
-      (status, cause <> maybe "" ("; the proxy refused " <>) hosts)
-  | Just names <- hosts =
+      (status, cause <> refused)
+  | Just names <- hosts
+  , isNothing (firstError [errorWord] (linesOf logText)) =
       (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
   | otherwise =
-      (Unverified, "the dependencies could not be downloaded: " <> failLine (shownLog fetch))
+      (Unverified, "the dependencies could not be downloaded: " <> failLine logText <> refused)
   where
+    logText = shownLog fetch
     -- what stopped the fetch, when it was more than a failed download
     stopped =
       timeOrTool "the fetch" fetch
         <|> diskFilled "the fetch" fetch
         <|> memoryOrCompiler "the fetch" (firstError jvmErrors . linesOf) fetch
+    refused = maybe "" ("; the proxy refused " <>) hosts
     -- the hosts the proxy refused, if it refused any
     hosts = case phaseRefused fetch of
       [] -> Nothing
@@ -480,6 +499,8 @@ tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 -- newer toolchain that the image does not have, for a DAR that the
 -- repository does not hold, or for delivered code that does not compile, by
 -- the line of the compiler's error that the given function finds in the log.
+-- Docker's word on the memory comes first and a tool's own comes last: a log
+-- can say anything, so its words on memory excuse no compiler's error.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
@@ -492,6 +513,8 @@ memoryOrCompiler phase compilerError outcome
       Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository" <> mayFetch dar)
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
+  | Just line <- firstError outOfMemory (linesOf logText) =
+      Just (Unverified, "a tool ran out of memory during " <> phase <> ": " <> quoted line)
   | otherwise = Nothing
   where
     logText = shownLog outcome

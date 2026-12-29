@@ -160,6 +160,29 @@ spec = describe "Dfreview.Sandbox.Output" $ do
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
+  it "names a refused host after the error that the log of a failed fetch shows, and as the cause when the log has only warnings" $ do
+    let refused logText = classify Offline (phase 101 logText){phaseRefused = ["telemetry.example.com"]} Nothing
+        warned = "warning: spurious network error (3 tries remaining): [35] SSL connect error (TLS connect error)"
+        failure = "error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`"
+    refused (warned <> "\n" <> failure)
+      `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused telemetry.example.com")
+    refused warned `shouldBe` (Unverified, "the fetch needed telemetry.example.com, which is not an approved package source")
+
+  it "quotes the error of a failed sbt, Gradle or Yarn fetch, not the total that the tool prints after it"
+    $ forM_
+      [ ("[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0", "[error] Total time: 3 s, completed Nov 17, 2026, 10:00:00 AM")
+      , ("Execution failed for task ':compileJava'.", "BUILD FAILED in 1s")
+      , ("➤ YN0035: │ left-pad@npm:1.3.0: The remote server failed to provide the requested resource", "➤ YN0000: └ Completed in 2s 34ms\n➤ YN0000: · Failed with errors in 2s 51ms")
+      ]
+    $ \(failure, total) ->
+      classify Offline (phase 1 (failure <> "\n" <> total)){phaseRefused = ["repo.example.com"]} Nothing
+        `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused repo.example.com")
+
+  it "says that a tool ran out of memory during the fetch, and names the host that the proxy refused after that" $ do
+    let compiling = "[warn] In the last 10 seconds, 9.73 (99.1%) were spent in GC. [Heap: 0.00GB free of 2.00GB, max 2.00GB]\nAborting due to java.lang.OutOfMemoryError: Java heap space\n#\n# A fatal error has been detected by the Java Runtime Environment:"
+    classify Offline (phase 134 compiling){phaseRefused = ["http://metadata.example.com"]} Nothing
+      `shouldBe` (Unverified, "a tool ran out of memory during the fetch: Aborting due to java.lang.OutOfMemoryError: Java heap space; the proxy refused http://metadata.example.com")
+
   it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
     let compiled = phase 1 "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE"
     classify Offline compiled Nothing
@@ -493,12 +516,25 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "passes a run that ended well, though docker reports a memory kill in it" $
       fst (killed 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
 
-    it "takes a memory kill from docker's report, not from the exit code or the log" $ do
+    it "takes a memory kill from docker's report, not from the exit code or the word Killed" $ do
       fst (ended 0 "allocator: out of memory, as the test expects\ntest result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
       killed 137 "Killed" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly: Killed")
-      ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
+
+    it "says that a tool ran out of memory when the tool says so, unless a compiler rejected the code" $ do
+      let heapFull = "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
+          rejected = "src/a.ts(1,1): error TS1005: ';' expected."
+      forM_ [heapFull, "java.lang.OutOfMemoryError: Java heap space", "fork/exec /go/pkg/tool/linux_amd64/compile: cannot allocate memory", "bash: fork: Cannot allocate memory"] $ \line ->
+        ended 134 line `shouldBe` (Unverified, "a tool ran out of memory during the run: " <> line)
+      -- the build's memory comes before the node that the tests after it lacked
+      ended 1 (heapFull <> "\n[dfreview] build exited 134\n  ● ledger › submits\n\n    connect ECONNREFUSED 127.0.0.1:3975\n\nTests:       1 failed, 1 passed, 2 total")
+        `shouldBe` (Unverified, "a tool ran out of memory during the run: " <> heapFull)
+      ended 1 (heapFull <> "\n" <> rejected) `shouldBe` (Fail, "the delivered code did not compile: " <> rejected)
+
+    it "does not say so of a JVM that could start no more threads, since the limit of processes gives that error too" $ do
+      let noThread = "java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached"
+      ended 1 noThread `shouldBe` (Unverified, "the run's command did not end cleanly: " <> noThread)
 
     it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
       ended 1 "connecting to localhost:5012\nconnection refused"
