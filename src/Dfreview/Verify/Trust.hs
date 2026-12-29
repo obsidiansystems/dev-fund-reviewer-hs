@@ -18,8 +18,8 @@ import Dfreview.Verify.Sources (Sources (..))
 
 -- | The trust of an address: a third party's file or release on GitHub, or
 -- a page on a listed host, is 'Independent'; a delivered repository's pages
--- and a GitHub page the team can write are 'Grantee'; anything else is
--- 'Web'. A third party's file is its word only at a ref its repository
+-- and raw files and a GitHub page the team can write are 'Grantee'; anything
+-- else is 'Web'. A third party's file is its word only at a ref its repository
 -- holds, which the address alone cannot show ('fileRef', 'holdsRef'). A
 -- third party's raw file is just a page: GitHub serves it from
 -- raw.githubusercontent.com.
@@ -28,6 +28,7 @@ trustOfUrl thirdParties delivered url = case parseUrl url of
   Nothing -> Web
   Just parts
     | onGitHub parts -> githubTrust parts
+    | urlHost parts == "raw.githubusercontent.com" && githubTrust parts == Grantee -> Grantee
     | urlSchemed parts && not (urlQuery parts) && urlHost parts `elem` thirdPartyHosts thirdParties -> Independent
     | otherwise -> Web
   where

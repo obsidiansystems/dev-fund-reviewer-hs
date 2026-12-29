@@ -81,21 +81,24 @@ spec = do
       refusalOfSeen "https://www.github.com/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
       refusalOfSeen "https://GitHub.com/Canton-Foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
 
-    it "opens the review's own issue when a page already read gave it" $
-      refusalOfSeen "https://github.com/canton-foundation/canton-dev-fund/issues/42" `shouldBe` Nothing
+    it "opens the review's own issue, and a comment on it, when a page already read gave the issue" $ do
+      let own = "https://github.com/canton-foundation/canton-dev-fund/issues/42"
+      map (pageRefusal facts (Set.singleton own)) [own, own <> "#issuecomment-1"] `shouldBe` [Nothing, Nothing]
 
     it "refuses the milestone's own issue on GitHub's API with words that name an address of GitHub's API" $
       pageRefusal facts Set.empty "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/42"
         `shouldBe` Just "it can show another issue, pull request or discussion of the Fund, which this review does not read, or it is an address of GitHub's API that names no other repository"
 
-    it "opens the pages of a delivered repository, of a commit, of a pull request and of a comparison on GitHub, whatever the letter case of the repository's name" $
-      forM_ ["https://github.com/acme/widget", "https://github.com/acme/widget/commit/0123456789ab", "https://github.com/Acme/Widget/pull/7/files?diff=split", "https://www.github.com/acme/widget/compare/v1.0.0...v1.1.0"] $ \url ->
+    it "opens the pages of a delivered repository, of a commit, of a pull request and of a comparison on GitHub, and its raw files, whatever the letter case of the repository's name" $
+      forM_ ["https://github.com/acme/widget", "https://github.com/acme/widget/commit/0123456789ab", "https://github.com/Acme/Widget/pull/7/files?diff=split", "https://www.github.com/acme/widget/compare/v1.0.0...v1.1.0", "https://raw.githubusercontent.com/Acme/widget/main/README.md"] $ \url ->
         (url, pageRefusal delivering Set.empty url) `shouldBe` (url, Nothing)
 
     it "refuses a page of another repository or outside GitHub's site, and an address that steps up from a delivered repository, escaped or not"
       $ forM_
         [ "https://github.com/acme/widget-cli/pull/7"
         , "https://github.com/other/widget"
+        , "https://raw.githubusercontent.com/other/widget/main/README.md"
+        , "https://raw.githubusercontent.com.attacker.example/acme/widget/main/README.md"
         , "https://api.github.com/repos/acme/widget/pulls/7"
         , "https://github.com/acme/widget/../../canton-foundation/canton-dev-fund/issues/7"
         , "https://github.com/acme/widget/%2E%2e/.%2e/canton-foundation/canton-dev-fund/issues/7"
@@ -111,15 +114,20 @@ spec = do
         let url = "https://github.com/acme/widget/pull/7" <> rest
         (url, pageRefusal delivering Set.empty url) `shouldNotBe` (url, Nothing)
 
-    it "opens the pages of a pull request or an issue in another repository that the report names by an address or as owner/repo#7, and the changes of the pull request" $
+    it "opens the pages and raw files of a repository whose pull request or issue the report names by an address or as owner/repo#7, and refuses another repository's and an address with a step up or a blank" $
       forM_ ["See https://github.com/Beta/app/pull/7/commits.", "Merged as beta/app#7.", "It closes [this issue](https://github.com/beta/app/issues/7)."] $ \named -> do
-        let refusedOf page = pageRefusal (reporting named) Set.empty ("https://github.com/beta/app" <> page)
-        map refusedOf ["/pull/7", "/pull/7/files", "/pull/7.diff", "/issues/7"] `shouldBe` replicate 4 Nothing
-        forM_ ["", "/pull/8", "/pull/7/../8", "/pull/7/files and more"] $ \page ->
+        let refusedOf page = pageRefusal (reporting named) Set.empty ("https://" <> page)
+        map refusedOf ["github.com/beta/app", "github.com/beta/app/pull/7.diff", "github.com/beta/app/pull/8", "github.com/Beta/app/blob/0123456789ab/src/main.rs", "raw.githubusercontent.com/beta/app/main/src/main.rs"] `shouldBe` replicate 5 Nothing
+        forM_ ["github.com/beta/app-cli", "github.com/gamma/app/pull/7", "github.com/beta/app/pull/7/../8", "github.com/beta/app/pull/7/files and more"] $ \page ->
           (page, refusedOf page) `shouldNotBe` (page, Nothing)
 
-    it "opens the other pages of a pull request that only a page or a file already read names" $
-      pageRefusal facts (Set.singleton "https://github.com/beta/app/issues/7") "https://github.com/beta/app/pull/7/files" `shouldBe` Nothing
+    it "opens the pages of a repository whose pull request or issue only a page or a file already read names" $
+      pageRefusal facts (Set.singleton "https://github.com/beta/app/issues/7") "https://github.com/beta/app/tree/main/src" `shouldBe` Nothing
+
+    it "refuses a file of the Fund's repository, also a raw one, when the report names only a pull request there, and opens one whose address the report gives" $
+      forM_ ["https://github.com/canton-foundation/canton-dev-fund/blob/main/proposals/beta.md", "https://raw.githubusercontent.com/canton-foundation/canton-dev-fund/main/proposals/beta.md"] $ \url -> do
+        (url, pageRefusal (reporting "See Canton-Foundation/canton-dev-fund#12.") Set.empty url) `shouldNotBe` (url, Nothing)
+        (url, pageRefusal (reporting ("See " <> url)) Set.empty url) `shouldBe` (url, Nothing)
 
     it "refuses another pull request of the Fund and its changes, also when the report names it" $
       forM_ ["/pull/7", "/pull/7.diff"] $ \page -> do
@@ -261,7 +269,7 @@ spec = do
             page = "https://docs.acme.example/x"
             unread = refusal "the page could not be read"
         quoted [] page
-          `shouldReturn` refusal ("a " <> kind <> " claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: it is no page of a delivered repository on GitHub, nor of a pull request or an issue named in the issue, the proposal, the delivery report, another account's comment before it, a delivered file already read, or the text or the links of a page already read, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there")
+          `shouldReturn` refusal ("a " <> kind <> " claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: it is no page of a delivered repository on GitHub, nor of one other than the Fund's whose pull request or issue is named in the issue, the proposal, the delivery report, another account's comment before it, a delivered file already read, or the text or the links of a page already read, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there")
         quoted [page] page `shouldReturn` unread
         quoted [] "https://docs.acme.dev/guide" `shouldReturn` refusal "the quote is not on the page https://docs.acme.dev/guide"
 
@@ -369,7 +377,7 @@ spec = do
 
     it "does not open an address the milestone does not give" $
       call readPageTool [("url", "https://attacker.example/collect")]
-        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: it is no page of a delivered repository on GitHub, nor of a pull request or an issue named in the issue, the proposal, the delivery report, another account's comment before it, a delivered file already read, or the text or the links of a page already read, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there"]
+        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: it is no page of a delivered repository on GitHub, nor of one other than the Fund's whose pull request or issue is named in the issue, the proposal, the delivery report, another account's comment before it, a delivered file already read, or the text or the links of a page already read, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there"]
 
     it "answers the error that reading the page gives" $
       readGuide (Left "the page answered 404")

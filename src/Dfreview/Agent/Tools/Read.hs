@@ -22,7 +22,7 @@ module Dfreview.Agent.Tools.Read
   ) where
 
 import Data.Aeson (object, (.=))
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -34,7 +34,8 @@ import Dfreview.Agent.Tools.Changes (listChangesTool)
 import Dfreview.Agent.Tools.Common (block, intField, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Checks.Report (othersCap)
-import Dfreview.Checks.Url (afterHost, decodeSegment, hasDotPart, pathParts, repoOf, shortPullOf, shortPulls)
+import Dfreview.Checks.Url (afterHost, decodeSegment, hasDotPart, pathParts, repoOf, sameRepo, shortPullOf, shortPulls)
+import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Page (Page (..))
 import Dfreview.Regex (Regex, allMatches, regex)
@@ -182,7 +183,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    ("Read any page of a delivered repository on GitHub, such as that of a commit or a pull request, any page of a pull request or an issue on GitHub that is named, also as owner/repo#7, in " <> addressPlaces <> ", or another web page whose https address appears whole there. It opens no page that can show another issue, pull request or discussion of the Fund, such as a list of them, and of GitHub's API only an address that names another repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. With the first part, links lists the first " <> T.pack (show linkCap) <> " https addresses to which the page links, which can be read next. Of a page on GitHub it leaves out those to github.com. The page of a pull request starts with the files that it changes, and its address with .diff after it gives the changes themselves. The page of a comparison of two versions starts with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
+    ("Read any page or raw file of a delivered repository on GitHub, such as the page of a commit or a pull request, or of one other than the Fund's whose pull request or issue is named, also as owner/repo#7, in " <> addressPlaces <> ", or another web page whose https address appears whole there. It opens no page that can show another issue, pull request or discussion of the Fund, such as a list of them, and of GitHub's API only an address that names another repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. With the first part, links lists the first " <> T.pack (show linkCap) <> " https addresses to which the page links, which can be read next. Of a page on GitHub it leaves out those to github.com. The page of a pull request starts with the files that it changes, and its address with .diff after it gives the changes themselves. The page of a comparison of two versions starts with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
     ["url", "part"]
     False
     ( \state input -> do
@@ -206,23 +207,25 @@ withOwnLinks page = page{pageLinks = filter isOwn (pageLinks page)}
     onGitHub = isJust . afterHost
 
 -- | Why the model may not open an address, or 'Nothing' when it may. The
--- address must be https. It must be that of a page of a delivered repository
--- on GitHub, so that the model can go from a commit to its pull request, or
--- of a pull request or an issue that is named in one of the places below, so
--- that it can read the changes that a team made in another project, or
--- appear whole in what a reader of the milestone sees (the issue, the
--- proposal, the delivery report, the grantee's later comments and those of
--- other accounts before the report), in a delivered file already read, or in
--- the text or the links of a page already read. A page that can show another
--- issue, pull request or discussion of the Fund is never opened: that is
--- another milestone or proposal, and in a measurement it could show how that
--- milestone was judged.
+-- address must be https. It must be that of a page or a raw file of a
+-- delivered repository on GitHub, so that the model can go from a commit to
+-- its pull request, or of one other than the Fund's whose pull request or
+-- issue is named in one of the places below, so that it can read what a team
+-- delivered to another project, or appear whole in what a reader of the
+-- milestone sees (the issue, the proposal, the delivery report, the
+-- grantee's later comments and those of other accounts before the report),
+-- in a delivered file already read, or in the text or the links of a page
+-- already read. So an address that the model makes up leads to GitHub, and
+-- never to a server that the team or another account can watch. A page that
+-- can show another issue, pull request or discussion of the Fund is never
+-- opened: that is another milestone or proposal, and in a measurement it
+-- could show how that milestone was judged.
 pageRefusal :: Facts -> Set Text -> Text -> Maybe Text
 pageRefusal facts seen url
   | not ("https://" `T.isPrefixOf` url) = Just "it opens https addresses only"
   | Just why <- otherFundPage facts url = Just why
   | not (ownPage || Set.member url given) =
-      Just ("it is no page of a delivered repository on GitHub, nor of a pull request or an issue named in " <> addressPlaces <> ", or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there")
+      Just ("it is no page of a delivered repository on GitHub, nor of one other than the Fund's whose pull request or issue is named in " <> addressPlaces <> ", or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there")
   | otherwise = Nothing
   where
     context = factsContext facts
@@ -235,10 +238,17 @@ pageRefusal facts seen url
     -- one that the model makes up is an address and nothing more; a step up
     -- the path, also an escaped one, could lead out of the repository
     ownPage =
-      (isJust (targetOf facts =<< repoOf url) || maybe False named (shortPullOf url))
+      maybe False opens repository
         && wholeAddress url
         && not (hasDotPart (pathParts (T.replace "%2e" "." (decodeSegment (T.toLower url)))))
-    named pull = any ((== Just pull) . shortPullOf) given
+    -- GitHub serves a repository's raw files from a host of their own
+    repository = repoOf (T.replace "https://raw.githubusercontent.com/" "https://github.com/" url)
+    -- a milestone names its proposal's pull request in the Fund's repository,
+    -- so of that one only the pages of a named thread open
+    opens repo
+      | sameRepo repo fundRepo = maybe False (`elem` named) (shortPullOf url)
+      | otherwise = isJust (targetOf facts repo) || any ((T.toLower repo <> "#") `T.isPrefixOf`) named
+    named = mapMaybe shortPullOf (Set.toList given)
 
 -- | The places where 'pageRefusal' looks for an address, as the description of
 -- @read_page@ and the refusal name them.
