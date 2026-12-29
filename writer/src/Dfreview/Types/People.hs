@@ -12,6 +12,7 @@ module Dfreview.Types.People
   , FundLists (..)
   , ListsSource (..)
   , describeListsSource
+  , listsFile
   , Capacity (..)
   ) where
 
@@ -115,6 +116,13 @@ describeListsSource :: ListsSource -> Text
 describeListsSource source = case source of
   ListsFund -> "the Fund's repository"
   ListsExamples file -> "the bot's own example list " <> T.pack file
+
+-- | The path of one list in the repository it is read from: the Fund's, under
+-- @.github/dev-fund-reviewer/@, or the bot's own examples under @fund/@.
+listsFile :: Bool -> Text -> FilePath
+listsFile example name
+  | example = "fund/" <> T.unpack name <> ".example.yml"
+  | otherwise = ".github/dev-fund-reviewer/" <> T.unpack name <> ".yml"
 
 -- | The three Fund-side lists together, and where they were read from.
 data FundLists = FundLists

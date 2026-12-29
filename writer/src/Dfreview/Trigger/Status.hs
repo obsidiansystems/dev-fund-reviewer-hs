@@ -7,6 +7,7 @@
 module Dfreview.Trigger.Status
   ( statusLine
   , unlinkedLine
+  , granteesList
   , reviewerOrChampion
   , whoCanVerify
   , statusLineOf
@@ -21,6 +22,7 @@ import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.State (withState)
 import Dfreview.Text (code, minute)
+import Dfreview.Types.People (listsFile)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), runLink, triggerWords)
 import Dfreview.Types.State (BotState)
 
@@ -48,15 +50,20 @@ statusLine run =
 
 -- | The status line for a delivery report by an account not linked to the
 -- grant, with who can link it when a @/verify@ that names the account
--- would. The login and the command are code, so that nobody is tagged.
+-- would, and which list links it to the whole grant. The login and the command
+-- are code, so that nobody is tagged.
 unlinkedLine :: Text -> Maybe Text -> Text
-unlinkedLine login linker = T.unwords (found : advice)
+unlinkedLine login linker = T.unwords (found : foldMap advice linker)
   where
     found = "A delivery report by " <> code login <> " was found. This account is not linked to the grant."
-    advice =
+    advice who =
       [ "A " <> who <> " can link it and start the review with " <> code ("/verify @" <> login) <> "."
-      | Just who <- [linker]
+      , "An entry in " <> granteesList <> " links it for every milestone of the grant whose issue names the merged proposal."
       ]
+
+-- | The Fund's list that links accounts to a grant, by its path, as code.
+granteesList :: Text
+granteesList = code (T.pack (listsFile False "grantees"))
 
 -- | Who besides the grantee can use @/verify@, without the article, in a
 -- text that does not go by the milestone's champions: a refusal, or the

@@ -714,7 +714,8 @@ spec = do
       unlinkedBody
         `shouldSatisfy` T.isInfixOf
           "### Evidence check: report not linked to the grant\n\nA delivery report by `outsider` was found. This account is not linked to the grant. \
-          \A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`.\n"
+          \A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`. \
+          \An entry in `.github/dev-fund-reviewer/grantees.yml` links it for every milestone of the grant whose issue names the merged proposal.\n"
       unlinkedBody
         `shouldSatisfy` T.isInfixOf
           "**Delivery report.** none found from an account linked to the grant; report by `outsider`, not linked to the grant, not read. MS-DELIVERY, a tool rule"
@@ -722,12 +723,12 @@ spec = do
 
     it "gives each account not linked to the grant its own line in the evidence check" $
       unread ["outsider", "other"]
-        `shouldSatisfy` T.isInfixOf "with `/verify @outsider`.\nA delivery report by `other` was found. "
+        `shouldSatisfy` T.isInfixOf " whose issue names the merged proposal.\nA delivery report by `other` was found. "
 
     it "names a listed reviewer alone as the one who can use /verify when the bot knows no champion" $ do
       let championless reviewed = renderComment reviewed{reviewStart = start{startChampions = []}} (rechecked verdicts)
       championless (unreadReview ["outsider"])
-        `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+        `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`. An entry in "
       championless (unreadReview [])
         `shouldSatisfy` T.isInfixOf " a listed reviewer can link its author to the grant and start the review with `/verify @login`.\n"
       championless (review Open verdicts)
