@@ -25,7 +25,7 @@ import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, regex)
 import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Plan.DamlNeeded (neededBuilds)
-import Dfreview.Sandbox.Plan.DamlPackages (damlPackages, darBuilds, darNotHeld, onlyPackages, packageFiles, packageFolders, packagesRead, remoteDars, resolve, sourceNotHeld)
+import Dfreview.Sandbox.Plan.DamlPackages (damlPackages, darBuilds, onlyPackages, packageFiles, packageFolders, packagesRead, remoteDars, resolve, sourceNotHeld, unbuildable)
 import Dfreview.Sandbox.Plan.DamlShim (damlShim)
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesOf, foldersNotBuilt, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote)
@@ -70,7 +70,7 @@ damlPlan imageSdks files = case (damlSdks files, newestFirst imageSdks) of
     | isNothing folders ->
         skipped "the project's multi-package.yaml does not list its packages as plain paths inside the repository"
     | Just why <- sourceNotHeld files =<< folders ->
-        skipped why
+        lacking why
   (_, Nothing) -> skipped "the test environment's image has no Daml SDK"
   (pinned, Just sdks) ->
     (sdkPlan sdks pinned (remoteDars files (concat folders <> needed)))
@@ -169,41 +169,46 @@ damlPaths :: ProjectFiles -> [FilePath]
 damlPaths files = [path | path <- Map.keys (projectMap files), takeFileName path `elem` damlFiles]
 
 -- | The plan for the Daml packages in folders of a repository whose root
--- holds no Daml project, if it has any: 'packageCap' at most, which phase 2
--- lists in a @multi-package.yaml@ of its own, so that they build and test as
--- the packages of a project with that file do. They are not run when one of
--- them, or of those 'projectNeeded', takes a DAR that the repository does not
--- hold and that none of these packages builds: a file its team fetches first,
--- or the DAR of a package that the review does not build. When a folder's
--- @multi-package.yaml@ was read but no package, the reason names the first
--- package that it lists, or is the one that 'damlPlan' gives for such a file
--- in the root.
+-- holds no Daml project, if it has any: for the 'packageFolders'. When a
+-- folder's @multi-package.yaml@ was read but no package, the reason names the
+-- first package that it lists, or is the one that 'damlPlan' gives for such a
+-- file in the root.
 foldersPlan :: [Text] -> ProjectFiles -> Maybe LangPlan
 foldersPlan imageSdks files
-  | damlInRoot files || null inFolders = Nothing
+  | damlInRoot files || null (damlPaths files) = Nothing
   | null packages, listed : _ <- packageFiles files = Just (skipped (notThere (takeDirectory listed)))
-  | Just why <- darNotHeld files (packages <> projectNeeded files) = Just (skipped why)
-  | otherwise = Just plan{langSetup = langSetup plan <> [writeLines "multi-package.yaml" listing]}
+  | otherwise = Just (packagesPlan imageSdks files packages)
   where
     notThere package =
       "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
-    inFolders = damlPaths files
     packages = packageFolders files
-    listing = "packages:" : ["  - ./" <> T.pack package | package <- packages]
-    plan = damlPlan imageSdks files{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap files)}
+
+-- | The plan for these packages in folders, with those that build the DARs
+-- they need and without the 'unbuildable' ones. Phase 2 lists them in a
+-- @multi-package.yaml@ of its own, so that they build and test as the
+-- packages of a project with that file do. As there, one that pins an SDK
+-- which the review does not run stops them all.
+packagesPlan :: [Text] -> ProjectFiles -> [FilePath] -> LangPlan
+packagesPlan imageSdks files packages = either lacking (without . map fst) (unbuildable files packages)
+  where
+    without others = plan{langSetup = langSetup plan <> [writeLines "multi-package.yaml" listing]}
+      where
+        built = onlyPackages (packages \\ others) files
+        listing = "packages:" : ["  - ./" <> T.pack package | package <- packageFolders built]
+        plan = damlPlan imageSdks built{projectMap = Map.insert "multi-package.yaml" (T.unlines listing) (projectMap built)}
 
 -- | The plan for a command in the folder of one Daml package, when the root
--- holds no Daml project: what 'foldersPlan' gives for that package and those
--- that build the DARs it needs, so that no other package can stop the
--- command. A package that is 'projectNeeded' gets a command only when it is one
--- of the delivery's own, such as one past 'packageCap'. 'Nothing' when the
--- review did not read the package's @daml.yaml@.
+-- holds no Daml project: that of the package and of those that build the DARs
+-- it needs, so that no other package can stop the command. A package that is
+-- 'projectNeeded' gets a command only when it is one of the delivery's own,
+-- such as one past 'packageCap'. 'Nothing' when the review did not read the
+-- package's @daml.yaml@.
 folderPlan :: [Text] -> ProjectFiles -> FilePath -> Maybe LangPlan
 folderPlan imageSdks files folder
   | package `elem` forDars && not own =
       Just (skipped ("the review builds the package in " <> T.pack package <> " only for the packages that take its DAR"))
   | package `elem` packagesRead files =
-      foldersPlan imageSdks (onlyPackages [package] files){projectNeeded = forDars \\ [package]}
+      Just (packagesPlan imageSdks (onlyPackages [package] files){projectNeeded = forDars \\ [package]} [package])
   | otherwise = Nothing
   where
     package = resolve folder
@@ -213,6 +218,10 @@ folderPlan imageSdks files folder
 -- | The plan of a Daml project that is not run, with the reason.
 skipped :: Text -> LangPlan
 skipped why = emptyPlan{langSkip = Just why}
+
+-- | The same for what a package lacks, in words that follow its name.
+lacking :: Text -> LangPlan
+lacking why = skipped ("a Daml package" <> why)
 
 -- | These versions with the newest first, comparing their numbers.
 newestFirst :: [Text] -> Maybe (NonEmpty Text)

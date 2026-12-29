@@ -36,7 +36,7 @@ module Dfreview.Sandbox.Plan
   ) where
 
 import Data.Either (fromRight)
-import Data.List (find)
+import Data.List (find, (\\))
 import Data.Maybe (isNothing, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -45,7 +45,7 @@ import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Cabal (cabalPlan)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, withDaml)
-import Dfreview.Sandbox.Plan.DamlPackages (packageFolders)
+import Dfreview.Sandbox.Plan.DamlPackages (packageFolders, unbuildable)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsRun)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
@@ -184,9 +184,10 @@ planRepo imageSdks target files
 
 -- | Why the review runs nothing of a delivered repository by itself, or what
 -- it leaves out, if anything, when it runs some of it, given every run of the
--- review's plan. A run the model asked for that the plan refused has no
--- command for either phase, and runs nothing of it. The words call it the
--- repository: the line of its record names it and its commit.
+-- review's plan. It adds what each 'unbuildable' package lacks. A run the
+-- model asked for that the plan refused has no command for either phase, and
+-- runs nothing of it. The words call it the repository: the line of its record
+-- names it and its commit.
 unbuilt :: TestLimits -> [Text] -> [PlannedRun] -> Target -> ProjectFiles -> Maybe Text
 unbuilt limits imageSdks planned target files
   | not (cloneable target) = Just notCloned
@@ -205,9 +206,13 @@ unbuilt limits imageSdks planned target files
     leftOut =
       ["any other project in the folders of the repository, which GitHub did not list" | unlisted]
         <> [plural (length names) "project" <> " of the repository (" <> upTo 3 more names <> "), which the review does not build and test by itself" | not (null names)]
+        <> [T.pack package <> why | (package, why) <- lacking]
     names =
       [labelOf run | run <- own, plannedId run `notElem` map plannedId planned]
-        <> map T.pack (maybe [] (foldersNotBuilt (packageFolders files)) paths)
+        <> map T.pack (maybe [] (foldersNotBuilt (packages \\ map fst lacking)) paths)
+    packages = packageFolders files
+    -- when no package can be built, the reason of their run says so
+    lacking = fromRight [] (unbuildable files packages)
     -- the first run of the root has no label that tells it apart
     labelOf = maybe "the root" (T.dropEnd 1) . T.stripPrefix (subjectOf target <> " (") . plannedRepo
 

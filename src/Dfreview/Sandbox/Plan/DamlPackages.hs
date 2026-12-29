@@ -9,7 +9,7 @@ module Dfreview.Sandbox.Plan.DamlPackages
   , onlyPackages
   , neededPackages
   , darBuilds
-  , darNotHeld
+  , unbuildable
   , fetchWords
   , remoteWords
   , sourceNotHeld
@@ -17,11 +17,12 @@ module Dfreview.Sandbox.Plan.DamlPackages
   , resolve
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Aeson (Object, Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
-import Data.Foldable (toList)
+import Data.Foldable (fold, toList)
 import Data.List (find, (\\))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
@@ -73,7 +74,7 @@ packagesRead :: ProjectFiles -> [FilePath]
 packagesRead = packagesAmong . Map.keys . projectMap
 
 -- | The files of these Daml packages alone and, step by step, of the others
--- that build a DAR which one of them takes.
+-- that build a DAR which one of them takes and the repository does not hold.
 onlyPackages :: [FilePath] -> ProjectFiles -> ProjectFiles
 onlyPackages wanted files = files{projectMap = Map.filterWithKey kept (projectMap files)}
   where
@@ -83,7 +84,7 @@ onlyPackages wanted files = files{projectMap = Map.filterWithKey kept (projectMa
       [] -> found
       others -> withBuilders (found <> others)
       where
-        dars = darsTaken files found
+        dars = darsNotHeld files found
 
 -- | The folders of the packages whose @daml.yaml@ the review reads next, as a
 -- package that it builds takes a DAR of theirs: 'neededCap' at most in all.
@@ -123,22 +124,44 @@ builderOf files = case projectPaths files of
 packagesAmong :: [FilePath] -> [FilePath]
 packagesAmong found = [takeDirectory path | path <- found, takeFileName path == "daml.yaml"]
 
--- | Why Daml packages do not build together, when one of them takes a DAR
--- that the repository does not hold and that none of them builds.
-darNotHeld :: ProjectFiles -> [FilePath] -> Maybe Text
-darNotHeld files packages = notHeld <$> find (not . held) dars
+-- | The Daml packages in folders that the review cannot build, of the
+-- 'packageFolders' and those 'projectNeeded', each with the reason in words
+-- that follow its name: a DAR that it takes or its source is not there. One
+-- that takes the DAR of such a package is among them too. 'Left' gives the
+-- first reason when all of the given packages are among them. There are none
+-- in a project of the root, which says itself what it builds.
+unbuildable :: ProjectFiles -> [FilePath] -> Either Text [(FilePath, Text)]
+unbuildable files wanted
+  | damlInRoot files = Right []
+  | (_, why) : _ <- lacking, null (wanted \\ map fst lacking) = Left why
+  | otherwise = Right lacking
   where
+    lacking = lackingAmong (packageFolders files <> projectNeeded files)
+    lackingAmong packages = case [(package, why) | package <- packages, Just why <- [lacks packages package]] of
+      [] -> []
+      found -> found <> lackingAmong (packages \\ map fst found)
+    lacks packages package = darNotHeld files packages package <|> sourceNotHeld files [package]
+
+-- | Why a package does not build together with these, in words that follow its
+-- name: it takes a DAR that the repository does not hold and that none of them
+-- builds.
+darNotHeld :: ProjectFiles -> [FilePath] -> FilePath -> Maybe Text
+darNotHeld files packages package = notHeld <$> find (not . builtHere) (darsNotHeld files [package])
+  where
+    builtHere dar = any (`builds` dar) packages
     notHeld dar
       | elsewhere dar = taken <> ", which comes from a package that the review does not build"
       | otherwise = notAtCommit taken <> fetchWords name
       where
-        taken = "a Daml package takes " <> name
+        taken = " takes " <> name
         name = T.pack dar
-    dars = darsTaken files packages
-    paths = fromMaybe Set.empty (projectPaths files)
-    held dar = Set.member dar paths || any (`builds` dar) packages
     -- another package of the repository builds it, such as one past a cap
     elsewhere = isJust . builderOf files
+
+-- | The DARs that these packages take and that the repository does not hold,
+-- which are all of them when GitHub did not list its paths.
+darsNotHeld :: ProjectFiles -> [FilePath] -> [FilePath]
+darsNotHeld files = filter (`Set.notMember` fold (projectPaths files)) . darsTaken files
 
 -- | What a reason adds once it has named a DAR that the repository does not
 -- hold: that the project may fetch it, and what follows from that. It adds
@@ -163,15 +186,15 @@ builds :: FilePath -> FilePath -> Bool
 builds package = holds (package </> ".daml/dist")
 
 -- | Why Daml packages do not build, when the repository does not hold the
--- source that one of them names. A tool for Daml projects may keep a
--- @daml.yaml@ with no Daml code beside it. When GitHub did not list the
--- paths, no source counts as missing.
+-- source that one of them names, in words that follow that package's name. A
+-- tool for Daml projects may keep a @daml.yaml@ with no Daml code beside it.
+-- When GitHub did not list the paths, no source counts as missing.
 sourceNotHeld :: ProjectFiles -> [FilePath] -> Maybe Text
 sourceNotHeld files packages = do
   paths <- projectPaths files
   let held source = any (holds source) paths
   missing <- find (not . held) (pathsIn sourceOf files packages)
-  pure (notAtCommit ("a Daml package's source is " <> T.pack missing))
+  pure (notAtCommit ("'s source is " <> T.pack missing))
   where
     sourceOf yaml = [source | Just (String source) <- [KeyMap.lookup "source" (fieldsOf yaml)]]
 

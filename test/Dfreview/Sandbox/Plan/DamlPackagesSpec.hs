@@ -32,13 +32,16 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
     it "gives the folder of each daml.yaml that was read, one that is built for its DAR alone too, and of no other file" $
       packagesRead (needing ["vendor/a"] [("app/daml.yaml", ""), ("daml.yaml", ""), ("lib/multi-package.yaml", ""), ("vendor/a/daml.yaml", "")]) `shouldBe` ["app", ".", "vendor/a"]
 
-  describe "onlyPackages" $
+  describe "onlyPackages" $ do
     it "keeps the files of these packages and, step by step, of those that build a DAR which one of them takes, and no others" $ do
       let app = ("app/daml.yaml", takes ["../lib/.daml/dist/lib.dar"])
           lib = ("lib/daml.yaml", takes ["../model/.daml/dist/model.dar"])
           model = ("model/daml.yaml", "")
           files = filesWith [app, lib, model, ("daml/multi-package.yaml", ""), ("other/daml.yaml", takes ["../app/.daml/dist/app.dar"])]
       map (`onlyPackages` files) [["app"], ["model"]] `shouldBe` [filesWith [app, lib, model], filesWith [model]]
+
+    it "keeps no package for a DAR that the repository holds" $
+      packagesRead (onlyPackages ["app"] (needing [] [("app/daml.yaml", takes ["../lib/.daml/dist/lib.dar"]), ("lib/daml.yaml", ""), ("lib/.daml/dist/lib.dar", "")])) `shouldBe` ["app"]
 
   describe "neededPackages" $ do
     let dar package name = "../vendor/" <> package <> "/.daml/dist/" <> name
@@ -77,6 +80,25 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
       [(buildDar build, buildIn build, buildTakes build) | build <- darBuilds files ["app"]]
         `shouldBe` [("lib/.daml/dist/lib.dar", "lib", ["held.dar"]), ("model/.daml/dist/model.dar", "model", [])]
 
+  describe "unbuildable" $ do
+    let app = ("app/daml.yaml", "")
+        demo = ("demo/daml.yaml", takes ["../build/app.dar"])
+        tests = ("demo/tests/daml.yaml", takes ["../.daml/dist/demo.dar"])
+        notHeld = ", which the repository does not hold at the delivered commit"
+        lacksDar = ("demo", " takes build/app.dar" <> notHeld <> fetchWords "build/app.dar")
+
+    it "gives each package whose DAR or source is not there with what it lacks, and then the packages that take the DAR of such a one" $ do
+      let besideApp files = unbuildable (needing ["vendor/a"] (app : files)) ["app"]
+      besideApp [("vendor/a/daml.yaml", "")] `shouldBe` Right []
+      besideApp [tests, demo, ("pool/daml.yaml", "source: daml\n")]
+        `shouldBe` Right [lacksDar, ("pool", "'s source is pool/daml" <> notHeld), ("demo/tests", " takes demo/.daml/dist/demo.dar, which comes from a package that the review does not build")]
+      besideApp [("demo/daml.yaml", "source: daml\n" <> takes ["../build/app.dar"])] `shouldBe` Right [lacksDar]
+      map fst <$> besideApp [("lib/daml.yaml", takes ["../vendor/a/.daml/dist/a.dar"]), ("vendor/a/daml.yaml", "source: daml\n")] `shouldBe` Right ["vendor/a", "lib"]
+
+    it "gives the first reason alone when it can build none of the wanted packages, and no package of a Daml project in the root" $ do
+      unbuildable (needing [] [app, demo, tests]) ["demo/tests"] `shouldBe` Left (snd lacksDar)
+      unbuildable (needing [] [("multi-package.yaml", ""), demo]) ["demo"] `shouldBe` Right []
+
   describe "fetchWords" $
     it "says that the project may fetch a DAR and what follows from that, and nothing of one that a package's build makes" $
       map fetchWords ["deps/token.dar", "../k/.daml/dist/k-1.0.0.dar"]
@@ -85,6 +107,13 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
   describe "remoteWords" $
     it "says that the review has no copy of a DAR from elsewhere, and what follows from that" $
       remoteWords `shouldBe` ", which comes from outside the delivered repository and was not downloaded, so the review neither built nor tested the code that needs it"
+
+  describe "sourceNotHeld" $
+    it "gives the first source that one of these packages names and the repository does not hold, and none when GitHub did not list the paths" $ do
+      let files = needing [] [("app/daml.yaml", "source: ../src\n"), ("lib/daml.yaml", "source: daml\n"), ("lib/daml/Main.daml", ""), ("pool/daml.yaml", "source: daml\n"), ("tests/daml.yaml", "")]
+      sourceNotHeld files ["lib", "tests"] `shouldBe` Nothing
+      sourceNotHeld files ["lib", "app", "pool"] `shouldBe` Just "'s source is src, which the repository does not hold at the delivered commit"
+      sourceNotHeld files{projectPaths = Nothing} ["app"] `shouldBe` Nothing
 
   describe "remoteDars" $ do
     it "gives each DAR that these packages take from another git repository or from a registry, with the folder of its package, and no file of the delivered repository" $ do
