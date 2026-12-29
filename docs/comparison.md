@@ -10,7 +10,7 @@ Two pages follow from this one: `docs/parity-plan.md` plans the work on everythi
 
 | | Prototype | Haskell |
 |---|---|---|
-| Source, without tests | 92,000 lines of TypeScript | about 51,000 lines of Haskell |
+| Source, without tests | 92,000 lines of TypeScript | about 52,000 lines of Haskell |
 | Tests | 222,000 lines in 337 files | 32,000 lines; 891 of the examples are cases recorded from the prototype's own tests (551 proposals and issue bodies, 330 test logs, 10 event payloads) |
 | Largest files | `milestone/names.ts` 3,751, `refs.ts` 3,629, `milestone/attestations.ts` 3,043, `agent/tools.ts` 2,912, `evidence/complete.ts` 2,404 | `Checks.Delivered` 809, `Evidence.Artifacts` 626, `Sandbox.Output` 601, `Checks.Links` 585; 58 modules are over the 250-line target |
 | Markdown | A hand-written CommonMark parser and HTML tokenizer, about 8,000 lines with generated Unicode tables | `cmark-gfm`, GitHub's own parser, behind `Dfreview.Markdown` |

@@ -13,6 +13,7 @@ module Dfreview.Sandbox.Project
   , damlInRoot
   , packageCap
   , neededCap
+  , folderCap
   , insideRepository
   , holds
   , folderFiles
