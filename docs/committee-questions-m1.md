@@ -29,7 +29,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Verdicts and the report
 
-14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, clarity of documentation, ease of use) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
+14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, how clear or complete documentation is, ease of use) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
 15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and, instead of an overall label, a table on top that lists the criteria under each verdict and gives the first words of each that is not Met. What do you read first? Is anything missing or too long?
 
 ## Runs and limits

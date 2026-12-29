@@ -67,8 +67,8 @@ data SheetCriterion = SheetCriterion
   , sheetCriterionWhy :: Maybe Text
   -- ^ When it could not: why a bot could not.
   , sheetCriterionQualityCall :: Maybe Bool
-  -- ^ Deciding it needs a person's quality call, such as how clear the
-  -- docs are; a missing document needs none.
+  -- ^ Deciding it needs a person's quality call, such as how clear or how
+  -- complete the docs are; a missing document or a missing part needs none.
   , sheetCriterionNote :: Text
   }
   deriving stock (Eq, Show, Generic)

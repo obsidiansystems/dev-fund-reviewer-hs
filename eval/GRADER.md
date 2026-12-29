@@ -96,7 +96,7 @@ Open `sheets/554/step1.json`. Judge the delivery as it stood at the cutoff, from
 - `verdict`: `met` when all that the criterion asks for was delivered as written, `partly` when some of it was and some is missing or different, `not_met` when none of it was, and `cannot_verify` when even you cannot decide it from what was there at the cutoff. The report's own word is no proof. A part that you could not check is not missing. When the rest was delivered, the verdict is then `cannot_verify`, not `partly`;
 - `checkable`: `true` when the bot could have checked it from public sources, the delivered code, or its test environment with LocalNet, and `false` otherwise. `sandbox/README.md`, under "A run that needs a node", says what that LocalNet holds;
 - `why`: when `checkable` is `false`, why a bot could not check it;
-- `qualityCall`: `true` when deciding it needs a person's quality call, such as how clear the docs are. A missing document needs none.
+- `qualityCall`: `true` when deciding it needs a person's quality call, such as how clear or how complete the docs are. A missing document or a missing part needs none.
 
 A heads-up is what the bot gives in place of a verdict where a criterion needs a person's quality call. With `cannot_verify`, only a "Can't verify" from the bot where `checkable` is `false`, or a heads-up where `qualityCall` is `true`, can agree with you. Do not change a mark for that.
 
