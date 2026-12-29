@@ -177,7 +177,7 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [confirmation, report']){gdAllComments = [confirmation, dropped, report']}
       map reportId (cdOthers cd) `shouldBe` [8]
 
-    it "keeps no comment of the champion or a listed reviewer, who confirm no adoption" $ do
+    it "keeps no comment of the champion or a listed reviewer that the report does not link" $ do
       let question = comment 8 "Reviewer-One" "2026-01-08T00:00:00Z" "Which teams use the SDK?"
           report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [question, report']){gdReviewers = ["reviewer-one"]}

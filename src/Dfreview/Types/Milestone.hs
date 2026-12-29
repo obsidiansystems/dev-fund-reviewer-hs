@@ -228,9 +228,10 @@ data Context = Context
   -- first, where it may have posted what an item asks for.
   , contextOthers :: [ReportComment]
   -- ^ The comments posted on the issue before the report by accounts other
-  -- than a bot, a grantee, the champion or a listed reviewer, where an
-  -- adopter may have confirmed. What their texts hide is taken out, and
-  -- they are cut where they are too long together.
+  -- than a bot, a grantee, the champion or a listed reviewer, and those of
+  -- the last two that the report links, where an adopter may have confirmed.
+  -- What their texts hide is taken out, and they are cut where they are too
+  -- long together.
   , contextTargets :: [Target]
   }
   deriving stock (Eq, Show, Generic)
