@@ -18,7 +18,7 @@ All runs of one review share a *session*. A session has:
 
 Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
-1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy.
+1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy. Git reads the ssh addresses of GitHub as https there, the only protocol the proxy lets through. The container holds no account, so it gets public packages only.
 2. The second container builds, tests and runs with no network at all. A run of a Daml package's scripts that the model asks for starts a Canton sandbox in this container, which ends with it. Any other run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
 
 The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt. It builds no Haskell, and so nothing of this repository.
