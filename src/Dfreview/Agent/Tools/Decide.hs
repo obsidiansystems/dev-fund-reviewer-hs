@@ -228,6 +228,7 @@ toolWords = \case
   MavenTest -> ["mvn", "./mvnw"]
   GradleTest -> ["gradle", "./gradlew"]
   SbtTask -> ["sbt"]
+  CabalTest -> ["cabal"]
   MakeTarget -> ["make"]
   RepoScript -> []
 

@@ -72,6 +72,7 @@ data RunTemplate
   | MavenTest
   | GradleTest
   | SbtTask
+  | CabalTest
   | MakeTarget
   | RepoScript
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)

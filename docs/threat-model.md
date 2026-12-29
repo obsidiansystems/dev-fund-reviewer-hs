@@ -12,7 +12,7 @@ FTP wrote the threat model of the prototype. This one follows its structure and 
 - Model access is the secret `ANTHROPIC_API_KEY` of the environment `dfreview-model`, which only the `evidence`, `investigate` and `assess` jobs use (T10). The prototype used workload identity federation and stored no key.
 - No job holds both model access and a write credential.
 - Code from a delivery runs only on the test host, in gVisor containers that hold no keys. While fetching dependencies they reach only approved package sources through the session's proxy. While building, testing and running they have no network, or only three services of the review's own LocalNet (T21, T22, T24).
-- The model has read-only tools, fourteen fixed templates for builds, tests and runs of the delivered code, and no secrets. Code checks every fact it cites, a second pass tries to break every verdict, and the `verify` job, which has no model access, opens every cited source again before anything is posted (T15).
+- The model has read-only tools, fifteen fixed templates for builds, tests and runs of the delivered code, and no secrets. Code checks every fact it cites, a second pass tries to break every verdict, and the `verify` job, which has no model access, opens every cited source again before anything is posted (T15).
 - GitHub's Projects permission covers every board of the organisation. Only the bot's own code limits it to the Status field of the Dev Fund Milestones board (T11).
 
 ## What is protected

@@ -12,6 +12,7 @@
 -- build.
 module Dfreview.Sandbox.Plan.Cabal
   ( cabalPlan
+  , targetsCommand
   ) where
 
 import Data.Text (Text)
@@ -24,12 +25,6 @@ import Dfreview.Sandbox.Plan.Common
 -- Phase 1 downloads twice. A package that @cabal.project@ takes from a git
 -- repository counts as changed after the call that cloned it, and phase 2 would
 -- then ask the repository again, without a network. The second call settles it.
---
--- The tests have the @--enable-tests@ of the download. Without it Cabal would
--- plan them again, offline, and could leave out a suite that does not fit the
--- versions it then takes. With @--keep-going@ a package that fails stops only
--- those that need it, so the tests of the others still run. @-j1@ keeps the
--- tests of two packages from printing at the same time.
 cabalPlan :: LangPlan
 cabalPlan =
   emptyPlan
@@ -42,14 +37,28 @@ cabalPlan =
         , download
         , download
         ]
-    , langPackages = [build <> " --only-dependencies"]
-    , langTest = [buildThen ownBuild build "cabal test all --enable-tests --test-show-details=direct --keep-going -j1"]
+    , langPackages = [buildOf "all" <> " --only-dependencies"]
+    , langTest = [buildThen ownBuild (buildOf "all") (testsOf "all")]
     , langCommand = "cabal build all; cabal test all"
     }
   where
     settingsFile = "/w/cabal.config"
-    build = "cabal build all --enable-tests --keep-going"
     download = "cabal build all --enable-tests --only-download"
+
+-- | The commands of a run that the model asks for: the build of these targets,
+-- such as a package or a test suite, and their tests when it succeeded.
+targetsCommand :: Text -> Text
+targetsCommand targets = chain [buildOf targets, testsOf targets]
+
+-- | The build of these targets, such as @all@, and their tests. Both have the
+-- @--enable-tests@ of the download. Without it Cabal would plan the tests
+-- again, offline, and could leave out a suite that does not fit the versions it
+-- then takes. With @--keep-going@ a package that fails stops only those that
+-- need it, so the tests of the others still run. @-j1@ keeps the tests of two
+-- packages from printing at the same time.
+buildOf, testsOf :: Text -> Text
+buildOf targets = "cabal build " <> targets <> " --enable-tests --keep-going"
+testsOf targets = "cabal test " <> targets <> " --enable-tests --test-show-details=direct --keep-going -j1"
 
 -- | Cabal's settings, but for the number of its jobs, which the plan takes from
 -- @DFR_CPUS@, the container's number of processors. Without optimisation the

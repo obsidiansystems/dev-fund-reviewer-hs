@@ -174,6 +174,7 @@ spec = do
       refusedFor "dpm or daml" DamlScript ["./demo"] "  - ./demo"
       refusedFor "mvn or ./mvnw" MavenTest ["deploy"] "<goal>deploy</goal>"
       refusedFor "gradle or ./gradlew" GradleTest ["deploy"] "tasks.register(\"deploy\") {"
+      refusedFor "cabal" CabalTest ["spec"] "test-suite spec"
     it "reads a line with those that a backslash joins to it, whichever of them the step cites, and with no other" $ do
       let demo = "Then run:\ncargo run \\\n  --example transfer \\\n  --features demo\nmake devnet"
           citedAt line template args = citedStep (run template args) (onReadme line) (Just demo)

@@ -261,6 +261,10 @@ planFor imageSdks target files template args = case template of
   MavenTest -> needs ["pom.xml"] (mavenPlan files)
   GradleTest -> needs ["build.gradle", "build.gradle.kts"] (gradlePlan files)
   SbtTask -> needs ["build.sbt"] sbtPlan
+  CabalTest
+    | cabalInRoot files -> Right cabalPlan
+    | otherwise ->
+        Left "the review read no cabal.project and no .cabal file in the root of the repository, and it runs this command only there"
   MakeTarget -> case (filesOf "Makefile" files, args) of
     (Nothing, _) -> missing "Makefile"
     (Just makefile, [name])

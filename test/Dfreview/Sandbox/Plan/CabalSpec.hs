@@ -8,7 +8,7 @@ import Dfreview.Sandbox.Plan.Common (LangPlan (..))
 import Test.Hspec
 
 spec :: Spec
-spec = describe "Dfreview.Sandbox.Plan.Cabal" $
+spec = describe "Dfreview.Sandbox.Plan.Cabal" $ do
   describe "cabalPlan" $ do
     it "writes settings without optimisation and with as many jobs as the container has processors, and downloads the packages of the build and the tests in two calls" $
       langFetch cabalPlan
@@ -26,3 +26,8 @@ spec = describe "Dfreview.Sandbox.Plan.Cabal" $
       langEnv cabalPlan `shouldBe` [("CABAL_CONFIG", "/w/cabal.config"), ("CABAL_DIR", "/w/home/.cabal")]
       langTest cabalPlan
         `shouldBe` ["{ cabal build all --enable-tests --keep-going; echo '[dfreview] build exited' $?; } && cabal test all --enable-tests --test-show-details=direct --keep-going -j1"]
+
+  describe "targetsCommand" $
+    it "builds the targets with all jobs, and runs their tests with one when the build succeeded" $
+      targetsCommand "'ledger' 'api:spec'"
+        `shouldBe` "cabal build 'ledger' 'api:spec' --enable-tests --keep-going && cabal test 'ledger' 'api:spec' --enable-tests --test-show-details=direct --keep-going -j1"

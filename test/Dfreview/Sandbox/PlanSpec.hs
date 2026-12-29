@@ -14,6 +14,7 @@ import Dfreview.Job.Sandbox (filesAt)
 import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
+import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, shimsOnPath, withShims, writeLines)
 import Dfreview.Sandbox.Plan.Daml (damlPackages, fetchWords, folderPlan, foldersPlan, neededPackages, packageFiles, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.DamlNeededSpec (buildOf)
@@ -459,6 +460,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "runs an sbt task in a repository that has an sbt build" $ do
       asked [("build.sbt", "name := \"x\"\n")] SbtTask ["run"] `shouldSatisfy` isRight
       asked [("pom.xml", "<project/>")] SbtTask ["run"] `shouldBe` Left "the root of the repository has no readable build.sbt at the delivered commit, and the review runs this command only there"
+
+    it "tests the named packages and suites of a Cabal project in the root, and refuses a run where the review read no such project" $ do
+      plannedTest <$> asked [("ledger.cabal", "")] CabalTest ["ledger:spec"]
+        `shouldBe` Right (inRepository <> "export CABAL_CONFIG=/w/cabal.config CABAL_DIR=/w/home/.cabal && " <> targetsCommand "'ledger:spec'")
+      asked [("stack.yaml", "")] CabalTest []
+        `shouldBe` Left "the review read no cabal.project and no .cabal file in the root of the repository, and it runs this command only there"
 
     it "runs on the LocalNet version MainNet runs when the delivery names none, and on no LocalNet when the run asks for none" $ do
       let localnetOf run = fmap plannedLocalnet (planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) run)
