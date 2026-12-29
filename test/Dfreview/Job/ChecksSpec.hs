@@ -9,7 +9,7 @@ import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.Checks.TestInput (outcome)
 import Dfreview.Config.Limits (ReadLimits (..))
-import Dfreview.Job.Checks (atGuess, deliveryCheck, pastLimitChecks, resolvedTargets, specChecks)
+import Dfreview.Job.Checks (atGuess, deliveryCheck, guessNotes, pastLimitChecks, resolvedTargets, specChecks)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Criterion (..)
@@ -175,6 +175,12 @@ spec = do
       let ofLog targets = map (checkStatus . atGuess targets . failedCheck "AT-TRACE") ["Test log", "Test names"]
       ofLog [target "acme/sdk" True, target "acme/docs" False] `shouldBe` [Unverified, Unverified]
       ofLog [target "acme/docs" False] `shouldBe` [Fail, Fail]
+
+  describe "guessNotes" $
+    it "names the repositories whose version the report does not fix and says which commit the checks read instead, and nothing when it fixes every one" $ do
+      guessNotes [target "acme/sdk" True, target "acme/docs" False, target "acme/cli" True]
+        `shouldBe` ["The delivered version of acme/sdk and acme/cli is not fixed by the delivery report, so the checks read a commit the bot took as delivered: the head at the report of the branch that it links, or else of the default branch, or the last commit dated before it where GitHub's record of pushes does not reach back or could not be read."]
+      guessNotes [target "acme/docs" False] `shouldBe` []
 
   describe "deliveryCheck" $ do
     it "says the issue holds none when there is no report" $ do

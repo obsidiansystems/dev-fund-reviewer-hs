@@ -96,18 +96,16 @@ filesAt gh repo sha = do
       Nothing <$ logUnread ("the list of all files of " <> repo <> " at " <> T.take 12 sha) "no path is reported missing" err
 
 -- | The files of the default branch's head at the report, and none where
--- that head is the delivered commit, as it is for a guessed one. 'Nothing'
--- when the head is not known or its files could not be read.
+-- that head is the delivered commit. 'Nothing' when the head is not known or
+-- its files could not be read.
 laterFiles :: GitHub -> Maybe UTCTime -> Target -> IO (Maybe [FilePath])
-laterFiles gh reportedAt target
-  | targetGuessed target = pure (Just [])
-  | otherwise = do
-      branchHead <- maybe (pure Nothing) (headAtReport gh repo) reportedAt
-      case headSha <$> branchHead of
-        Nothing -> pure Nothing
-        Just sha
-          | sha == targetSha target -> pure (Just [])
-          | otherwise -> filesAt gh repo sha
+laterFiles gh reportedAt target = do
+  branchHead <- maybe (pure Nothing) (headAtReport gh repo Nothing) reportedAt
+  case headSha <$> branchHead of
+    Nothing -> pure Nothing
+    Just sha
+      | sha == targetSha target -> pure (Just [])
+      | otherwise -> filesAt gh repo sha
   where
     repo = targetRepo target
 

@@ -147,7 +147,7 @@ deliverableLabel = regexI "^(?:(?:additional|other|core|key|technical|main) )?(?
 acceptanceLabel :: Regex
 acceptanceLabel =
   regexI
-    ( "^(?:(?:(?:delivery|technical|functional|final|key|core|milestone|(?:milestone|project)[- ]specific) )?"
+    ( "^(?:(?:(?:delivery(?: (?:and|&))?|technical|functional|final|key|core|milestone|(?:milestone|project)[- ]specific) )?"
         <> "(?:acceptance(?: criteria| conditions)?|adoption criteria)"
         <> "|verification|success criteria|exit criteria|value metrics|done when|definition of done"
         <> "|kpis?|targets?(?! date))\\b"

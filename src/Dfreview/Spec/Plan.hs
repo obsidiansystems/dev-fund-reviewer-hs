@@ -38,7 +38,9 @@ data Plan = Plan
   , planFinal :: Regex
   -- ^ @the final milestone@, @the last phase@.
   , planEvery :: Regex
-  -- ^ @each milestone@, @all of the phases@, @per milestone@.
+  -- ^ @each milestone@, @all of the phases@, @per milestone@, and at the
+  -- start of a text @A milestone is delivered when@ or
+  -- @Milestones are accepted when@.
   }
 
 -- | Read a proposal's milestones from its sections.
@@ -56,7 +58,15 @@ planOf page layout =
               <> "|before|until|till|up\\s+to|through)\\s+\\z"
           )
     , planFinal = regexI ("\\b(?:final|last)\\s+(?:" <> T.intercalate "|" ("milestone" : used) <> ")\\b")
-    , planEvery = regexI ("\\b(?:each|every|all|per)\\s+(?:of\\s+)?(?:the\\s+)?(?:[a-z]+\\s+)?(?:" <> anyWord <> ")\\b")
+    , planEvery =
+        regexI
+          ( "\\b(?:each|every|all|per)\\s+(?:of\\s+)?(?:the\\s+)?(?:[a-z]+\\s+)?(?:"
+              <> anyWord
+              <> ")\\b|\\A\\W*(?:a\\s+)?(?:"
+              <> anyWord
+              <> ")\\s+(?:is|are|will\\s+be|shall\\s+be)\\s+(?:considered\\s+|deemed\\s+)?"
+              <> "(?:delivered|completed?|accepted|done)\\b"
+          )
     }
   where
     own = [s | s <- layoutSections layout, not (any (`within` sectionStart s) (layoutWide layout))]

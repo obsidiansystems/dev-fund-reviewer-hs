@@ -166,8 +166,9 @@ data Target = Target
   , targetHow :: Text
   -- ^ How the commit was chosen, in words: @"tag v1.2.0 named in the report"@.
   , targetGuessed :: Bool
-  -- ^ No version the report names fixes the code, so this is the head of
-  -- the default branch at the report, or the last commit dated before it.
+  -- ^ No version the report names fixes the code, so this is the head at the
+  -- report of the branch that its links name, or else of the default branch,
+  -- or the last commit dated before it.
   , targetBeforeReport :: Bool
   -- ^ The commit's full hash in the report, or a time the team cannot set (a
   -- push, a check suite, a merge), shows the commit was there by the report's
@@ -227,9 +228,10 @@ data Context = Context
   -- first, where it may have posted what an item asks for.
   , contextOthers :: [ReportComment]
   -- ^ The comments posted on the issue before the report by accounts other
-  -- than a bot, a grantee, the champion or a listed reviewer, where an
-  -- adopter may have confirmed. What their texts hide is taken out, and
-  -- they are cut where they are too long together.
+  -- than a bot, a grantee, the champion or a listed reviewer, and those of
+  -- the last two that the report links, where an adopter may have confirmed.
+  -- What their texts hide is taken out, and they are cut where they are too
+  -- long together.
   , contextTargets :: [Target]
   }
   deriving stock (Eq, Show, Generic)

@@ -116,7 +116,7 @@ This run does not use the App. The first review does, in the job `start-write`.
 
 ## What starts a review
 
-A review starts when the grantee posts a delivery report on an open milestone issue. It also starts when the grantee, the milestone's champion or a listed reviewer edits the report, comments `/verify` or adds the label. Adding a label takes the triage role in the repository. On a closed issue the grantee cannot start a review, and one that somebody else starts there tags nobody and leaves the board as it is. Anyone with write access to the repository can start one by hand too, in the Actions tab as in the first run, with `mode` left at `review`. A delivery report is one of these:
+A review starts when the grantee posts a delivery report on an open milestone issue. It also starts when the grantee, the milestone's champion or a listed reviewer edits the report, comments `/verify` or adds the label. After a new or edited report it first waits ten minutes, so that the corrections a team makes right after posting are part of the same review and do not use up another of its daily runs. Adding a label takes the triage role in the repository. On a closed issue the grantee cannot start a review, and one that somebody else starts there tags nobody and leaves the board as it is. Anyone with write access to the repository can start one by hand too, in the Actions tab as in the first run, with `mode` left at `review`. A delivery report is one of these:
 
 - a comment with more than 300 characters besides quoted lines, a word about the delivery, such as "delivered" or "released", and a link;
 - the issue's own text, when it says that something was delivered and has at least two links. The comments are then not read as the report.

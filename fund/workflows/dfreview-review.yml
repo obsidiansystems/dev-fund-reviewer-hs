@@ -78,7 +78,7 @@ defaults:
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: read
       issues: read
@@ -99,6 +99,14 @@ jobs:
             || { echo '::error::REVIEWER_SHA must be set to a 40-character commit SHA.'; exit 1; }
           nix build "github:$REVIEWER_REPOSITORY/$REVIEWER_SHA" --out-link "$RUNNER_TEMP/reviewer"
           echo "$RUNNER_TEMP/reviewer/bin" >> "$GITHUB_PATH"
+      - name: Give the team ten minutes to correct its report
+        # A report is often corrected right after it was posted. This run then
+        # reads the corrected text. The run that the edit started waits behind
+        # this one and starts no review when this one has posted its own.
+        if: >-
+          github.event.sender.login == 'github-actions[bot]'
+          && (inputs.trigger == 'report' || inputs.trigger == 'report-edit')
+        run: sleep 600
       - name: Decide the run
         id: start
         env:

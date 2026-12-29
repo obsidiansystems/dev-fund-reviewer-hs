@@ -302,27 +302,33 @@ spec = do
     it "holds the comments that other accounts posted before the report, each whole" $ do
       let first = comment 9 "Bob" "2026-01-03T10:00:00Z" "We run the SDK in our wallet."
           second = comment 10 "eve" "2026-01-04T10:00:00Z" "So do we."
-      othersBefore (== "acme") [report] [first, second]
+      othersBefore (== "acme") [] [report] [first, second]
         `shouldBe` [ ReportComment 9 "bob" (at "2026-01-03T10:00:00Z") Nothing (commentUrl first) "We run the SDK in our wallet."
                    , ReportComment 10 "eve" (at "2026-01-04T10:00:00Z") Nothing (commentUrl second) "So do we."
                    ]
 
     it "keeps at most 120,000 characters of them together, an equal share of each" $ do
       let long ident = comment ident "eve" "2026-01-04T10:00:00Z" (T.replicate 60_001 "a")
-      map reportBody (othersBefore (== "acme") [report] [long 9, long 10]) `shouldBe` replicate 2 (T.replicate 59_999 "a" <> "…")
+      map reportBody (othersBefore (== "acme") [] [report] [long 9, long 10]) `shouldBe` replicate 2 (T.replicate 59_999 "a" <> "…")
 
     it "keeps no text that one of them hides in an HTML comment, also in one that is too long to keep whole" $
-      map reportBody (othersBefore (== "acme") [report] [comment 9 "bob" "2026-01-03T10:00:00Z" ("We run it.<!--" <> T.replicate 120_000 "a" <> "-->")]) `shouldBe` ["We run it."]
+      map reportBody (othersBefore (== "acme") [] [report] [comment 9 "bob" "2026-01-03T10:00:00Z" ("We run it.<!--" <> T.replicate 120_000 "a" <> "-->")]) `shouldBe` ["We run it."]
 
     it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
       let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."
           own = comment 9 "Acme" "2026-01-04T10:00:00Z" "Working on it."
           after = comment 12 "bob" "2026-01-06T10:00:00Z" "We run the SDK in our wallet."
           secondPart = report{reportId = 13, reportCreatedAt = at "2026-01-07T10:00:00Z"}
-      othersBefore (== "acme") [report, secondPart] [bot, own, after] `shouldBe` []
+      othersBefore (== "acme") [] [report, secondPart] [bot, own, after] `shouldBe` []
+
+    it "holds a reviewer's comment only when the report links it, as people of a team that adopts the work can also be reviewers" $ do
+      let confirmed = comment 9 "Bob" "2026-01-03T10:00:00Z" "We run the SDK in our wallet."
+          vote = comment 10 "bob" "2026-01-04T10:00:00Z" "/vote"
+          linking = report{reportBody = "Adopted by Bob: [comment](" <> commentUrl confirmed <> ")."}
+      map (\made -> map reportId (othersBefore (== "acme") ["bob"] [made] [confirmed, vote])) [report, linking] `shouldBe` [[], [9]]
 
     it "holds none when there is no report" $
-      othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
+      othersBefore (== "acme") [] [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
 
   describe "cutOthers" $
     it "leaves comments with at most 120,000 characters together as they are, and else cuts each at an equal share" $ do

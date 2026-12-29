@@ -12,6 +12,7 @@ module Dfreview.Job.Checks
   , deliveryCheck
   , specChecks
   , atGuess
+  , guessNotes
   , resolvedTargets
   , pastLimitChecks
   ) where
@@ -361,6 +362,6 @@ guessNotes targets = case [targetRepo t | t <- targets, targetGuessed t] of
     [ "The delivered version of "
         <> sentenceList repos
         <> " is not fixed by the delivery report, so the checks read a commit the bot took as delivered:"
-        <> " the head of the default branch at the report, or the last commit dated before it"
+        <> " the head at the report of the branch that it links, or else of the default branch, or the last commit dated before it"
         <> " where GitHub's record of pushes does not reach back or could not be read."
     ]

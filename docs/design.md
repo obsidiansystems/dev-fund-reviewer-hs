@@ -42,7 +42,7 @@ The bot is split into three programs because each one is trusted with something 
 - **Grantee set**: the GitHub accounts that count as the team delivering the milestone.
 - **Listed reviewer**: a person named in the Fund's `reviewers.yml`. Listed reviewers can start and rerun reviews.
 - **Claim**: a location that the model cites as the source of a fact, such as a range of lines in a file, a package version on a registry, or a line of a test log.
-- **Heads-up**: what the bot reports instead of a verdict when a criterion needs a human quality judgement, for example "the documentation is clear".
+- **Heads-up**: what the bot reports instead of a verdict when a criterion needs a human quality judgement, for example "the documentation is clear" or "the guide is comprehensive".
 - **Gate**: a check of the committee's process, such as whether the champion has endorsed the delivery. Gates report a result but never stop a review.
 
 ## 2. What was dropped, and why

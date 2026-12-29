@@ -296,11 +296,13 @@ spec = do
       (found, asked) <- said fileChecks sdk "The app is live at https://93.184.216.34/ and gives its version in `version.txt`." (gitHub [laterSha] [(sha, listOf []) | sha <- [targetSha sdk, laterSha]])
       map (T.isInfixOf " since the report. 93.184.216.34/version.txt could not be read." . snd) found `shouldBe` [True]
       asked `shouldBe` [listAt (targetSha sdk), "/repos/acme/sdk", pushes, listAt laterSha, "/version.txt"]
-    it "fails a path by GitHub's list of the delivered commit alone when that commit was the default branch's head at the report, and asks for no head when the commit is a guess" $ do
+    it "fails a path by GitHub's list of the delivered commit alone when that commit was the default branch's head at the report" $ do
       let missing = [(Fail, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab.")]
           answers = gitHub [targetSha sdk] [(targetSha sdk, listOf ["src/App.js"])]
       said fileChecks sdk "The guide is `docs/usage.md`." answers `shouldReturn` (missing, [listAt (targetSha sdk), "/repos/acme/sdk", pushes])
-      said fileChecks sdk{targetGuessed = True} "The guide is `docs/usage.md`." answers `shouldReturn` (missing, [listAt (targetSha sdk)])
+    it "leaves a path that only the default branch held at the report unverified also when the delivered commit is a guess, such as the head of a branch that the report links" $
+      (fst <$> said fileChecks sdk{targetGuessed = True} "The guide is `docs/usage.md`." (gitHub [laterSha] [(targetSha sdk, listOf []), (laterSha, listOf ["docs/usage.md"])]))
+        `shouldReturn` [(Unverified, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab, but was in a commit of the default branch dated by the time of the report.")]
     it "leaves a path, also a document that may be served, unverified while GitHub cuts short its list of the delivered commit or of the default branch's head, or while that head is not known" $ do
       let whole = (targetSha sdk, listOf [])
           cutShort = object ["truncated" .= True, "tree" .= ([] :: [Value])]

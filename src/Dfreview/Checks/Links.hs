@@ -32,7 +32,6 @@ module Dfreview.Checks.Links
   , issueState
   ) where
 
-import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (find, sortOn)
@@ -44,6 +43,7 @@ import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
 import Dfreview.Checks.Input (CheckInput (..), packageHistory, reportText)
 import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
+import Dfreview.Checks.Refs (refNames)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
 import Dfreview.Checks.Versions (claimedPackages)
@@ -52,7 +52,7 @@ import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Signals.Facts (videoPattern)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
-import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
+import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghRaw)
 import Dfreview.Http (Response (..), escapedPart, escapedPath)
 import Dfreview.Markdown (Link (..), hasSection, images, lineOfLink, links, markdownPath, ownText)
 import Dfreview.Page (openPage)
@@ -205,19 +205,6 @@ fileCheck input cited folder place = do
     link = citedLink cited
     repo = placeRepo place
     parts = placeRef place : pathParts (placePath place)
-
--- | The names of a repository's branches and tags that start with a text.
-refNames :: GitHub -> Text -> Text -> IO (Either GhError [Text])
-refNames gh repo start = fmap concat . sequence <$> mapM named ["heads", "tags"]
-  where
-    named space =
-      fmap (mapMaybe (T.stripPrefix ("refs/" <> space <> "/") . refAnswerName)) <$> ghGet gh ("repos/" <> repo <> "/git/matching-refs/" <> space <> "/" <> escapedPart start)
-
--- | A ref as GitHub lists it, by its whole name, such as @refs/heads/main@.
-newtype RefAnswer = RefAnswer {refAnswerName :: Text}
-
-instance FromJSON RefAnswer where
-  parseJSON = withObject "ref" $ \o -> RefAnswer <$> o .: "ref"
 
 -- | A link to a file or folder of a delivered repository. A link with no
 -- path is a link to the repository itself.

@@ -67,5 +67,15 @@ spec = describe "Dfreview.Spec.Reference" $ do
     proposalPrs "#1" "canton-dev-fund/pull/2 canton-dev-fund/pull/3 canton-dev-fund/pull/4"
       `shouldBe` [1, 2, 3]
 
+  it "takes a number right before the title's word milestone for the PR only when neither a # nor a link names one" $ do
+    proposalPrs "Wallet Kit V2 97 - Milestone 2" "It is a wallet." `shouldBe` [97]
+    proposalPrs "Wallet Kit 159 Milestone 1: Wallet" "It is a wallet." `shouldBe` [159]
+    proposalPrs "Wallet Kit 159 Milestone 1" "See canton-dev-fund/pull/160." `shouldBe` [160]
+    proposalPrs "#184 Wallet Kit 2026 Milestone 1" "It is a wallet." `shouldBe` [184]
+    proposalPrs "Wallet Kit V22 Milestone 1" "It is a wallet." `shouldBe` []
+    proposalPrs "Wallet Kit, Phase 2 Milestone 1" "It is a wallet." `shouldBe` []
+    map (`proposalPrs` "It is a wallet.") ["Wallet Kit 97: Milestone 2", "Wallet Kit 97 – Milestone 2", "Wallet Kit 1097 — Milestone 2"] `shouldBe` [[97], [97], [1097]]
+    map (`proposalPrs` "It is a wallet.") ["CIP-104 Milestone 1", "Wallet Kit 2.10 Milestone 1", "Wallet Kit 20261 Milestone 1"] `shouldBe` [[], [], []]
+
   it "reads no PR when neither the title nor the body names one" $
     proposalPrs "Milestone 1: Wallet" "It is a wallet." `shouldBe` []

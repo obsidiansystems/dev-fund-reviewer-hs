@@ -48,9 +48,10 @@ spec = do
         `shouldBe` "**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9, a local run outside GitHub Actions."
 
   describe "unlinkedLine" $ do
-    it "says that a report by the account was found and is not linked, and who can link it and how, with the login and the command in code" $
+    it "says that a report by the account was found and is not linked, who can link it and how, and which list links it to the whole grant, with the login and the command in code" $
       unlinkedLine "outsider" (Just "listed reviewer")
-        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @outsider`."
+        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @outsider`. \
+                   \An entry in `.github/dev-fund-reviewer/grantees.yml` links it for every milestone of the grant whose issue names the merged proposal."
 
     it "names no /verify when one would not link the account" $
       unlinkedLine "outsider" Nothing

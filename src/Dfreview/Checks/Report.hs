@@ -31,7 +31,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
-import Dfreview.Checks.Url (isWeb)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText, visible)
 import Dfreview.Regex (Regex, matches, regexI)
@@ -253,21 +253,27 @@ earlierComments isGrantee reviewers reports comments =
     speaksForTeam login = isGrantee login && (login `notElem` reviewers || login `elem` authors)
     authors = reportAuthors reports
 
--- | The comments posted before the report by accounts other than a bot or
--- one that takes part in the delivery or its review: an adopter may have
--- confirmed there. What a text hides is taken out before 'cutOthers', since
--- a cut inside an HTML comment would show it.
-othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [ReportComment]
-othersBefore takesPart reports comments = case reports of
+-- | The comments posted before the report by accounts other than a bot, the
+-- grantee or, given in lower case, a reviewer: an adopter may have confirmed
+-- there. A reviewer's comment that the report links is among them, since
+-- people of a team that adopts the work can also be reviewers. What a text
+-- hides is taken out before 'cutOthers', since a cut inside an HTML comment
+-- would show it.
+othersBefore :: (Text -> Bool) -> [Text] -> [ReportComment] -> [Comment] -> [ReportComment]
+othersBefore isGrantee reviewers reports comments = case reports of
   [] -> []
   (ReportComment{reportCreatedAt} : _) ->
     cutOthers
       [ (toReport comment){reportBody = visible commentBody}
-      | comment@Comment{commentAuthor, commentBody, commentCreatedAt} <- comments
+      | comment@Comment{commentId, commentAuthor, commentBody, commentCreatedAt} <- comments
       , commentCreatedAt < reportCreatedAt
       , not (isBotAuthor commentAuthor)
-      , not (takesPart (T.toLower commentAuthor))
+      , let author = T.toLower commentAuthor
+      , not (isGrantee author)
+      , author `notElem` reviewers || commentId `elem` linked
       ]
+  where
+    linked = [ident | LinkIssueComment _ ident <- map classifyLink (concatMap linksOfReport reports)]
 
 -- | The comments of other accounts as they are while their texts have at
 -- most 'othersCap' characters together, and else each cut at an equal share.

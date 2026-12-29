@@ -159,10 +159,10 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
 -- | Whether the text links the repository at a branch: to a folder, a
 -- file, a file's raw or blame view, a commit or the commits at a ref,
 -- in a link from which the code checks would try no tag or commit
--- ('linkCitations'). Nothing the review reads lists the repository's
--- branches, so any such ref counts as a branch. A tag not named like a
--- version, such as @m3@, counts as one too; it is not missing evidence
--- either. So does a version of two numbers ('minorVersion').
+-- ('linkCitations'). The evidence check is given no list of the
+-- repository's branches, so any such ref counts as a branch. A tag not
+-- named like a version, such as @m3@, counts as one too; it is not missing
+-- evidence either. So does a version of two numbers ('minorVersion').
 linkedAtBranch :: Text -> Text -> Bool
 linkedAtBranch repo text = any (atBranch . linkUrl) (links text)
   where

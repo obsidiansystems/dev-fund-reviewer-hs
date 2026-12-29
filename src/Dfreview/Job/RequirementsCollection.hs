@@ -62,7 +62,8 @@ data CollectedRequirements = CollectedRequirements
   -- ^ The grantee's other comments, posted before the latest delivery report.
   , reqsOthers :: [ReportComment]
   -- ^ Comments posted before the delivery report by accounts other than a
-  -- bot, a grantee, the champion or a listed reviewer.
+  -- bot, a grantee, the champion or a listed reviewer, and those of the last
+  -- two that the report links.
   , reqsUnlinked :: [Text]
   -- ^ With no delivery report of the grantee set, the accounts outside the
   -- grant that posted one, which a listed reviewer can link.
@@ -169,9 +170,9 @@ data GatesData = GatesData
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
   , gdReviewers :: [Text]
   -- ^ The champion and the listed reviewers, by login in lower case: their
-  -- comments confirm no adoption, are never taken for the delivery of an
-  -- account outside the grant, and are the team's only when the report is
-  -- theirs.
+  -- comments confirm no adoption unless the report links them, are never
+  -- taken for the delivery of an account outside the grant, and are the
+  -- team's only when the report is theirs.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]
@@ -272,7 +273,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         , cdGateReports = picked
         , cdLaterComments = laterComments reports gdFilteredComments
         , cdEarlierComments = earlierComments isGrantee gdReviewers reports gdFilteredComments
-        , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
+        , cdOthers = othersBefore isGrantee gdReviewers reports gdFilteredComments
         , cdRepos = repos
         , cdReposPastLimit = pastLimit
         , cdReportAt = reportAt

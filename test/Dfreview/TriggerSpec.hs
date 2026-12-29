@@ -249,7 +249,8 @@ spec = do
   where
     unlinked =
       "A delivery report by `other` was found. This account is not linked to the grant. \
-      \A listed reviewer or the milestone's champion can link it and start the review with `/verify @other`."
+      \A listed reviewer or the milestone's champion can link it and start the review with `/verify @other`. \
+      \An entry in `.github/dev-fund-reviewer/grantees.yml` links it for every milestone of the grant whose issue names the merged proposal."
     refuse code reason reaction = No (Refusal code reason reaction)
     withoutComment base = case base of
       Start request -> Start request{requestCommentId = Nothing}

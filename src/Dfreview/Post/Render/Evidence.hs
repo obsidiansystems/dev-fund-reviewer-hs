@@ -23,7 +23,6 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
-import Dfreview.People (listsFile)
 import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf)
 import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
@@ -31,7 +30,7 @@ import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
 import Dfreview.Text (code, more, plural, upTo)
-import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
+import Dfreview.Trigger.Status (granteesList, unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), ItemState (..), alsoAskedItems, itemReason, missingItems, noReportFound, undecidedItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
@@ -153,7 +152,7 @@ reviewersWords accounts
       " That command links no listed reviewer and no champion. When the delivery is what "
         <> postedWords accounts
         <> ", Foundation staff name the account for this grant in "
-        <> code (T.pack (listsFile False "grantees"))
+        <> granteesList
         <> " first, under the grant's merged proposal, which this issue has to name."
 
 -- | One line per missing item, with what the grantee is asked to add, and

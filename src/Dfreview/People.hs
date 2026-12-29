@@ -11,7 +11,6 @@ module Dfreview.People
   , parseTagging
   , parseGrants
   , loadFundLists
-  , listsFile
   , isReviewer
   , isTeamStaff
   , hasRole
@@ -231,13 +230,6 @@ exampleListsEnv = "DFREVIEW_EXAMPLE_LISTS"
 -- bot's own roster, which decides who counts as a reviewer and a champion.
 exampleOnValues :: [Text]
 exampleOnValues = ["1", "true", "yes", "on"]
-
--- | The path of one list in the repository it is read from: the Fund's, under
--- @.github/dev-fund-reviewer/@, or the bot's own examples under @fund/@.
-listsFile :: Bool -> Text -> FilePath
-listsFile example name
-  | example = "fund/" <> T.unpack name <> ".example.yml"
-  | otherwise = ".github/dev-fund-reviewer/" <> T.unpack name <> ".yml"
 
 -- | The three lists, from the default branch of the Fund's repository, or
 -- from the bot's own examples under @fund/@ when @DFREVIEW_EXAMPLE_LISTS@ asks

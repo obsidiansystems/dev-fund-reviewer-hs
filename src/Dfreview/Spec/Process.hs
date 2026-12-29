@@ -7,6 +7,7 @@ module Dfreview.Spec.Process (isProcess, onlyDeliverables, restatesDeliverables)
 import Data.Text (Text)
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, matches, regexI, replaceAll)
+import Dfreview.Spec.Reference (milestoneWord, numberPattern)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 
 -- | Whether a sentence only says how the Fund decides. The rule is kept
@@ -14,8 +15,11 @@ import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 -- decides, stays a criterion. A label before the sentence
 -- (@Acceptance: ...@) is the list's and is left aside.
 isProcess :: Text -> Bool
-isProcess text = any decides [seen, replaceAll inlineLabel "" seen] && not (matches work seen)
+isProcess text = any (matches paysOnAcceptance) forms || onlyDecides
   where
+    onlyDecides = any decides forms && not (matches work seen)
+    -- the sentence as it stands, and without a label before it
+    forms = [seen, replaceAll inlineLabel "" seen]
     seen = replaceAll (regexI "\\A\\W+") "" (Md.plain text)
     decides s = any (`matches` s) [deciderActs, decided, acceptanceIs]
 
@@ -56,6 +60,20 @@ acceptanceIs =
   regexI
     ( "\\Aacceptance\\s+(?:of\\s+[^.]{1,60}?\\s+)?(?:depends|rests|is\\s+(?:decided|determined|granted|given|based)"
         <> "|will\\s+be\\s+(?:decided|determined|granted|given|based))\\b"
+    )
+
+-- | @M1, M2 and M4 (1,922,000 CC) pay on delivery acceptance.@: a whole
+-- sentence that only says when milestones are paid. One that goes on, or
+-- that names another condition, is none.
+paysOnAcceptance :: Regex
+paysOnAcceptance =
+  regexI
+    ( "\\A(?:(?:"
+        <> milestoneWord
+        <> "|m(?=\\d)|"
+        <> numberPattern
+        <> "\\b|each|every|all|and|to|through|\\([^)]*\\))[\\s,&/–—-]*)+"
+        <> "pays?\\s+(?:up)?on\\s+(?:(?:delivery|committee)\\s+)?acceptance\\W*\\z"
     )
 
 -- | A sentence that names work to deliver is a criterion, whatever else it says.

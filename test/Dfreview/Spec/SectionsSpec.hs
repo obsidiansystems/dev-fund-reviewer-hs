@@ -76,6 +76,12 @@ spec = describe "Dfreview.Spec.Sections" $ do
     map (\b -> (blockStart b, blockHeading b)) (layoutWide (layoutOf (pageOf text)))
       `shouldBe` [(76, "Acceptance Criteria")]
 
+  it "takes a section headed Delivery and Acceptance for a proposal-wide one, and not one whose heading starts with the milestones" $ do
+    let wideOf heading = map blockHeading (layoutWide (layoutOf (pageOf ("### Milestone 1: Alpha\n\n- A wallet.\n\n## " <> heading <> "\n\n- The code is public.\n"))))
+    map wideOf ["Delivery and Acceptance Model", "4. Delivery & Acceptance"]
+      `shouldBe` [["Delivery and Acceptance Model"], ["4. Delivery & Acceptance"]]
+    wideOf "Milestones, Deliverables, and Acceptance Criteria" `shouldBe` []
+
 sampleText :: IO Text
 sampleText = T.pack <$> readFile "test/fixtures/proposal-table-style.md"
 
