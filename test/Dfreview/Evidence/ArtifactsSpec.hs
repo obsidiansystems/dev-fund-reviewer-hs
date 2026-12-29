@@ -5,12 +5,13 @@
 module Dfreview.Evidence.ArtifactsSpec (spec) where
 
 import Control.Monad (forM_)
+import Data.Either (isLeft, isRight)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Artifacts
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone
@@ -308,6 +309,23 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
         let accepted = Map.singleton "abc123" (aClaim "abc123" input)
         judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
           `shouldSatisfy` refusedWith "claims are not used here"
+
+    it "takes a code check for a private source where a page asks for a sign-in, and for evidence only where it shows a delivered thing" $ do
+      let page status = check mempty "MS-EVIDENCE" status "https://app.acme.example"
+          walled = (page Unverified "The page asks for a sign-in."){checkCode = Just SignIn}
+          opened = page Pass "The page answers."
+          absent = (check mempty "MS-FILES" Fail "acme/sdk" "docs/guide.md is not there."){checkCode = Just Absent}
+          rejected = check mempty "MS-ONCHAIN" Fail "1220ab" "The network rejected the update."
+          run = check mempty "MS-CI" Pass "acme/sdk" "The run passed."
+          cited = [walled, opened, absent, rejected, run]
+          taken status c = isRight (judgeMapping theContext [c] (Map.singleton (findingId c) (aClaim (findingId c) (CodeCheck (findingId c)))) (Mapping "A1" status [findingId c]))
+      map (taken MapPrivate) cited `shouldBe` [True, False, False, False, False]
+      map (taken MapEvidence) cited `shouldBe` [False, True, False, False, False]
+
+    it "refuses a code check that this review does not have" $
+      forM_ [MapPrivate, MapEvidence] $ \status ->
+        judgeMapping theContext [] (Map.singleton "abc123" (aClaim "abc123" (CodeCheck "abc123"))) (Mapping "A1" status ["abc123"])
+          `shouldSatisfy` isLeft
 
   describe "judgeDrop" $
     it "takes accepted claims on the report, a page, a code check or the milestone's own words, and at least one" $ do

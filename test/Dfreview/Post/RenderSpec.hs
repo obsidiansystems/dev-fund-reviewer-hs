@@ -36,7 +36,7 @@ import Dfreview.Types.Artifacts
   , UnreadRepo (..)
   , noSpend
   )
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
@@ -195,7 +195,7 @@ rechecked = confirming [claim]
 
 -- | The outcome of a second read that confirmed these claims.
 confirming :: [VerifiedClaim] -> [ItemVerdict] -> Rechecked
-confirming claims verdicts = Rechecked{recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId c, c) | c <- claims], recheckedDropped = []}
+confirming claims verdicts = Rechecked{recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId c, c) | c <- claims], recheckedDropped = [], recheckedChecks = []}
 
 runRecord :: RunRecord
 runRecord =
@@ -1098,7 +1098,59 @@ spec = do
       sourceWords (numberedSources confirmed [claimId ran])
         `shouldBe` "run a1 \\(cargo test --offline --workspace --all-features -- --show-output\\), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work `run a1`"
 
-  describe "numberedSources" $
+    it "leaves out the middle of words over 240 characters, so that a long command does not hide how its run ended" $ do
+      let ran = claim{claimInput = RunResult "a1", claimSummary = "run a1 (" <> T.replicate 240 "x" <> "), with no network, exit 0, 3 passed", claimSources = ["run a1"]}
+      sourceWords (numberedSources (confirming [ran] []) [claimId ran])
+        `shouldBe` ("run a1 \\(" <> T.replicate 111 "x" <> "…" <> T.replicate 84 "x" <> "\\), with no network, exit 0, 3 passed `run a1`")
+
+  describe "numberedSources" $ do
+    -- the words of one claim, in a review that made these code checks
+    let named made input summary =
+          let cited = claim{claimInput = input, claimSummary = summary}
+           in map fst (numberedSources (confirming [cited] []){recheckedChecks = made} [claimId cited])
+
+    it "gives a file's short words whole, and leaves out of long ones the commit, then the repository, then parts of the path's middle" $ do
+      let file path = named [] (TextAtRef "acme/ledger-tools" path 3 9) (T.pack path <> " lines 3 to 9 at acme/ledger-tools@0123456789ab")
+      concatMap
+        file
+        [ "src/session.ts"
+        , "packages/wallet/src/session/store.ts"
+        , "packages/wallet/src/session/encrypted/local-store.ts"
+        , "community/ledger/ledger-api-core/src/main/scala/com/acme/ledger/platform/config/SessionStoreConfig.scala"
+        ]
+        `shouldBe` [ "src/session.ts lines 3 to 9 at acme/ledger-tools@0123456789ab"
+                   , "packages/wallet/src/session/store.ts lines 3 to 9 in acme/ledger-tools"
+                   , "packages/wallet/src/session/encrypted/local-store.ts lines 3 to 9"
+                   , "community/ledger/ledger-api-core/…/platform/config/SessionStoreConfig.scala lines 3 to 9"
+                   ]
+
+    it "names a page by its address without the scheme, as a quote from it" $
+      concatMap (\input -> named [] input "the page holds the quoted words") [UrlText "https://github.com/acme/sdk/pull/7" "Merged on Monday", DeliveredPage "http://acme.example/docs" "Install the CLI"]
+        `shouldBe` ["quote from github.com/acme/sdk/pull/7", "quote from acme.example/docs"]
+
+    it "leaves out of a page's long address parts of its middle, but no pull request's number, and gives one that stays too long whole" $
+      concatMap
+        (\url -> named [] (UrlText url "Install the CLI") "the page holds the quoted words")
+        [ "https://github.com/acme/ledger-tools/blob/0123456789abcdef0123456789abcdef01234567/docs/guide.md"
+        , "https://github.com/acme-foundation-labs/ledger-reference-implementation-wallets/pull/7/files"
+        , "https://docs.example/" <> T.replicate 70 "a" <> "/v1/guide.md"
+        , "https://scan.example/updates/" <> T.replicate 70 "a"
+        ]
+        `shouldBe` [ "quote from github.com/acme/ledger-tools/…/docs/guide.md"
+                   , "quote from github.com/acme-foundation-labs/…/pull/7/files"
+                   , "quote from docs.example/…/v1/guide.md"
+                   , "quote from scan.example/updates/" <> T.replicate 70 "a"
+                   ]
+
+    it "names a code check by what it found, then by what it looked at where that is not named yet, and one that the review does not have by the summary" $ do
+      let moved = check Map.empty "MS-EVIDENCE" Unverified "https://github.com/acme/sdk/blob/main/audit.pdf" "the path is not in acme/sdk at 0123456789ab, but main had it when the report cited it."
+          licensed = check Map.empty "MS-LICENSE" Pass "acme/sdk" "LICENSE is in acme/sdk at 0123456789ab, and GitHub reads it as MIT."
+      concatMap (\(made, cited) -> named made (CodeCheck (findingId cited)) "MS-EVIDENCE could not be verified") [([licensed, moved], moved), ([licensed, moved], licensed), ([licensed], moved)]
+        `shouldBe` [ "the path is not in acme/sdk at 0123456789ab, but main had it when the report cited it (github.com/acme/sdk/blob/main/audit.pdf)"
+                   , "LICENSE is in acme/sdk at 0123456789ab, and GitHub reads it as MIT"
+                   , "MS-EVIDENCE could not be verified"
+                   ]
+
     it "names once two claims of a criterion in the same words at the same address, and both of two at different addresses" $ do
       let searched ident search = claim{claimId = ident, claimInput = NotVerifiable NotFoundAfterSearch [search], claimStanding = Unverifiable, claimSummary = "not verifiable: NOT_FOUND_AFTER_SEARCH after " <> search, claimSources = []}
           guide = claim{claimId = "abc124", claimSources = ["https://source.example/guide"]}

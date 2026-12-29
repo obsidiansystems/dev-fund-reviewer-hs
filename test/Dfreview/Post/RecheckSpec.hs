@@ -10,6 +10,7 @@ import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (GhError (..), newGitHub)
 import Dfreview.Http (newHttp)
 import Dfreview.Json (sha256Hex)
@@ -59,7 +60,7 @@ assessment = Assessment{assessmentVerdicts = [verdict (Just Confirmed)], assessm
 recheckWith :: [VerifiedClaim] -> [Dropped] -> [ItemVerdict]
 recheckWith passed dropped =
   recheckedVerdicts $
-    applyRecheck [criterion] [] (assessment{assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
+    applyRecheck [criterion] facts (assessment{assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
 
 -- | The Scan fact the model pass recorded, with the count it read then.
 scanClaim :: Text -> VerifiedClaim
@@ -187,12 +188,16 @@ spec = do
 
     it "demotes a verdict that lost one of its two claims, and keeps the other" $ do
       let citesTwo = assessment{assessmentVerdicts = [(verdict (Just Confirmed)){verdictClaims = ["abc123", "def456"]}]}
-          rechecked = applyRecheck [criterion] [] citesTwo (Map.fromList [("abc123", claim)]) [Dropped "def456" "the source changed"]
+          rechecked = applyRecheck [criterion] facts citesTwo (Map.fromList [("abc123", claim)]) [Dropped "def456" "the source changed"]
       map (\demoted -> (verdictVerdict demoted, verdictReason demoted, verdictClaims demoted)) (recheckedVerdicts rechecked)
         `shouldBe` [(CannotVerify, sourceChanged, ["abc123"])]
 
+    it "gives the code checks of the review, since a claim on one holds only its id" $ do
+      let licensed = check Map.empty "MS-LICENSE" Pass "acme/sdk" "LICENSE is in acme/sdk."
+      recheckedChecks (applyRecheck [criterion] facts{factsChecks = [licensed]} assessment Map.empty []) `shouldBe` [licensed]
+
     it "demotes a verdict the refute pass never looked at" $
-      case recheckedVerdicts (applyRecheck [criterion] [] (assessment{assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of
+      case recheckedVerdicts (applyRecheck [criterion] facts (assessment{assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of
         [demoted] -> do
           verdictVerdict demoted `shouldBe` CannotVerify
           verdictReason demoted `shouldBe` notRefuted
@@ -200,7 +205,7 @@ spec = do
 
     it "says of a criterion no pass reached that the review did not reach it" $ do
       let unreached = (verdict Nothing){verdictVerdict = CannotVerify, verdictReason = notReached, verdictClaims = []}
-      map verdictReason (recheckedVerdicts (applyRecheck [criterion] [] (assessment{assessmentVerdicts = [unreached]}) Map.empty []))
+      map verdictReason (recheckedVerdicts (applyRecheck [criterion] facts (assessment{assessmentVerdicts = [unreached]}) Map.empty []))
         `shouldBe` ["The review did not reach this criterion."]
 
   describe "recheck" $ do

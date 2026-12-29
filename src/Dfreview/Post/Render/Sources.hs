@@ -1,8 +1,10 @@
 -- | The sources of one line, as the comment names them: those of a claim the
--- second read confirmed, what a gate read, or the page a code check names. A
--- web address is a link, when it can be written so that the checks before
--- posting read that address and no mention in it; every other address is code.
--- The addresses are also what the posting policy allows the comment to link.
+-- second read confirmed, what a gate read, or the page a code check names.
+-- Each is named by what tells it from the others, so that a reader need not
+-- open it to know what it is. A web address is a link, when it can be written
+-- so that the checks before posting read that address and no mention in it;
+-- every other address is code. The addresses are also what the posting policy
+-- allows the comment to link.
 module Dfreview.Post.Render.Sources
   ( Source
   , sourceWords
@@ -12,16 +14,21 @@ module Dfreview.Post.Render.Sources
   , linkAddress
   ) where
 
-import Data.Char (isAlphaNum, isAscii, ord)
+import Data.Char (isAlphaNum, isAscii, isDigit, ord)
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (inits, tails)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (isWeb)
+import Dfreview.Checks.Url (dropScheme, isWeb, pathParts)
+import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, reasonWords)
+import Dfreview.Text (cutMiddle, firstWithin)
+import Dfreview.Types.Check (Check (..), checkWithId)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, quotedPage, reasonWords)
+import Dfreview.Verify.Claims.Common (fileLinesWords)
 import Dfreview.Write.Check (liveMentions)
 import Numeric (showHex)
 
@@ -30,17 +37,22 @@ import Numeric (showHex)
 type Source = (Text, Maybe Text)
 
 -- | One source: a link when the address is a web address and has a form to
--- link, else the words with the address as code. Those keep 240 characters,
--- so that a run's summary, which gives its command first, still says how the
--- run ended.
+-- link, else the words with the address as code. Words over 240 characters
+-- lose their middle, since a run's summary gives its command before it says
+-- how the run ended, and a check names its paths before it says what it found
+-- of them.
 -- Markdown reads a character reference in a link's address as the
 -- character it names, so each "&" is written "&amp;", which it reads back
 -- as "&".
 sourceWord :: Source -> Text
-sourceWord (words0, Just url)
-  | isWeb url, Just address <- linkAddress url = "[" <> plain 80 words0 <> "](<" <> T.replace "&" "&amp;" address <> ">)"
-  | otherwise = plain 240 words0 <> " " <> codeOf url
-sourceWord (words0, Nothing) = plain 120 words0
+sourceWord (words0, source) = case source of
+  Just url
+    | isWeb url, Just address <- linkAddress url -> "[" <> shown <> "](<" <> T.replace "&" "&amp;" address <> ">)"
+    | otherwise -> shown <> " " <> codeOf url
+  Nothing -> shown
+  where
+    shown = plain longest (cutMiddle longest (longest `div` 2) words0)
+    longest = 240
 
 -- | A source's address as Markdown reads it back from the comment's link,
 -- or 'Nothing' when it is shown as code. The checks before posting read an
@@ -97,13 +109,55 @@ sourcesEnd = \case
 numberedSources :: Rechecked -> [Text] -> [Source]
 numberedSources rechecked ids =
   nubOrd
-    [ (wordsOf claim, listToMaybe (claimSources claim))
+    [ (claimWords (recheckedChecks rechecked) claim, listToMaybe (claimSources claim))
     | ident <- ids
     , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
     ]
+
+-- | The words that name a claim to a reader: its summary, which is what the
+-- model reads of it, but for four kinds. A claim that could not be verified
+-- gives its reason in words, without the reason's code and the searches made.
+-- A file whose summary is long loses the commit, then the repository, then
+-- parts of its path. A page is named by its address, and a code check by what
+-- it found.
+claimWords :: [Check] -> VerifiedClaim -> Text
+claimWords checks claim = case claimInput claim of
+  NotVerifiable reason _ -> notVerifiable (reasonWords reason)
+  TextAtRef repo path from to ->
+    let place = shortened (T.pack path) <> " " <> fileLinesWords path from to
+     in firstWithin placeLength [claimSummary claim, place <> " in " <> repo] place
+  CodeCheck ident | Just check <- checkWithId checks ident -> foundWords check
+  input | Just url <- quotedPage input -> "quote from " <> shortened (dropScheme url)
+  _ -> claimSummary claim
+
+-- | What a code check found, and after it what the check looked at where that
+-- is not named yet. Its rule and its status are left out: before what it
+-- found they would read as a judgement of the source.
+foundWords :: Check -> Text
+foundWords check
+  | subject `T.isInfixOf` found = found
+  | otherwise = found <> " (" <> shortened (dropScheme subject) <> ")"
   where
-    -- the summary of a claim that could not be verified gives the model the
-    -- reason's code and the searches it made; a reader gets the reason in words
-    wordsOf claim = case claimInput claim of
-      NotVerifiable reason _ -> notVerifiable (reasonWords reason)
-      _ -> claimSummary claim
+    found = withoutEndMarks (checkDetail check)
+    subject = checkSubject check
+
+-- | A path or an address, with an ellipsis for parts of its middle where it
+-- is longer than 'placeLength'. The last part stays, since it names the file,
+-- and so does a number, which may be a pull request's. The first three stay
+-- where they can, as they end with the repository in an address on GitHub.
+-- One that is still too long without its middle is given whole.
+shortened :: Text -> Text
+shortened place = firstWithin placeLength (place : withoutMiddle) place
+  where
+    parts = pathParts place
+    withoutMiddle =
+      [ T.intercalate "/" (first <> ["…"] <> end)
+      | (first, others) <- map (`splitAt` parts) [3, 2, 1]
+      , (middle@(_ : _), end@(_ : _)) <- zip (inits others) (tails others)
+      , not (any (T.all isDigit) middle)
+      ]
+
+-- | The most characters of a file's words, a path or an address, where it
+-- has a shorter form.
+placeLength :: Int
+placeLength = 80

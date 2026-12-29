@@ -12,12 +12,14 @@ module Dfreview.Types.Check
   , Check (..)
   , RuleId
   , findingId
+  , checkWithId
   , foldedDetail
   , findingDetail
   , reportNames
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -147,6 +149,10 @@ findingId :: Check -> Text
 findingId c =
   T.take 6 . sha1Hex . TE.encodeUtf8 $
     T.intercalate "|" [checkRule c, checkSubject c, maybe "" (T.pack . show) (checkLine c)]
+
+-- | The check that a 'findingId' names, if it is among these.
+checkWithId :: [Check] -> Text -> Maybe Check
+checkWithId checks ident = find ((== ident) . findingId) checks
 
 -- | The most characters of a check's detail that a fold of the posted
 -- comment shows: it cuts a longer detail there.
