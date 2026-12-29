@@ -65,8 +65,9 @@ data Who = Who
   -- picks reports.
   , whoPostedReport :: Text -> Bool
   -- ^ This login posted a delivery report on the issue, read as the review
-  -- would read it if the login were in the grantee set. A reviewer links
-  -- only accounts outside the grant that did.
+  -- would read it if the login were in the grantee set, or a comment with a
+  -- link while that set has no report. A reviewer links only accounts
+  -- outside the grant that did.
   , whoCouldBeReport :: Text -> Bool
   -- ^ This comment could be a delivery report by anyone at all, read by its
   -- own words alone. A comment that fails it is never the report.

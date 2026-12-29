@@ -199,11 +199,12 @@ readChecks input =
               "These checks could not be run: " <> failureLine problem
           ]
 
--- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
--- a report of the grantee set counts. Without one, the check names, as
--- code, the accounts not linked to the grant that posted a report, in the
--- words of the review's header. A report gives the day of its first comment,
--- and those of its last comment and of its last edit when they are later.
+-- | MS-DELIVERY: the delivery report is posted on the milestone issue, or
+-- comments that the review reads in its place. Only those of the grantee set
+-- count. Without either, the check names, as code, the accounts not linked
+-- to the grant that posted a report, in the words of the review's header.
+-- What was read gives the day of its first comment, and those of its last
+-- comment and of its last edit when they are later.
 deliveryCheck :: [Text] -> [ReportComment] -> [Check]
 deliveryCheck unlinked [] =
   [ Check
