@@ -152,12 +152,16 @@ gradlePlan files =
     declaredJava = filesOf "build.gradle" files <> filesOf "build.gradle.kts" files >>= newestJava gradleJava
     jdk = jdkFor declaredJava (if gradle == 8 then 21 else 25)
 
--- | The plan for an sbt build, on JDK 17, which compiles every Scala
--- release since the middle of 2021.
+-- | The plan for an sbt build. The image's sbt runs on the image's default
+-- JDK, 21, whatever @JAVA_HOME@ names. It compiles and tests in one process,
+-- whose heap is 1 GB, or a quarter of the container's memory when the project
+-- names another memory option, and a large build runs out of both. So it gets
+-- three quarters here, with the stack that sbt sets beside its own 1 GB. sbt
+-- reads @JAVA_OPTS@ first, so what the project's own files name still wins.
 sbtPlan :: LangPlan
 sbtPlan =
   emptyPlan
-    { langEnv = javaToolchain 17
+    { langEnv = [("JAVA_OPTS", "'-XX:MaxRAMPercentage=75 -Xss4M'")]
     , langSources = ["sbt", "maven"]
     , langFetch = readProxy <> [proxyForJvm, "sbt -batch -no-colors Test/compile"]
     , langTest = ["sbt -batch -no-colors test"]

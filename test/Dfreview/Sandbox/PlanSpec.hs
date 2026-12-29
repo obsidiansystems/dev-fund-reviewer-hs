@@ -226,6 +226,13 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isInfixOf "mvn -B -ntp test dependency:resolve-plugins"
       plannedTest run `shouldSatisfy` T.isSuffixOf "export JAVA_HOME=/opt/toolchains/jdk21 PATH=/opt/toolchains/jdk21/bin:$PATH && mvn -B -ntp -o test"
 
+    it "gives sbt three quarters of the container's memory in both phases" $ do
+      [run] <- pure (planned [("build.sbt", "name := \"x\"\n")])
+      let memory = "export JAVA_OPTS='-XX:MaxRAMPercentage=75 -Xss4M' && "
+      plannedFetch run `shouldSatisfy` T.isInfixOf memory
+      plannedFetch run `shouldSatisfy` T.isSuffixOf " && sbt -batch -no-colors Test/compile"
+      plannedTest run `shouldBe` inRepository <> memory <> "sbt -batch -no-colors test"
+
     it "runs Maven on the newest Java its pom.xml names, the version its enforcer requires included, as a range or alone" $
       forM_ ["[21,)", "21"] $ \required -> do
         [run] <- pure (planned [("pom.xml", "<project><maven.compiler.release>17</maven.compiler.release>\n<requireJavaVersion>\n  <version>" <> required <> "</version>\n</requireJavaVersion></project>")])
