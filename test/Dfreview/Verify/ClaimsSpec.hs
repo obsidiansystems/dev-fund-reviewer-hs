@@ -10,6 +10,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (Root (..), ThirdParties (..), loadThirdParties)
 import Dfreview.Http (escapedPath)
+import Dfreview.Page.TestPage (textPage)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
@@ -386,7 +387,7 @@ spec = do
       refused =<< verifyClaim sources facts (UrlText "https://example.org/page" "not anywhere on this page")
     it "reads a quote of 12 or of 200 characters" $ do
       forM_ [12, 200] $ \size -> do
-        claim <- expectRight =<< verifyClaim sources{sourcePage = \url -> pure (Right (url, T.replicate 200 "a"))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
+        claim <- expectRight =<< verifyClaim sources{sourcePage = \url -> pure (Right (textPage url (T.replicate 200 "a")))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
         claimQuote claim `shouldBe` Just (T.replicate size "a")
     it "refuses a quote of 11 or of 201 characters" $ do
       forM_ [11, 201] $ \size ->
@@ -396,7 +397,7 @@ spec = do
       let shown = "\x2714 The lab uses the Widget"
           longest = T.replicate 200 "a"
           page = "\x2714\xFE0F The lab uses the Wid\x200Bget daily. " <> longest
-          quoted = verifyClaim sources{sourcePage = \url -> pure (Right (url, page))} facts . UrlText "https://example.org/page"
+          quoted = verifyClaim sources{sourcePage = \url -> pure (Right (textPage url page))} facts . UrlText "https://example.org/page"
       forM_ [(shown, shown), ("\x2714\xFE0F The lab uses the Widget", shown), (longest <> "\x200B", longest)] $ \(quote, seen) -> do
         claim <- expectRight =<< quoted quote
         claimQuote claim `shouldBe` Just seen
@@ -408,7 +409,7 @@ spec = do
   describe "DELIVERED_PAGE" $ do
     -- a claim on a page that every address leads to, at the address that @answering@ makes of it
     let quoted answering given url =
-          verifyClaim sources{sourcePage = \asked -> pure (Right (answering asked, "The lab uses the Widget daily."))} given (DeliveredPage url "uses the Widget daily")
+          verifyClaim sources{sourcePage = \asked -> pure (Right (textPage (answering asked) "The lab uses the Widget daily."))} given (DeliveredPage url "uses the Widget daily")
     it "reads words on a page as a fact, whoever can write the page" $ do
       forM_
         [ ("https://example.org/page", Independent)
@@ -826,11 +827,11 @@ sources =
     , sourceFile = \repo path -> pure (lookup (repo, path) documents)
     , sourceSearch = searchOf
     , sourcePage = \url -> pure $ case url of
-        "https://example.org/page" -> Right (url, "The lab uses the Widget daily.\nNothing else.")
-        "https://example.org/moved" -> Right ("https://elsewhere.example/page", "The lab uses the Widget daily.")
-        "https://acme.example/docs" -> Right ("https://example.org/page", "The lab uses the Widget daily.")
+        "https://example.org/page" -> Right (textPage url "The lab uses the Widget daily.\nNothing else.")
+        "https://example.org/moved" -> Right (textPage "https://elsewhere.example/page" "The lab uses the Widget daily.")
+        "https://acme.example/docs" -> Right (textPage "https://example.org/page" "The lab uses the Widget daily.")
         _
-          | "https://github.com/thirdparty/" `T.isPrefixOf` url -> Right (url, "The lab uses the Widget daily.")
+          | "https://github.com/thirdparty/" `T.isPrefixOf` url -> Right (textPage url "The lab uses the Widget daily.")
           | otherwise -> Left "not found"
     , sourceVersions = \ecosystem name -> pure $ case (ecosystem, name) of
         (Crates, "widget") -> Right [Published "0.1.0" (time 2026 9 20), Published "0.2.0" (time 2026 10 10)]

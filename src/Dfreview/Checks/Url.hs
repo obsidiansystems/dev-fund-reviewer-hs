@@ -13,6 +13,7 @@ module Dfreview.Checks.Url
   , isHash
   , pathParts
   , sectionOf
+  , withoutSection
   , normaliseUrl
   , isWeb
 
@@ -177,6 +178,11 @@ sectionOf url = case schemeOf url of
 -- source.
 noSection :: Regex
 noSection = regexI "^([\\w.-]+-ov-file|readme|L\\d+(C\\d+)?(-L\\d+(C\\d+)?)?)$"
+
+-- | An address without the section that it names after the @#@. That of one
+-- comment then gives the page of the whole pull request.
+withoutSection :: Text -> Text
+withoutSection = T.takeWhile (/= '#')
 
 -- | The host, the path without its first slash and without the query, and
 -- the fragment.

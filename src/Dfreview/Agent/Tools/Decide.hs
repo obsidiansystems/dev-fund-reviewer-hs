@@ -40,7 +40,7 @@ import Dfreview.Sandbox.Project (holds)
 import Dfreview.Sandbox.Templates (checkLocalnet, describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (joinedLines, sentenceList)
-import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, quotedPage, reasonCode)
 import Dfreview.Types.Evidence (DroppedAsk (..), MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
@@ -110,14 +110,9 @@ recordClaimTool =
 -- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
 unopenedPage :: AgentState -> ClaimInput -> Maybe Text
 unopenedPage state claim = do
-  url <- quotedPage
-  why <- pageRefusal (agentFacts state) (agentPageLinks state) url
+  url <- quotedPage claim
+  why <- pageRefusal (agentFacts state) (agentAddresses state) url
   pure ("a " <> claimType claim <> " claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
-  where
-    quotedPage = case claim of
-      UrlText url _ -> Just url
-      DeliveredPage url _ -> Just url
-      _ -> Nothing
 
 -- The run ------------------------------------------------------------
 

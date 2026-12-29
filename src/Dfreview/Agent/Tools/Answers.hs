@@ -18,6 +18,7 @@ module Dfreview.Agent.Tools.Answers
   , runLogAnswer
   , listCap
   , pageCap
+  , linkCap
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -27,6 +28,7 @@ import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, wi
 import Dfreview.Agent.Wire (failure, jsonText)
 import Dfreview.Checks.Report (cutOthers)
 import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Page (Page (..))
 import Dfreview.Page.Pull (Comparison (..), comparisonLines)
 import Dfreview.Registry (Published (..), newestFirst)
 import Dfreview.Text (day, numberLines, plural)
@@ -171,24 +173,33 @@ changesAnswer url comparison = case comparison of
 pageCap :: Int
 pageCap = 20_000
 
+-- | The most links of a page that an answer lists.
+linkCap :: Int
+linkCap = 100
+
 -- | A part of a page's text, counted from 1, in a data block, and which of
--- how many it is when the page has more than one. Why a page could not be
--- read is in a data block too, since it can repeat the address and the media
--- type that the page's server gave.
-pageAnswer :: Text -> Int -> Either Text Text -> Value
-pageAnswer url part page = case visible <$> page of
+-- how many it is when the page has more than one. The first part comes with
+-- the page's links. Why a page could not be read is in a data block too,
+-- since it can repeat the address and the media type that the page's server
+-- gave.
+pageAnswer :: Text -> Int -> Either Text Page -> Value
+pageAnswer url part answer = case answer of
   Left why -> failure (block "web" why)
-  Right text -> case drop (part - 1) parts of
+  Right page -> case drop (part - 1) parts of
     shown : _
       | part > 0 ->
           object $
             ["url" .= url, "text" .= block "web" shown]
               <> ["part" .= (T.pack (show part) <> " of " <> T.pack (show count)) | count > 1]
+              <> ["links" .= block "web" (T.intercalate "\n" listed) | part == 1, not (null listed)]
     _ -> failure ("the page has " <> plural count "part")
     where
       -- a page without text has one part
       parts = T.take pageCap text : drop 1 (T.chunksOf pageCap text)
       count = length parts
+      text = visible (pageText page)
+      (first, others) = splitAt linkCap (pageLinks page)
+      listed = first <> [plural (length others) "more link" | not (null others)]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.

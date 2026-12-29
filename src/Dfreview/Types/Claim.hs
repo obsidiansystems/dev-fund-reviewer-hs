@@ -14,6 +14,7 @@ module Dfreview.Types.Claim
   , ClaimInput (..)
   , claimType
   , claimIdOf
+  , quotedPage
   , Trust (..)
   , Standing (..)
   , VerifiedClaim (..)
@@ -241,6 +242,14 @@ instance FromJSON ClaimInput where
 -- one the verdict cites.
 claimIdOf :: ClaimInput -> Text
 claimIdOf = T.take 6 . sha1Hex . canonicalJson . (toJSON :: ClaimInput -> Value)
+
+-- | The address of the web page that a claim quotes; 'Nothing' for a claim on
+-- any other source.
+quotedPage :: ClaimInput -> Maybe Text
+quotedPage = \case
+  UrlText url _ -> Just url
+  DeliveredPage url _ -> Just url
+  _ -> Nothing
 
 -- | Whose word a source is.
 data Trust

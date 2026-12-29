@@ -441,6 +441,7 @@ test-suite spec
     Dfreview.MonthlyTotalsSpec
     Dfreview.Page.PostSpec
     Dfreview.Page.PullSpec
+    Dfreview.Page.TestPage
     Dfreview.Page.VideoSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec

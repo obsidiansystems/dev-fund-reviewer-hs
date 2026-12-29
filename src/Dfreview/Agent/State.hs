@@ -5,22 +5,25 @@
 module Dfreview.Agent.State
   ( AgentState (..)
   , emptyState
+  , takeOver
   , setEvidence
   , dropAsk
   , setVerdict
   , confirmVerdict
   , reviseVerdict
+  , addAddresses
   , queueRun
   , nextRunId
   ) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Dfreview.Evidence.Decide (Ask)
-import Dfreview.Types.Claim (ClaimInput, VerifiedClaim)
+import Dfreview.Types.Claim (ClaimInput, VerifiedClaim (..), quotedPage)
 import Dfreview.Types.Evidence (DroppedAsk (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), queuedIdOf)
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..))
@@ -50,9 +53,9 @@ data AgentState = AgentState
   , agentRunsOpen :: Bool
   -- ^ Whether the test environment still takes runs; False once its
   -- session has closed or its result is in.
-  , agentPageLinks :: Set Text
-  -- ^ Addresses that appear in the pages read so far, which the model may
-  -- open next.
+  , agentAddresses :: Set Text
+  -- ^ The addresses that the pages and the delivered files read so far give,
+  -- which the model may open next.
   }
 
 -- | The state a pass starts from: no claims, verdicts, evidence or runs
@@ -73,7 +76,18 @@ emptyState sources facts runsOpen =
     , agentFinished = False
     , agentFinishEnds = False
     , agentRunsOpen = runsOpen
-    , agentPageLinks = Set.empty
+    , agentAddresses = Set.empty
+    }
+
+-- | Start from the claims and the verdicts of an earlier pass. The pages that
+-- its claims quote may be opened, since that pass can have reached one by a
+-- link or by a delivered file.
+takeOver :: [VerifiedClaim] -> [ItemVerdict] -> AgentState -> AgentState
+takeOver claims verdicts state =
+  state
+    { agentClaims = Map.fromList [(claimId claim, claim) | claim <- claims]
+    , agentVerdicts = Map.fromList [(verdictItem verdict, verdict) | verdict <- verdicts]
+    , agentAddresses = Set.fromList (mapMaybe (quotedPage . claimInput) claims)
     }
 
 -- | Record one item's mapping; a second answer for the item replaces the first.
@@ -85,6 +99,11 @@ setEvidence item mapping state =
 dropAsk :: DroppedAsk -> AgentState -> AgentState
 dropAsk dropped state =
   state{agentDropped = dropped : filter ((/= droppedItem dropped) . droppedItem) (agentDropped state)}
+
+-- | Record the addresses that a page or a delivered file gives.
+addAddresses :: [Text] -> AgentState -> AgentState
+addAddresses addresses state =
+  state{agentAddresses = agentAddresses state <> Set.fromList addresses}
 
 -- | Record a verdict.
 setVerdict :: ItemVerdict -> AgentState -> AgentState

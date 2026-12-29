@@ -8,35 +8,49 @@
 -- answer with a success status, is an error in words. The page of a video on
 -- YouTube is its title, its channel, its day and its description, and that of
 -- a post on X is its words, its author and its day, as the sites give them.
-module Dfreview.Page (pageText, openPage, oembedAddress, videoPage, answeredPage, htmlToText) where
+module Dfreview.Page (Page (..), readPage, openPage, oembedAddress, videoPage, answeredPage, htmlToText) where
 
 import Data.Aeson (FromJSON (..), decodeStrict', withObject, (.:))
 import Data.Char (toLower)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TEE
-import Dfreview.Http (Http, Response (..), httpGet)
+import Dfreview.Checks.Url (withoutSection)
+import Dfreview.Http (Http, Response (..), addressAt, httpGet, readAddress)
 import Dfreview.Page.Post (postAddress, postPage)
 import Dfreview.Page.Video (videoDetails)
 import Dfreview.Regex (Regex, capture, regexI)
 import Text.HTML.TagSoup (Tag (..), parseTags)
 
--- | The address that answered, after redirects, and the text a reader sees
--- on a web page, read through 'openPage'. That gives the title and the
+-- | A web page as a reader sees it.
+data Page = Page
+  { pageAddress :: Text
+  -- ^ The address that answered, after redirects.
+  , pageText :: Text
+  -- ^ The text that a reader sees on it.
+  , pageLinks :: [Text]
+  -- ^ The https addresses that the page links to, in its order and each once,
+  -- without the section of a page that a link names after the @#@.
+  }
+  deriving stock (Eq, Show)
+
+-- | A web page, read through 'openPage'. That gives the title and the
 -- channel of a video on YouTube, and the day and the description follow them
 -- from the video's own page.
-pageText :: Http -> Text -> IO (Either Text (Text, Text))
-pageText http url = do
+readPage :: Http -> Text -> IO (Either Text Page)
+readPage http url = do
   opened <- openPage http url
   traverse withDetails (opened >>= answeredPage)
   where
-    withDetails page@(answered, text) = case capture videoId url of
+    withDetails page = case capture videoId url of
       Nothing -> pure page
       Just video -> do
         -- in English, so that the day reads the same wherever the review runs
         watched <- httpGet http ("https://www.youtube.com/watch?hl=en&v=" <> video)
-        pure (answered, T.intercalate "\n" (text : either (const []) (videoDetails . decodeBody) watched))
+        pure page{pageText = T.intercalate "\n" (pageText page : either (const []) (videoDetails . decodeBody) watched)}
 
 -- | GET a web page. A video's page on YouTube may name no video to a reader
 -- without scripts, and answers also when there is no such video, so the site
@@ -91,28 +105,26 @@ data Video = Video
 instance FromJSON Video where
   parseJSON = withObject "Video" $ \o -> Video <$> o .: "title" <*> o .: "author_name"
 
--- | What a reader sees of an answer: the address that answered, after
--- redirects, and the text of the page there.
-answeredPage :: Response -> Either Text (Text, Text)
-answeredPage response = (,) (responseUrl response) <$> pageOfResponse response
-
-pageOfResponse :: Response -> Either Text Text
-pageOfResponse response
+-- | What a reader sees of an answer, or why there is nothing to read.
+answeredPage :: Response -> Either Text Page
+answeredPage response
   | status < 200 || status > 299 = Left (statusWords status)
   | otherwise = case mediaType (responseContentType response) of
-      "text/html" -> Right (htmlToText body)
-      "application/xhtml+xml" -> Right (htmlToText body)
+      "text/html" -> Right markup
+      "application/xhtml+xml" -> Right markup
       kind
-        | "text/" `T.isPrefixOf` kind -> Right body
-        | kind == "application/json" -> Right body
-        | "+json" `T.isSuffixOf` kind -> Right body
-        | kind == "application/xml" -> Right body
-        | "+xml" `T.isSuffixOf` kind -> Right body
-        | T.null kind -> Right body
+        | "text/" `T.isPrefixOf` kind -> Right plain
+        | kind == "application/json" -> Right plain
+        | "+json" `T.isSuffixOf` kind -> Right plain
+        | kind == "application/xml" -> Right plain
+        | "+xml" `T.isSuffixOf` kind -> Right plain
+        | T.null kind -> Right plain
         | otherwise -> Left ("the page is not text (" <> kind <> ")")
   where
     status = responseStatus response
     body = decodeBody response
+    plain = Page{pageAddress = responseUrl response, pageText = body, pageLinks = []}
+    markup = plain{pageText = htmlToText body, pageLinks = linksAt (pageAddress plain) body}
 
 -- | The media type alone: @text/html; charset=utf-8@ gives @text/html@.
 mediaType :: Text -> Text
@@ -147,6 +159,15 @@ htmlToText =
     . renderTags
     . parseTags
     . T.unpack
+
+-- | The https addresses to which the links of a page with this address and this
+-- HTML lead, as 'pageLinks' gives them. The HTML is read again for them, so that
+-- a page kept for its text alone does not keep its tags too.
+linksAt :: Text -> Text -> [Text]
+linksAt address html = maybe [] secure (readAddress address)
+  where
+    secure page = nubOrd (filter ("https://" `T.isPrefixOf`) (map withoutSection (mapMaybe (addressAt page) links)))
+    links = [T.strip (T.pack link) | TagOpen name attributes <- parseTags (T.unpack html), lower name == "a", (key, link) <- attributes, lower key == "href"]
 
 squashLine :: Text -> Text
 squashLine = T.unwords . T.words . T.replace "\xa0" " "

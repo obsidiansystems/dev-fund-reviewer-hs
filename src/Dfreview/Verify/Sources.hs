@@ -36,7 +36,7 @@ import Dfreview.Config (ThirdParties)
 import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
-import Dfreview.Page (pageText)
+import Dfreview.Page (Page, readPage)
 import Dfreview.Page.Pull (withChangedFiles)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Registry (Published (..), versionHistory)
@@ -69,10 +69,9 @@ data Sources = Sources
   -- ^ A text file of a delivered repository.
   , sourceSearch :: Text -> Text -> IO [Hit]
   -- ^ The lines of a delivered repository that hold the words.
-  , sourcePage :: Text -> IO (Either Text (Text, Text))
-  -- ^ The address that answered, after redirects, and the text a reader sees on a web page.
-  -- That of a pull request starts with the files it changes, and that of a comparison with its files
-  -- and commits.
+  , sourcePage :: Text -> IO (Either Text Page)
+  -- ^ A web page as a reader sees it. The text of a pull request's page starts with the files it
+  -- changes, and that of a comparison with its files and commits.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
   -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
@@ -110,7 +109,7 @@ liveSources gh http runFolder facts = do
       , sourceUnread = workspaceUnread workspace
       , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
       , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
-      , sourcePage = \url -> remember (memoPages memo) url (pageText http url >>= traverse (withChangedFiles gh))
+      , sourcePage = \url -> remember (memoPages memo) url (readPage http url >>= traverse (withChangedFiles gh))
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceGitHub = \path -> remember (memoGitHub memo) path (gitHubAnswer gh path)
@@ -144,7 +143,7 @@ fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-d
 data Memo = Memo
   { memoFilesOf :: IORef (Map (Text, FilePath) (Maybe Text))
   , memoSearches :: IORef (Map (Text, Text) [Hit])
-  , memoPages :: IORef (Map Text (Either Text (Text, Text)))
+  , memoPages :: IORef (Map Text (Either Text Page))
   , memoVersions :: IORef (Map (Ecosystem, Text) (Either Text [Published]))
   , memoReleases :: IORef (Map Text (Either Text [Release]))
   , memoGitHub :: IORef (Map Text (Either Text Value))

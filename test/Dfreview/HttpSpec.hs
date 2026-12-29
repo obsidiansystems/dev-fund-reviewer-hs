@@ -5,7 +5,7 @@ module Dfreview.HttpSpec (spec) where
 
 import Control.Monad (filterM, forM_)
 import Data.Aeson (Value (..))
-import Dfreview.Http (Http (..), Response (..), escapedPath, httpGet, httpGetWith, isPublicAddress, newHttp, plainAddress, redirectTarget)
+import Dfreview.Http (Http (..), Response (..), addressAt, escapedPath, httpGet, httpGetWith, isPublicAddress, newHttp, plainAddress, readAddress, redirectTarget)
 import Dfreview.StandIn (Call (..), asking, literalAddress, webReader)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -25,6 +25,14 @@ spec = do
       redirectTarget answered "/r\xc3\xa9sum\xc3\xa9 of%20us" `shouldBe` Just "https://team.example/r%C3%A9sum%C3%A9%20of%20us"
     it "does not follow what is not UTF-8 text or no address" $
       map (redirectTarget answered) ["/\xff", "/%zz"] `shouldBe` [Nothing, Nothing]
+  describe "addressAt" $
+    it "reads a link from the address of the page that holds it, and none that is no address" $
+      map (\link -> readAddress "https://team.example/docs/r\xe9sum\xe9" >>= (`addressAt` link)) ["next", "/a b", "%zz"]
+        `shouldBe` [Just "https://team.example/docs/next", Just "https://team.example/a%20b", Nothing]
+  describe "readAddress" $
+    it "escapes what an address may not hold, and gives nothing for a path or a text" $
+      map (fmap show . readAddress) ["https://team.example/r\xe9sum\xe9", "/docs", "the guide"]
+        `shouldBe` [Just "https://team.example/r%C3%A9sum%C3%A9", Nothing, Nothing]
   describe "plainAddress" $
     it "reads the escapes of plain characters and takes the steps up the path, also an escaped one and one after two slashes, and keeps an escaped slash" $
       map (fmap show . plainAddress) ["https://team.example/%64ocs/x/../r\xe9sum\xe9", "https://team.example/a/%2e%2e/b%2Fc", "https://team.example/a//../docs", "the guide"]

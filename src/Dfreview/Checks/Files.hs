@@ -23,14 +23,14 @@ import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (GitHub, TreeAnswer (..), getTree, logUnread)
-import Dfreview.Http (Response (..), escapedPart, httpGet)
+import Dfreview.Http (Response (..), escapedPart, httpGet, readAddress)
 import Dfreview.Markdown (codeSpans, ownText)
-import Dfreview.Page (answeredPage)
+import Dfreview.Page (Page (..), answeredPage)
 import Dfreview.Regex (Regex, firstMatch, matches, regex)
 import Dfreview.Text (day, isAre, mentioned, plural, sentenceList, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime)
-import Network.URI (URI (..), escapeURIString, isAllowedInURI, nullURI, parseURI, relativeTo)
+import Network.URI (URI (..), nullURI, relativeTo)
 
 -- | The file, license and CI checks of the delivery. While a named path is
 -- in none of the archives, GitHub's own lists of files are read too: at the
@@ -216,9 +216,8 @@ servedAt report documents = (take askedAtMost addresses, length addresses)
   where
     addresses = [T.pack (show (atRoot document `relativeTo` site)) | site <- sites, document <- documents]
     atRoot document = nullURI{uriPath = "/" <> T.unpack (escapedPart document)}
-    sites = nubOrdOn uriAuthority (mapMaybe (readAddress . snd) (deploymentLinks report))
     -- in lower case, since nothing after the host and its port is used
-    readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack . T.toLower
+    sites = nubOrdOn uriAuthority (mapMaybe (readAddress . T.toLower . snd) (deploymentLinks report))
 
 -- | What an address gave for a document, in one sentence that says whether
 -- the commit in it is one of the delivered commits, or 'Left' that it gave
@@ -228,8 +227,8 @@ servedAnswer :: [Target] -> Text -> Either Text Response -> Either Text Text
 servedAnswer targets url = \case
   Right response
     | not ("html" `T.isInfixOf` T.toLower (responseContentType response))
-    , Right (_, text) <- answeredPage response ->
-        Right (named <> maybe " is there, and the review found no commit in it." given (firstMatch commitPattern text))
+    , Right page <- answeredPage response ->
+        Right (named <> maybe " is there, and the review found no commit in it." given (firstMatch commitPattern (pageText page)))
   _ -> Left (named <> " could not be read.")
   where
     named = dropScheme url
