@@ -140,7 +140,7 @@ oneRun open localnet run
                     , recordExit = phaseExit final
                     , recordTimedOut = phaseTimedOut final
                     , recordNetwork = maybe PackageSources (const reach) test
-                    , recordTests = testCounts (phaseLog final)
+                    , recordTests = recordedCounts detail final
                     , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
                     }
   where

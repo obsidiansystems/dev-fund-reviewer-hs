@@ -612,20 +612,22 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (endedOn Localnet 101 noScan) `shouldBe` Fail
       fst (endedOn Localnet 101 "failures:\n---- holdings stdout ----\nread 2 holdings from http://scan.localhost:4000\nno participant answered at localhost:6865: connection refused\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored") `shouldBe` Unverified
 
-    it "cannot verify go packages that each stopped when they found no Docker" $ do
-      let fatal = "{\"level\":\"fatal\",\"error\":\"dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}"
-          noDocker =
-            T.unlines
-              [ "ok  \texample.com/go-daml/pkg/codec\t0.012s"
-              , fatal
-              , "FAIL\texample.com/go-daml/pkg/service/admin\t0.039s"
-              , fatal
-              , "FAIL\texample.com/go-daml/pkg/service/topology\t0.041s"
-              , "FAIL"
-              ]
-      map (ended 1) [noDocker, "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\n" <> noDocker]
-        `shouldBe` replicate 2 (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal <> "; each package that failed with no failed test counts as one: example.com/go-daml/pkg/service/admin and example.com/go-daml/pkg/service/topology")
-      snd (killed 1 noDocker) `shouldSatisfy` T.isSuffixOf "example.com/go-daml/pkg/service/topology; docker killed a process of the run for its memory"
+    it "cannot verify go packages that each stopped when they found no Docker, and says that it was before their first test only where the log shows it" $ do
+      let codec = "ok  \texample.com/x/codec\t0.012s\n"
+          verboseCodec = "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\n" <> codec
+          needing said = (Unverified, "the project's own tests need Docker, which the test environment does not provide; " <> said)
+      ended 1 (noDocker "admin" <> verboseCodec) `shouldBe` needing "1 package stopped before its first test: example.com/x/admin"
+      ended 1 (verboseCodec <> foldMap noDocker ["admin", "ledger", "topology", "wallet"])
+        `shouldBe` needing "4 packages stopped before their first test: example.com/x/admin, example.com/x/ledger, example.com/x/topology and 1 more"
+      -- a log without -v gives the start of no test, and in the other one a test of the package had started
+      forM_ [codec, verboseCodec <> "=== RUN   TestAdmin\n"] $ \printed ->
+        ended 1 (printed <> noDocker "admin") `shouldBe` needing "1 package stopped with no failed test: example.com/x/admin"
+      ended 1 (verboseCodec <> "=== RUN   TestAdmin\n" <> noDocker "admin" <> noDocker "ledger")
+        `shouldBe` needing "2 packages stopped with no failed test: example.com/x/admin and example.com/x/ledger"
+      -- beside a failed test of another package that needed Docker too
+      ended 1 ("=== RUN   TestPing\n    ping_test.go:9: Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n--- FAIL: TestPing (0.00s)\nFAIL\nFAIL\texample.com/x/ping\t0.014s\n" <> noDocker "admin")
+        `shouldBe` needing "1 package stopped before its first test: example.com/x/admin"
+      snd (killed 1 (noDocker "admin")) `shouldSatisfy` T.isSuffixOf "example.com/x/admin; docker killed a process of the run for its memory"
 
     it "names the first three go packages that failed with no failed test, and none whose own test failed" $ do
       let failing = ["--- FAIL: TestTwo (0.00s)", "    two_test.go:9: got 1, want 2", "FAIL", "FAIL\texample.com/x/codec\t0.014s"]
@@ -1041,6 +1043,21 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 1 (failing "AssertionError: expected Error: connect ECONNREFUSED 127.0.0.1:3975 to be null")) `shouldBe` Unverified
       fst (ended 1 (failing "AssertionError: expected 'http://localhost:3975' to be 'http://localhost:2975'")) `shouldBe` Fail
 
+  describe "recordedCounts" $ do
+    let counted = recorded . phase 1
+        recorded run = recordedCounts (snd (classify Offline (phase 0 "ok") (Just run))) run
+        passing = "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\nok  \texample.com/x/codec\t0.012s\n"
+        failing = "=== RUN   TestPing\n    ping_test.go:9: Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n--- FAIL: TestPing (0.00s)\nFAIL\nFAIL\texample.com/x/ping\t0.014s\n"
+
+    it "counts no go package that stopped for want of Docker among the failed tests, and gives no counts when the log has no other" $ do
+      counted (passing <> noDocker "admin" <> noDocker "ledger") `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 0, testsSkipped = 0, testsPrintedSkip = 0}
+      counted (failing <> noDocker "admin") `shouldBe` Just TestCounts{testsPassed = 0, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+      counted (noDocker "admin") `shouldBe` Nothing
+
+    it "counts a go package that stopped for a reason of its own as one failed test" $
+      counted (passing <> "panic: open testdata/ledger.json: no such file or directory\nFAIL\texample.com/x/admin\t0.039s\n")
+        `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
 
@@ -1093,6 +1110,13 @@ checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:m
 refusedJdk :: Text -> Text
 refusedJdk range =
   "[ERROR] Detected JDK /nix/store/gg0wn4a2sg7l0s2jd9jh8haqrgn4avnh-openjdk-headless-17.0.20.1+1/lib/openjdk is version 17.0.20-1 which is not in the allowed range " <> range <> "."
+
+-- | What @go test@ prints of a package that stopped when it found no Docker.
+noDocker :: Text -> Text
+noDocker package =
+  "{\"level\":\"fatal\",\"error\":\"dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}\nFAIL\texample.com/x/"
+    <> package
+    <> "\t0.039s\n"
 
 -- | What a Java client says when nothing answers at the port of a node.
 nodeRefused :: Text

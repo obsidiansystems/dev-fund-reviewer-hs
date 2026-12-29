@@ -22,6 +22,7 @@ module Dfreview.Sandbox.Output
   , cleanExit
   , classify
   , localnetNeedOf
+  , recordedCounts
   , notStarted
   ) where
 
@@ -29,18 +30,20 @@ import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Char (isSpace)
 import Data.List (find)
-import Data.Maybe (fromMaybe, isNothing, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
+import Dfreview.Sandbox.Output.Counts.Go (startedTest)
+import Dfreview.Sandbox.Output.Counts.Summary (emptyCounts)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
-import Dfreview.Sandbox.Output.Reports (failedReports)
+import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Plan.Daml (fetchWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Sandbox.Plan.Packages (probeCrate)
-import Dfreview.Text (cut, linesOf, more, sentenceList, upTo)
+import Dfreview.Text (cut, linesOf, more, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import Text.Read (readMaybe)
@@ -334,12 +337,15 @@ classify network fetch test = case test of
           -- what stopped the build comes before what the tests that ran
           -- after it lacked
           | Just result <- buildStopped outcome -> result
-          | otherwise ->
-              (Unverified, testsNeedWords <> notProvided logText need <> failedWhole <> memoryKill)
+          | Just named <- stopped -> (Unverified, testsNeedWords <> lacking logText need <> named <> memoryKill)
+          | otherwise -> (Unverified, testsNeedWords <> notProvided logText need <> memoryKill)
       failure = maybe (failLine logText) quoted (ownFailure reports)
-      failedWhole = case packagesFailedWhole counted of
-        [] -> ""
-        packages -> "; each package that failed with no failed test counts as one: " <> upTo 3 more packages
+      failedWhole = fromMaybe "" (naming "each package that failed with no failed test counts as one")
+      stopped = naming (stoppedWords (length packages) logText (map fst reports))
+      -- the go packages that failed with no failed test, if there are any,
+      -- after what is said of them
+      naming what = "; " <> what <> ": " <> upTo 3 more packages <$ guard (not (null packages))
+      packages = packagesFailedWhole counted
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
@@ -373,6 +379,19 @@ testsNeedWords = "the project's own tests need "
 -- detail as 'classify' writes it. A LocalNet can decide such a run.
 localnetNeedOf :: Text -> Maybe Text
 localnetNeedOf detail = find (\need -> (testsNeedWords <> need) `T.isPrefixOf` detail) localnetNeeds
+
+-- | The test counts that a run's record gives, by the run's detail as
+-- 'classify' writes it and the phase that ran last. A go package that
+-- stopped for want of what the test environment does not provide failed no
+-- test, so it is not among the failed ones then, though 'countsOf' has it
+-- there. A log that counts nothing else gives no counts.
+recordedCounts :: Text -> PhaseOutcome -> Maybe TestCounts
+recordedCounts detail outcome
+  | testsNeedWords `T.isPrefixOf` detail = mfilter (/= emptyCounts) (withoutPackages <$> countsOf counted)
+  | otherwise = countsOf counted
+  where
+    counted = counting (phaseLog outcome)
+    withoutPackages counts = counts{testsFailed = testsFailed counts - length (packagesFailedWhole counted)}
 
 -- | The exits of @docker run@ that can mean the container never started:
 -- 125 when docker could not create or start it, and 126 or 127 when the
@@ -540,15 +559,35 @@ shownLog :: PhaseOutcome -> Text
 shownLog = clean . phaseLog
 
 -- | The words for a need that the test environment does not meet, and the
--- line of the given log that shows it. The node that a run with a sandbox of
--- its own did not reach is that sandbox.
+-- line of the given log that shows it.
 notProvided :: Text -> Need -> Text
-notProvided logText need = needWhat need <> lacked <> quoted (needLine need)
+notProvided logText need = lacking logText need <> ": " <> quoted (needLine need)
+
+-- | The same words without the line. The node that a run with a sandbox of
+-- its own did not reach is that sandbox.
+lacking :: Text -> Need -> Text
+lacking logText need = what <> lacked
   where
+    what = needWhat need
     lacked
-      | hadSandbox logText && needWhat need `elem` localnetNeeds =
-          ", and the sandbox that the review started for the scripts stopped answering: "
-      | otherwise = ", which the test environment does not provide: "
+      | hadSandbox logText && what `elem` localnetNeeds =
+          ", and the sandbox that the review started for the scripts stopped answering"
+      | otherwise = ", which the test environment does not provide"
+
+-- | What a run says of its go packages that failed with no failed test, by
+-- their number, when they stopped for want of what the test environment does
+-- not provide. That it was before their first test shows only in a log that
+-- gives the start of the other tests, as that of @go test -v@ does.
+stoppedWords :: Int -> Text -> [Report] -> Text
+stoppedWords n logText reports
+  | started (linesOf logText) && not (any (started . reportLines) whole) =
+      stopped <> "before " <> (if n == 1 then "its" else "their") <> " first test"
+  | otherwise = stopped <> "with no failed test"
+  where
+    stopped = plural n "package" <> " stopped "
+    -- the report of such a package is the one with no test's name
+    whole = filter (isNothing . reportName) reports
+    started = any (isJust . startedTest)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
 -- it and the path in 'refusedJdk', and cut at 200 characters.

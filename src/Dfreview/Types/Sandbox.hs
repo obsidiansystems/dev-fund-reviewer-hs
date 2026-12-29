@@ -187,6 +187,7 @@ data RunRecord = RunRecord
   -- ^ What the phase that ran last could reach. A record that an older build
   -- wrote never has 'PackageSources', also for a run that ended in its fetch.
   , recordTests :: Maybe TestCounts
+  -- ^ What 'Dfreview.Sandbox.Output.recordedCounts' reads in its log.
   , recordLog :: Maybe LogFile
   -- ^ 'Nothing' for a run that never started, or whose log could not be
   -- written.
