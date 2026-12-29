@@ -7,8 +7,8 @@
 -- The bot posts one comment, edited on reruns, and a short cc comment
 -- when a run tags someone for the first time. It tags at most three
 -- people, and the comment links only what the second read confirmed, what
--- the gates read, the pages the code checks name and the page of the
--- review's own run.
+-- the gates read, the pages the code checks name, the lines of the proposal
+-- on which the criteria start and the page of the review's own run.
 module Dfreview.Post.Policy
   ( -- * Tags
     maxTags
@@ -35,12 +35,13 @@ import Dfreview.People (tagsFor)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkSources)
+import Dfreview.Post.Render.Criteria (criterionSources)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Sources (confirmedUrls, linkAddress)
 import Dfreview.State (readState)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (ReportComment (..), contextDelivery, contextLater)
+import Dfreview.Types.Milestone (ReportComment (..), Spec (..), contextDelivery, contextLater, contextSpec)
 import Dfreview.Types.People (TagRule (..), Tagging (..))
 import Dfreview.Types.Run (runPage)
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -120,16 +121,22 @@ allowedTags tagging champions grantees = nubOrd [login | login <- map T.toLower 
 -- | The addresses a comment may link, as Markdown reads them back from
 -- its links: the web addresses among the sources of the claims the second
 -- read confirmed, what the gates read, the pages the code checks name, the
--- comments of the delivery report itself, and the page of the review's own
--- run, whose artifacts keep the logs of the test host's runs that the sandbox
--- job could fetch.
+-- lines of the proposal on which the criteria start, the comments of the
+-- delivery report itself, and the page of the review's own run, whose
+-- artifacts keep the logs of the test host's runs that the sandbox job could
+-- fetch.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
 allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> sourceUrls <> reportUrls) <> ownRun)
   where
     checks = reviewChecks review
     context = checksContext checks
-    -- what the gates read, and the pages the code checks name
-    sourceUrls = mapMaybe snd (concatMap gateSources (checksGates checks) <> concatMap checkSources (checksChecks checks))
+    spec = contextSpec context
+    -- what the gates read, the pages the code checks name, and the criteria's lines in the proposal
+    sourceUrls =
+      mapMaybe snd $
+        concatMap gateSources (checksGates checks)
+          <> concatMap checkSources (checksChecks checks)
+          <> concatMap (criterionSources spec) (specCriteria spec)
     reportUrls = map reportUrl (contextDelivery context <> contextLater context)
     ownRun = maybeToList (runPage (startRun (reviewStart review)))
 
@@ -137,10 +144,11 @@ allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrl
 -- it (Markdown links, autolinks and bare addresses), that is not allowed.
 --
 -- The renderer writes a link only for a confirmed source, what a gate read,
--- a page a code check names or the review's own run and shows every other
--- address as code or as text that GitHub does not link, so this finds nothing
--- unless the renderer, or an escape in it, is wrong. It is the check that
--- holds the renderer to the rule; it rewrites nothing.
+-- a page a code check names, a criterion's line in the proposal or the
+-- review's own run and shows every other address as code or as text that
+-- GitHub does not link, so this finds nothing unless the renderer, or an
+-- escape in it, is wrong. It is the check that holds the renderer to the
+-- rule; it rewrites nothing.
 linkProblems :: Set Text -> Text -> [Text]
 linkProblems allowed body =
   [ "line " <> T.pack (show (linkLine link)) <> " links " <> linkUrl link <> ", which is not a source the final check confirmed"

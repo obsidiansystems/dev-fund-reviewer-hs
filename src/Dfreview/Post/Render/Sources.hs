@@ -1,10 +1,10 @@
 -- | The sources of one line, as the comment names them: those of a claim the
--- second read confirmed, what a gate read, or the page a code check names.
--- Each is named by what tells it from the others, so that a reader need not
--- open it to know what it is. A web address is a link, when it can be written
--- so that the checks before posting read that address and no mention in it;
--- every other address is code. The addresses are also what the posting policy
--- allows the comment to link.
+-- second read confirmed, what a gate read, the page a code check names, or a
+-- criterion's line in the proposal. Each is named by what tells it from the
+-- others, so that a reader need not open it to know what it is. A web address
+-- is a link, when it can be written so that the checks before posting read
+-- that address and no mention in it; every other address is code. The
+-- addresses are also what the posting policy allows the comment to link.
 module Dfreview.Post.Render.Sources
   ( Source
   , sourceWords
@@ -84,8 +84,9 @@ readsPercent = ["https://github.com/", "https://www.github.com/", "https://www.n
 -- sources of the confirmed claims that a reader can open. A run's id, a
 -- Scan path or a code check's id is not one, so a link to it would lead
 -- nowhere. With what the gates read, the pages the code checks name, the
--- delivery comments' addresses and the page of the review's own run, these
--- are the only addresses a comment may link.
+-- criteria's lines in the proposal, the delivery comments' addresses and the
+-- page of the review's own run, these are the only addresses a comment may
+-- link.
 confirmedUrls :: Rechecked -> [Text]
 confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims)
   where

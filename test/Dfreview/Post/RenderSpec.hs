@@ -21,7 +21,7 @@ import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Checks (checkSources, checkWords, guessedChecks, listedChecks)
-import Dfreview.Post.Render.Criteria (namedCriterion)
+import Dfreview.Post.Render.Criteria (criterionSources, namedCriterion)
 import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
@@ -1013,6 +1013,29 @@ spec = do
       linkProblems (allowedLinks unread (rechecked [])) body `shouldSatisfy` (not . null)
       -- a check about the address, such as one of a link in the report, allows no link to it
       linkProblems (allowedLinks unread{reviewChecks = (checks Open){checksChecks = [licensed{checkSubject = page}]}} (rechecked [])) body `shouldSatisfy` (not . null)
+
+  describe "criterionSources" $ do
+    let page = "https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md?plain=1#L7-L7"
+        long = (criterion "A1" (T.replicate 301 "a")){criterionLine = 7}
+        -- the second criterion is as long as a line shows one, without its full stop
+        proposed = specification{specCriteria = [long, criterion "A2" (T.replicate 300 "b" <> ".")], specProposal = Just openProposal}
+        reviewed = (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = proposed}}}
+
+    it "are the line of the proposal on which the criterion starts, and none for one read from the issue" $
+      map (`criterionSources` long) [proposed, specification] `shouldBe` [[("line 7 of the proposal", Just page)], []]
+
+    it "are what the line of a criterion links at its end when its text is cut, with a verdict or without, and the posting policy allows them" $ do
+      let linked = " The whole criterion starts at [line 7 of the proposal](<" <> page <> ">).\n"
+          confirmed = rechecked [verdict "A1" Partly "One part is missing."]
+          body = wholeComment reviewed confirmed
+      renderComment reviewed (rechecked []) `shouldSatisfy` T.isInfixOf ("…: **No verdict**." <> linked)
+      body `shouldSatisfy` T.isInfixOf (" Sources: [README says it runs](<https://source.example/readme>)." <> linked)
+      linkProblems (allowedLinks reviewed confirmed) body `shouldBe` []
+      linkProblems (allowedLinks (review Open []) confirmed) body `shouldSatisfy` (not . null)
+
+    it "are linked by no line of a criterion shown whole, nor where a claim of the verdict cites that line of the proposal" $ do
+      let linksAfter input = T.count "The whole criterion" (renderComment reviewed (confirming [claim{claimInput = input}] [verdict "A1" Met "The guide shows it."]))
+      map linksAfter [SpecText ProposalText 6 8, SpecText ProposalText 8 9, SpecText IssueBody 7 7] `shouldBe` [0, 1, 1]
 
   describe "a claim that the review could not verify" $
     it "names its reason in words, without the reason's code or the searches" $ do
