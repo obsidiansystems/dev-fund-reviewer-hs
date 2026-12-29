@@ -11,7 +11,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Sandbox.Docker (Phase (..), phaseCommand)
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
-import Dfreview.Sandbox.Plan.Daml (fetchWords)
+import Dfreview.Sandbox.Plan.DamlPackages (fetchWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))

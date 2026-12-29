@@ -249,6 +249,7 @@ library
     Dfreview.Sandbox.Plan.Common
     Dfreview.Sandbox.Plan.Daml
     Dfreview.Sandbox.Plan.DamlNeeded
+    Dfreview.Sandbox.Plan.DamlPackages
     Dfreview.Sandbox.Plan.DamlScript
     Dfreview.Sandbox.Plan.DamlShim
     Dfreview.Sandbox.Plan.Go
@@ -495,6 +496,7 @@ test-suite spec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.Plan.CabalSpec
     Dfreview.Sandbox.Plan.DamlNeededSpec
+    Dfreview.Sandbox.Plan.DamlPackagesSpec
     Dfreview.Sandbox.Plan.DamlScriptSpec
     Dfreview.Sandbox.Plan.DamlShimSpec
     Dfreview.Sandbox.PlanSpec
