@@ -99,6 +99,9 @@ spec = do
     it "counts a Daml build that runs the tests after it" $
       buildCommand "dpm build && dpm test" `shouldBe` True
 
+    it "counts the review's own build and tests of a Cabal project" $
+      buildCommand "cabal build all; cabal test all" `shouldBe` True
+
     it "counts a build that first exports a variable" $
       buildCommand "export CI=1 && cargo build --offline" `shouldBe` True
 
