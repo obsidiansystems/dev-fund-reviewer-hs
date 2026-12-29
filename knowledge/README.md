@@ -1,6 +1,6 @@
 # Knowledge pack
 
-The agent reads every file in `knowledge/canton/` as part of its system prompt. This folder's sha256 is in each run's manifest, as `instructions.knowledge`, also for a run that called no model.
+The passes that judge the criteria read every file in `knowledge/canton/` as part of their system prompt. The pass that maps the report's evidence does not. This folder's sha256 is in each run's manifest, as `instructions.knowledge`, also for a run that called no model.
 
 | File | What it covers |
 |---|---|

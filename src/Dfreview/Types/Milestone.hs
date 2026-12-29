@@ -120,10 +120,12 @@ data Spec = Spec
   , specChampionLines :: [Text]
   -- ^ Every value the proposal states for its Champion field and its
   -- co-champion fields, as written, each kept apart: a champion is found in
-  -- one statement, and two statements joined name nobody.
+  -- one statement, and of two statements joined only the first name is read.
   , specOrganization :: Maybe Text
   -- ^ The organization the proposal names, as written.
   , specNotes :: [Text]
+  -- ^ Where the criteria were read, or why none could be, and what was left
+  -- out of them: one sentence each, with or without its full stop.
   }
   deriving stock (Eq, Show, Generic)
 

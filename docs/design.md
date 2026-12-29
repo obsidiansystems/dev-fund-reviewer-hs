@@ -25,7 +25,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | evidence | `evidence.json` | Decides whether the delivery report contains enough evidence to review. It uses one short model pass plus code. If evidence is missing, the review stops here. |
 | investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for other steps of the delivery to be run. |
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
-| assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
+| assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict, and confirms it or puts its own in its place. A verdict that it did neither for is shown as Can't verify. |
 | verify | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | Opens every cited location again, writes the comment, and applies the posting policy. If delivered code that a verdict cites cannot be downloaded again, the job fails, unless GitHub no longer shows the repository. No model is involved. |
 | write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish, but not over a review posted since the run started. If it cannot set the Status, the job fails after everything else is written. |
 | manifest | `manifest.json` | Records what happened in the run. |
@@ -159,7 +159,7 @@ The verdict rules look at standing, at whether a run could show anything of the 
 
 **The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
 
-**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, for a page on GitHub that a gate read and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
+**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, for a page on GitHub that a gate read, for the page on GitHub or on a package registry that a code check names, and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
 
 ## 6. Security properties
 

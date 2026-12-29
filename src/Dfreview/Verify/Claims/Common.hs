@@ -7,6 +7,7 @@ module Dfreview.Verify.Claims.Common
   ( verified
   , targetOf
   , blobUrl
+  , proposalUrl
   , treeUrl
   , lineLimit
   , lineSlice
@@ -39,11 +40,13 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
+import Dfreview.Config (fundRepo)
+import Dfreview.Http (escapedPath)
 import Dfreview.Markdown (renderedPath, shownChars, shownFile)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Context (..), Target (..), contextRepos)
+import Dfreview.Types.Milestone (Context (..), Proposal (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Verify.Trust (fileRef, holdsRef, trustOfUrl)
@@ -78,12 +81,15 @@ blobUrl repo sha path range =
     <> "/blob/"
     <> sha
     <> "/"
-    <> encoded
+    <> escapedPath path
     <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
     plainView = if renderedPath path then "?plain=1" else ""
-    encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
-    encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
+
+-- | GitHub's page of a proposal's file at the commit it was read at, with a
+-- line range when one is cited.
+proposalUrl :: Proposal -> Maybe (Int, Int) -> Text
+proposalUrl proposal = blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal))
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text

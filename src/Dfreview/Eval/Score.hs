@@ -189,8 +189,8 @@ metricsOf ms =
     criteria = concatMap milestoneScoreCriteria ms
     agree = length [c | c <- criteria, criterionScoreAgree c]
 
--- | The eligible issues per stratum at the freeze, as the weights of the
--- overall figure.
+-- | The eligible issues per stratum when the runs are scored, as the
+-- weights of the overall figure.
 data Weights = Weights
   { weightsAccepted :: Int
   , weightsSentBack :: Int

@@ -9,6 +9,7 @@ module Dfreview.Http
   , httpGetWith
   , redirectTarget
   , escapedPart
+  , escapedPath
   , isPublicAddress
   ) where
 
@@ -29,7 +30,7 @@ import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
 import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
-import Network.URI (escapeURIString, isAllowedInURI, parseURIReference, relativeTo, uriToString)
+import Network.URI (escapeURIString, isAllowedInURI, parseURI, parseURIReference, relativeTo, uriToString)
 import System.Timeout (timeout)
 
 data Http = Http
@@ -79,7 +80,7 @@ httpGetWith http waits address = do
   started <- getMonotonicTime
   go (started + fromIntegral (httpSeconds http)) (5 :: Int) address
   where
-    go deadline hops url = case Client.parseRequest (T.unpack url) of
+    go deadline hops url = case getRequest url of
       Nothing -> pure (Left ("not an address: " <> url))
       Just request -> do
         public <- isPublicHost http (TE.decodeUtf8 (Client.host request))
@@ -120,6 +121,12 @@ httpGetWith http waits address = do
                         }
     mayPass (status, _, _, _) = statusIn downloadRetryStatuses status
 
+-- | The request that reads an address, or 'Nothing' when it is none. The
+-- client's own reader of addresses takes a word in capitals before one for
+-- the request's method, so the address is parsed here.
+getRequest :: Text -> Maybe Client.Request
+getRequest url = parseURI (escapeURIString isAllowedInURI (T.unpack url)) >>= Client.requestFromURI
+
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
 readCapped limit response = do
   chunks <- Client.brReadSome (Client.responseBody response) (limit + 1)
@@ -143,6 +150,10 @@ redirectTarget request bytes = do
 -- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
 escapedPart :: Text -> Text
 escapedPart = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
+
+-- | A path in an address, with each of its parts escaped and its slashes kept.
+escapedPath :: Text -> Text
+escapedPath = T.intercalate "/" . map escapedPart . T.splitOn "/"
 
 -- | The addresses of a host, by a name lookup.
 addressesOf :: Text -> IO [SockAddr]

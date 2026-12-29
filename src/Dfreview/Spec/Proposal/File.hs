@@ -127,9 +127,8 @@ fieldValues labels text =
 --
 -- The values are kept apart because each is read on its own. The champion
 -- rules match one statement, for its @\@logins@ and then, when it has none,
--- for the name it gives; joined into one line, two names are a name nobody on
--- the roster has, and a proposal that states its champion twice loses the
--- champion it had.
+-- for the name it starts with; of two names joined into one line, only the
+-- first is read.
 championLines :: Text -> [Text]
 championLines = nubOrd . fieldValues championFields
   where

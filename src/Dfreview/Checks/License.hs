@@ -6,7 +6,7 @@ module Dfreview.Checks.License (licenseChecks, namedLicenses) where
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText)
+import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText, targetUrl)
 import Dfreview.Checks.Paths (licenseFiles)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (GhError (..), ghGet, logUnread)
@@ -14,7 +14,6 @@ import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (isAre, mentioned, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Verify.Claims.Common (treeUrl)
 
 -- | GitHub's answer on a repository's license, by its SPDX name. A file
 -- that GitHub knows no license for has the name @NOASSERTION@.
@@ -53,7 +52,7 @@ oneTarget input (target, held) = case licenseFiles <$> held of
   Just [] ->
     pure
       (verdict Fail (repo <> " has no license file at the delivered commit " <> short <> "."))
-        { checkUrl = Just (treeUrl repo sha)
+        { checkUrl = Just (targetUrl target)
         }
   Just files@(file : others) -> do
     -- of a repository with a file for each of two licenses GitHub names one alone

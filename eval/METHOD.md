@@ -125,17 +125,17 @@ A "Met" verdict, a heads-up, a "Can't verify" caused by the bot's own limits, a 
 
 ### Overall agreement
 
-Overall agreement is the mean of the two strata's agreement rates, weighted by the number of eligible issues in each stratum when the draw was made. It is not the rate over all criteria pooled together. The summary reports both strata's rates and the number of sent-back milestones caught.
+Overall agreement is the mean of the two strata's agreement rates, weighted by the number of eligible issues in each stratum, counted from the frame and the ledger as they are when the runs are scored. It is not the rate over all criteria pooled together. The summary reports both strata's rates and the number of sent-back milestones caught.
 
 ### The Milestone 1 score
 
-For the grant's Milestone 1 measurement, each line of the bot's report is scored:
+For the grant's Milestone 1 measurement, each line of the bot's report is scored, except its lines on runs:
 
 - A verdict line is correct when the bot's verdict is acceptable under the agreement rule above and the grader judged the line "correct" or "not useful".
 - Any other line is correct when the grader judged it "correct" or "not useful".
 - A criterion with no verdict counts as one incorrect verdict line.
 
-The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report with no lines does not pass. The summary gives the score for all lines, for verdict lines alone, and for evidence lines alone.
+The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report with no lines does not pass. The summary gives the score for all lines, for verdict lines alone, and for all other lines alone.
 
 ### What the Milestone 1 measurement counts
 
@@ -154,7 +154,7 @@ The one exception is this grant's own milestone, issue 1141 (Milestone 1): it is
 
 The gate refuses to compare a score that was computed on different milestones or with different weights than the baseline.
 
-A change needs a fresh score if it touches `prompts/`, `knowledge/`, `criteria/`, `src/Dfreview/Agent/`, or `config/` (other than `config/test-host.json`, `config/board.json` and `config/gates.yml`).
+A change needs a fresh score if it touches `prompts/`, `knowledge/`, `criteria/`, `src/Dfreview/Agent/`, or `config/` (other than `config/test-host.json`, `config/board.json` and `config/gates.yml`). The pull request brings the score along as `eval/summary.json`, the file that `dfreview eval score` writes. CI checks that this file is there and compares it with the baseline. It does not see whether the score was made for this change, so whoever reviews the pull request checks that.
 
 While `eval/baseline.json` holds no score, the gate passes every change. The score of the first graded run is written there by hand, in a pull request of its own.
 
@@ -171,8 +171,8 @@ Until `eval/heldout.json` exists there is nothing to guard, and the guard succee
 | Command | What it does |
 |---|---|
 | `dfreview eval pool` | Prints the eligible issues in each stratum, the sizes, and the reason each other issue was left out. |
-| `dfreview eval draw --seed HEX` | Prints the draw for the given seed. |
-| `dfreview eval draw --merged-at TIME` | Fetches the beacon round one day after `TIME` and prints its draw. |
+| `dfreview eval draw --seed HEX [--out FILE]` | Prints the draw for the given seed. With `--out` it also writes it to the file. |
+| `dfreview eval draw --merged-at TIME [--out FILE]` | Fetches the beacon round one day after `TIME` and prints its draw. With `--out eval/heldout.json` it also writes that file. |
 | `dfreview eval guard [ROOT] [--heldout FILE]` | Exits with status 1 if a held-out issue is referred to, and 0 otherwise. |
 | `dfreview eval sheet blind --run DIR --out FILE` | Writes the step 1 sheet from a run folder, without the bot's verdicts. |
 | `dfreview eval sheet reveal --step1 FILE` | Prints the hash of a complete step 1, to post in a comment on GitHub. It refuses if step 1 is incomplete. |

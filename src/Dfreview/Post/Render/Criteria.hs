@@ -1,10 +1,10 @@
 -- | The @### Criteria@ section: one line per criterion of the spec, with
 -- its verdict, its reason and the sources the verdict cites, or a heads-up
--- for a criterion the review checked but did not judge; then what a
--- heads-up is, which of the criteria are the whole grant's, what the
--- proposal says of the milestone outside its lists, and the criteria of the
--- proposal that this milestone is not judged by, each with its points on
--- lines of their own.
+-- for a criterion the review checked but did not judge, or, when no
+-- criteria could be read, why; then what a heads-up is, which of the
+-- criteria are the whole grant's, what the proposal says of the milestone
+-- outside its lists, and the criteria of the proposal that this milestone
+-- is not judged by, each with its points on lines of their own.
 module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
@@ -29,13 +29,16 @@ import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
 criteriaSection issue review rechecked =
   ["### Criteria", ""]
-    <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked)
+    <> judged
     <> headsUp
     <> ofGrant
     <> outside
     <> notJudged
   where
     spec = contextSpec (checksContext (reviewChecks review))
+    judged = case judgedCriteria review rechecked of
+      [] -> [T.unwords ("No criterion is judged." : map (sentence . plain 300) (specNotes spec))]
+      criteria -> map (uncurry (criterionTextLine issue rechecked)) criteria
     headsUp
       | any ((== HeadsUp) . verdictVerdict) (recheckedVerdicts rechecked) =
           ["", "A heads-up gives no verdict: the criterion needs a person's quality call."]

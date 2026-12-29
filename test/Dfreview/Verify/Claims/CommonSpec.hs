@@ -12,7 +12,8 @@ import Dfreview.Config (ThirdParties (..))
 import Dfreview.Host.QueueSpec (logFile, run)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
 import Dfreview.Types.Sandbox (RunRecord (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, shownSource, targetOf, treePath, wholeWordHits)
+import Dfreview.Types.TestMilestone (openProposal)
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, proposalUrl, quoteSpan, quoteText, shownSource, targetOf, treePath, wholeWordHits)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
@@ -28,9 +29,11 @@ spec = do
       targetRepo <$> targetOf facts{factsContext = (factsContext facts){contextTargets = [Target "Acme/Widget" "abc123" "tag v1.0.0" False True []]}} "acme/widget" `shouldBe` Just "Acme/Widget"
 
   describe "blobUrl" $ do
-    it "escapes a space, a question mark and a hash in the path" $
+    it "escapes in the path every character that ends an address or a line, and keeps the slashes" $ do
       blobUrl "acme/widget" "abc123" "docs/C# notes/what next?.txt" (Just (3, 4))
         `shouldBe` "https://github.com/acme/widget/blob/abc123/docs/C%23%20notes/what%20next%3F.txt#L3-L4"
+      blobUrl "acme/widget" "abc123" "tests/a\n# b>.ts" Nothing
+        `shouldBe` "https://github.com/acme/widget/blob/abc123/tests/a%0A%23%20b%3E.ts"
 
     it "asks for GitHub's plain view for lines of a file it renders, whatever the case of its ending, and not for the whole file" $ do
       let address = blobUrl "acme/widget" "a1b2c3"
@@ -40,6 +43,11 @@ spec = do
       address "README.rst" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/README.rst?plain=1#L1-L2"
       address "src/lib.rs" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/src/lib.rs#L1-L2"
       address "docs/guide.md" Nothing `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/docs/guide.md"
+
+  describe "proposalUrl" $
+    it "is GitHub's page of the proposal's file, or of its lines when a range is given" $
+      map (proposalUrl openProposal) [Nothing, Just (40, 72)]
+        `shouldBe` map ("https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md" <>) ["", "?plain=1#L40-L72"]
 
   describe "lineSlice" $ do
     it "reads 60 lines, and refuses more even when the text has them" $ do

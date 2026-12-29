@@ -58,7 +58,7 @@ unfilled = regex ("(?:^|[|\\[(:]|\\s[—–-])\\s*(?:(?:TODO(?!\\s+\\w)|TBD|TBA)
 -- | A minor finding for each such line of every delivery comment.
 unfinishedChecks :: CheckInput -> [Check]
 unfinishedChecks input =
-  [ (lineFinding (inputRules input) "MS-DELIVERY" number (" is still to be filled in: \"" <> cut 200 open <> "\".")){checkSeverity = Minor}
+  [ (lineFinding (inputRules input) "MS-DELIVERY" comment number (" is still to be filled in: \"" <> cut 200 open <> "\".")){checkSeverity = Minor}
   | comment <- contextDelivery (inputContext input)
   , (number, open) <- unfinishedLines (reportBody comment)
   ]

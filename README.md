@@ -18,9 +18,11 @@ This repository is a Haskell rewrite of FTP's TypeScript prototype. `docs/design
 
 ## Status
 
-This is the bot for Milestone 1 of the grant. The code builds, the tests pass, and reviews have been run from start to finish on a single machine, with the model switched off and on. Both workflows have also run in a test repository, again with the model off and on. There the bot posted its comment, told the champion of a heads-up and set the Status on a test board. In other runs there a test host built and tested the delivered code. On Obsidian's test host the bot has built and tested projects in every language it supports, the code of one past milestone in a dry run with the model, and what a review in that test repository sent it (`sandbox/README.md`). Nothing has been run in the Fund's repository.
+This is the bot for Milestone 1 of the grant. The code builds, the tests pass, and reviews have been run from start to finish on a single machine, with the model switched off and on. Both workflows have also run in a test repository, again with the model off and on. There the bot posted its comment, told the champion of a heads-up and set the Status on a test board. In other runs there a test host built and tested the delivered code. On Obsidian's test host the bot has built and tested projects in every language it supports, the code of one past milestone in a dry run with the model, and what reviews in that test repository sent it, with the model off and on (`sandbox/README.md`). Nothing has been run in the Fund's repository.
 
 ## Building
+
+This needs Nix with flakes on x86-64 Linux. The flake builds for no other system.
 
 ```bash
 nix develop            # provides GHC, cabal and the libraries
@@ -63,10 +65,10 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | `test/` | One spec for each tested module. |
 | `config/` | The gate list (`gates.yml`), limits, model prices, the board settings, the list of known third parties, and the test host's public keys. |
 | `criteria/` | The rules for the code checks and the evidence checklist. |
-| `prompts/`, `knowledge/` | The instructions for the model passes, and the Canton knowledge pack that is given to them. |
+| `prompts/`, `knowledge/` | The instructions for the model passes, and the Canton knowledge pack that is given to the passes that judge the criteria. |
 | `eval/` | The held-out evaluation: its method, the list of past milestones, the exclusion ledger and the baseline. |
 | `sandbox/` | The files the test host needs: systemd units, the egress proxy's configuration, the flake for the image that builds run in, and the pinned LocalNet versions. `sandbox/README.md` explains how a run is isolated and how to set up a host with `dfreview-host`. |
-| `fund/` | The files the Fund adds to its own repository: the two workflows, the GitHub App manifest, and drafts of the lists of people. |
+| `fund/` | What the Fund needs to install the bot: the two workflows and drafts of the lists of people, which it adds to its own repository, and the settings of the GitHub App. |
 | `docs/` | `design.md`, `requirements-collection.md`, `steps.md`, `threat-model.md`, `deploy.md`, `calibration.md`, `calibration-result.md`, the Milestone 1 requirements and committee questions, `comparison.md`, `parity-plan.md` and `extraneous.md` on the prototype, and `review-notes.md` for a second reviewer. |
 
 ## How a review is structured

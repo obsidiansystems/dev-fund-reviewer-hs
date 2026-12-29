@@ -2,13 +2,14 @@
 -- and in total, against the bar (eval/METHOD.md section 7). A line counts
 -- correct when step 2 judges it correct or not useful, and a verdict line
 -- must also agree with step 1. The module keeps the counts of one
--- milestone and the totals of many, and says whether each reading meets
--- the bar.
+-- milestone and the totals of many, and says in words whether each reading
+-- meets the bar.
 module Dfreview.Eval.Score.M1
   ( -- * The bar
     Count (..)
   , atBar
   , m1Bar
+  , percent
 
     -- * One milestone
   , M1Counts (..)
@@ -17,6 +18,7 @@ module Dfreview.Eval.Score.M1
     -- * Totals
   , M1Totals (..)
   , m1Totals
+  , m1Lines
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -50,6 +52,10 @@ atBar c = countTotal c > 0 && countCorrect c * 100 >= countTotal c * 85
 -- | The bar of the Milestone 1 row: 0.85.
 m1Bar :: Double
 m1Bar = 0.85
+
+-- | A share as the score prints it, to a tenth of a percent.
+percent :: Double -> Text
+percent share = T.pack (show (fromIntegral (round (share * 1000) :: Int) / 10 :: Double)) <> "%"
 
 -- | The three counts of one milestone's judged lines.
 data M1Counts = M1Counts
@@ -145,6 +151,25 @@ m1Totals counts =
     verdictCount = sumCounts (map m1CountVerdicts counts)
     evidenceCount = sumCounts (map m1CountEvidence counts)
     bars = map atBar [allCount, verdictCount, evidenceCount]
+
+-- | The totals as the score prints them: every line, then the verdict lines
+-- alone and the other lines alone, each with whether it meets the bar.
+m1Lines :: M1Totals -> [Text]
+m1Lines totals =
+  [ "Milestone 1: " <> reading (m1TotalsAll totals) (m1TotalsMeetsBar totals)
+  , "  verdict lines alone: " <> reading (m1TotalsVerdicts totals) (m1TotalsVerdictsMeetBar totals)
+  , "  other lines alone: " <> reading (m1TotalsEvidence totals) (m1TotalsEvidenceMeetsBar totals)
+  ]
+  where
+    reading Count{countCorrect = correct, countTotal = total} meetsBar =
+      T.pack (show correct)
+        <> " of "
+        <> T.pack (show total)
+        <> " correct, "
+        <> (if meetsBar then "meets" else "does not meet")
+        <> " the "
+        <> percent m1Bar
+        <> " bar"
 
 -- | The sum of counts.
 sumCounts :: [Count] -> Count

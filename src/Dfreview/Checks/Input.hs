@@ -1,5 +1,18 @@
 -- | What every code check is given, and what several of them share.
-module Dfreview.Checks.Input (CheckInput (..), reportText, packageHistory, deliveredTrees, unreadRepos, allTreesRead, lineFinding, markGuess, failedDetail, fileUrl) where
+module Dfreview.Checks.Input
+  ( CheckInput (..)
+  , reportText
+  , packageHistory
+  , deliveredTrees
+  , unreadRepos
+  , allTreesRead
+  , lineFinding
+  , atLine
+  , markGuess
+  , failedDetail
+  , fileUrl
+  , targetUrl
+  ) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -13,8 +26,8 @@ import Dfreview.Http (Http)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check (..), RuleId, Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Claim (Ecosystem)
-import Dfreview.Types.Milestone (Context (..), Target (..))
-import Dfreview.Verify.Claims.Common (blobUrl)
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Verify.Claims.Common (blobUrl, treeUrl)
 import Dfreview.Workspace (Workspace, workspaceFiles)
 
 data CheckInput = CheckInput
@@ -67,10 +80,15 @@ allTreesRead trees unresolved = not (null trees) && null (unreadRepos trees unre
 
 -- | A failed check of a line of a delivery comment. Its detail is a sentence
 -- that starts with the line, given the words after that.
-lineFinding :: Rules -> RuleId -> Int -> Text -> Check
-lineFinding rules rule number rest = (check rules rule Fail line (line <> rest)){checkLine = Just number}
+lineFinding :: Rules -> RuleId -> ReportComment -> Int -> Text -> Check
+lineFinding rules rule comment number rest = atLine comment number (check rules rule Fail line (line <> rest))
   where
     line = "Line " <> T.pack (show number) <> " of the delivery report"
+
+-- | A check with the line of the delivery comment that it is about, and with
+-- that comment's address.
+atLine :: ReportComment -> Int -> Check -> Check
+atLine comment number found = found{checkLine = Just number, checkUrl = Just (reportUrl comment)}
 
 -- | A check that read all these trees, marked when the commit of one is a
 -- guess.
@@ -86,3 +104,10 @@ failedDetail target = if targetGuessed target then foldedDetail else findingDeta
 -- the plain view, the only one that shows a Markdown file's lines.
 fileUrl :: Target -> FilePath -> Maybe Int -> Text
 fileUrl target path line = blobUrl (targetRepo target) (targetSha target) (T.pack path) Nothing <> maybe "" (("?plain=1#L" <>) . T.pack . show) line
+
+-- | GitHub's page of the delivered code, or of the repository when no commit
+-- of it was taken as delivered.
+targetUrl :: Target -> Text
+targetUrl Target{targetRepo = repo, targetSha = sha}
+  | T.null sha = "https://github.com/" <> repo
+  | otherwise = treeUrl repo sha

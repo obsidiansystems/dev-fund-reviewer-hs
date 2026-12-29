@@ -36,6 +36,9 @@ spec = do
         `shouldReturn` ([(Fail, repo <> " has no license file at the delivered commit 0123456789ab.") | repo <- ["acme/sdk", "acme/web"]], [])
       checking (fmap (map outcome) . licenseChecks) [] [sdk{targetRepo = "acme/cli"}] (const (200, licensed "MIT"))
         `shouldReturn` ([(Unverified, "The delivered code of acme/cli at 0123456789ab could not be read.")], [])
+    it "links the delivered commit that has no license file" $
+      checkingCode (fmap (map checkUrl) . licenseChecks) [] [(sdk, [("src/App.js", "")])] (const (404, Null))
+        `shouldReturn` ([Just "https://github.com/acme/sdk/tree/0123456789abcdef"], [])
   describe "namedLicenses" $
     it "reads the ways to write each license, a bare BSD as either of the two, and no other work of Apache" $
       map

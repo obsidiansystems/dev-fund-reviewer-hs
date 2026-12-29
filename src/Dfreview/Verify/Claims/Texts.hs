@@ -13,7 +13,6 @@ module Dfreview.Verify.Claims.Texts
 import Data.Char (isDigit)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId)
@@ -69,7 +68,7 @@ verifySpecText _ facts input doc from to = case doc of
   ProposalText -> case specProposal (contextSpec (factsContext facts)) of
     Nothing -> pure (Left "the proposal text is not available in this review")
     Just proposal ->
-      claimOn "the proposal" (proposalText proposal) (blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) (Just (from, to)))
+      claimOn "the proposal" (proposalText proposal) (proposalUrl proposal (Just (from, to)))
   where
     issue = contextIssue (factsContext facts)
     claimOn name text address = pure $ do

@@ -96,6 +96,9 @@ spec = do
     it "starts no runs pass when no run was asked for and none has a record, even with the delivery check" $
       runsFirst [] (stateAfter (deliveryCheck [] []) []) `shouldBe` Nothing
 
+    it "starts no runs pass when the milestone has no criteria, whatever ran" $
+      runsFirst [queuedRun] (withoutCriteria (stateAfter (deliveryCheck [] []) [runRecord])) `shouldBe` Nothing
+
     it "starts the runs pass when a run was asked for and none came back" $
       runsFirst [queuedRun] (stateAfter (deliveryCheck [] []) []) `shouldSatisfy` isJust
 
@@ -274,14 +277,21 @@ spec = do
         evidenceMapDropped made `shouldBe` [dropping "EC-06", dropping "EC-12"]
         map (T.isInfixOf "EC-12 One docs entry point" . said) <$> requests `shouldReturn` [True]
 
-  describe "investigatePass" $
+  describe "investigatePass" $ do
+    it "asks the model nothing when the milestone has no criteria" $
+      withSystemTempDirectory "dfreview-passes" $ \dir -> do
+        (model, requests) <- scripted []
+        made <- investigatePass (Root ".") model (budget 10) (caps 10 10) (dir </> "transcript.jsonl") (withoutCriteria (stateWith Map.empty))
+        resultTurns <$> made `shouldBe` Nothing
+        length <$> requests `shouldReturn` 0
+
     it "ends at its second finish while no verdict cites two of its claims, and at the first one in its last turn" $
       withSystemTempDirectory "dfreview-passes" $ \dir ->
         forM_ [(3, 2), (1, 1)] $ \(most, taken) -> do
           (model, _) <- scripted (repeat (answer [ask "t1" "finish"]))
-          result <- investigatePass (Root ".") model (budget 10) (caps most 10) (dir </> "transcript.jsonl") (stateWith standing)
-          resultTurns result `shouldBe` taken
-          resultStopped result `shouldBe` Nothing
+          made <- investigatePass (Root ".") model (budget 10) (caps most 10) (dir </> "transcript.jsonl") (stateWith standing)
+          resultTurns <$> made `shouldBe` Just taken
+          (resultStopped =<< made) `shouldBe` Nothing
 
   describe "refutePass" $
     it "shows a standing verdict as the model writes it, and past the limit on tool calls asks to confirm or revise, not to set" $
@@ -560,6 +570,10 @@ stateWith verdicts = (emptyState noSources facts False){agentClaims = claims, ag
 -- | A pass's state with the standing verdict, after these code checks and runs.
 stateAfter :: [Check] -> [RunRecord] -> AgentState
 stateAfter found runs = (stateWith standing){agentFacts = facts{factsChecks = found, factsRuns = runs}}
+
+-- | The same state for a milestone with no criteria that could be read.
+withoutCriteria :: AgentState -> AgentState
+withoutCriteria state = state{agentFacts = (agentFacts state){factsContext = (factsContext facts){contextSpec = milestone{Milestone.specCriteria = []}}}}
 
 queuedRun :: QueuedRun
 queuedRun =

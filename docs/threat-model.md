@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run in the Fund's repository yet.** The GitHub App, its environments and the Fund's installation of the workflows are not set up. Obsidian's test host is, so far for a test repository. In a test repository both workflows have run with a GitHub App and a board made for the test, with the model off and on. A test host on a test machine, and then Obsidian's, has run builds and tests for it in the sandbox, with the model off. On a test machine there have also been dry runs with the model and with a LocalNet. One of them called the model from the test machine and ran its builds and tests, also those on LocalNet, on Obsidian's test host (`sandbox/README.md`, "What ran on Obsidian's test host"). Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository yet.** The GitHub App, its environments and the Fund's installation of the workflows are not set up. Obsidian's test host is, so far for a test repository. In a test repository both workflows have run with a GitHub App and a board made for the test, with the model off and on. A test host on a test machine, and then Obsidian's, has run builds and tests for it in the sandbox with the model off, and Obsidian's also with the model on. In one measurement run for it, three of the runs were on a LocalNet. On a test machine there have also been dry runs with the model and with a LocalNet. One of them called the model from the test machine and ran its builds and tests, also those on LocalNet, on Obsidian's test host (`sandbox/README.md`, "What ran on Obsidian's test host"). Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
@@ -36,7 +36,7 @@ FTP wrote the threat model of the prototype. This one follows its structure and 
 - The Foundation's admins, who review every change to the workflow files, the Fund-side lists and the pin of the bot's commit. People with write access can dispatch manual runs, which are not charged, and edit any comment.
 - The maintainers of this repository. In the Fund's workflows their commits run only after the Fund pins them.
 - Obsidian, which runs the test host and holds its signing key.
-- nixpkgs and `cache.nixos.org`, from which every job builds the bot (T28).
+- nixpkgs and `cache.nixos.org`, from which the jobs build the bot (T28).
 - npm, crates.io, PyPI, GitHub's release times and the configured Scan, as sources of facts.
 
 ## Who could attack, and how
@@ -157,20 +157,20 @@ From the outside in:
 **T14. A grantee makes weak evidence look strong.**
 - Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown to predate the report, by its full hash there or by a time GitHub records; otherwise facts read at that commit are `Stated`. A delivered repository's tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed. A known third party's file on GitHub counts as its word only at `HEAD`, at a branch or a tag that GitHub shows its repository holds, or at a whole commit hash on the repository's default branch. A known third party's raw file on GitHub is just a page. A pull request in a known third party's repository counts as that party's word only when it was merged by the day of the report. A link check of a known third party's file, release or merged pull request counts as its word only while GitHub's API names the repository in a known third party's account that holds no delivered code.
 - Where: `Types.Claim`; `Verify.Claims.*`; `Verify.Trust`; `Checks.Delivered` (`targetBeforeReport`); `Verify.Claims.Runs`.
-- Left: test counts are read from the log, which the team's code writes, so a suite that prints a passing summary looks like a passing run. A run whose failed tests each show in their own report that they lacked a node, Docker, a browser, credentials, the network or another service is unverified instead of failed, for the runners whose reports `Sandbox.Output.Reports` reads; the team's code writes those reports too, so a test can print such words to keep its own failure from counting. A known third party's file also counts at a commit that a merge brought into the repository's default branch, though that commit's files were written before review.
+- Left: a line of a README in the delivered code is a fact at that commit, so code lets it support Met alone. Only the instructions and the second pass ask for more, such as a run or a log for a flow on a network. Test counts are read from the log, which the team's code writes, so a suite that prints a passing summary looks like a passing run. A run whose failed tests each show in their own report that they lacked a node, Docker, a browser, credentials, the network or another service is unverified instead of failed, for the runners whose reports `Sandbox.Output.Reports` reads; the team's code writes those reports too, so a test can print such words to keep its own failure from counting. A known third party's file also counts at a commit that a merge brought into the repository's default branch, though that commit's files were written before review.
 
 **T15. The model invents or misquotes a source.**
 - Mitigation: a claim is a location. Code opens it and reads the value itself. Before posting, the `verify` job, with no model and no write credential, opens every cited source again, and a verdict whose claim does not read the same way becomes Can't verify.
 - Where: `Verify.Claims.verifyClaim`; `Post.Recheck.recheck`; `Job.Verify`.
-- Left: a true source can still support a reason more weakly than the reason suggests.
+- Left: the result of a code check that a verdict cites is looked up again by its id, and is not read again at its source. A true source can still support a reason more weakly than the reason suggests.
 
 **T16. The posted comment links, tags or formats what it should not.**
-- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML, and breaks mentions. What a reason of the model holds in single backquotes is shown as code, in which GitHub reads no link, mention or HTML. A link is made only for an address that the second read confirmed, for a page on GitHub that a gate read and for the page of the review's own run; every other address is shown as code or as text that GitHub does not link. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody. Only the cc comment tags anyone: at most three people, and never a grantee. The writer checks the comment again with its own reader, which also counts a mention that follows a stray backtick.
+- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML, and breaks mentions. What a reason of the model holds in single backquotes is shown as code, in which GitHub reads no link, mention or HTML. A link is made only for an address that the second read confirmed, for a page on GitHub that a gate read, for the page on GitHub or on a package registry that a code check names, and for the page of the review's own run; every other address, such as that of a link the report gives, is shown as code or as text that GitHub does not link. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody. Only the cc comment tags anyone: at most three people, and never a grantee. The writer checks the comment again with its own reader, which also counts a mention that follows a stray backtick.
 - Where: `Post.Escape`; `Post.Render.*`; `Post.Policy`; `Write.Check`.
-- Left: a confirmed link, or one to a pull request or an issue that a gate read, can still point at a page the team controls.
+- Left: a confirmed link, or one that a gate or a code check gives, can still point at a page the team controls.
 
 **T17. A link check reaches an internal address.**
-- Mitigation: HTTP and HTTPS only. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`. A document asked of a deployment that the report links is read the same way.
+- Mitigation: HTTP and HTTPS only, and always with GET. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`. A document asked of a deployment that the report links is read the same way.
 - Where: `Http`.
 - Left: the name is resolved again when the request connects (DNS rebinding). The configured Scan is read under the same rule, so one at a private address cannot be read.
 
@@ -229,9 +229,9 @@ From the outside in:
 ### Supply chain and the bot's own code
 
 **T28. A compromised package or action.**
-- Mitigation: every job builds the bot with Nix from `flake.lock`, which pins nixpkgs and so every Haskell package. Every `uses:` names a full commit SHA.
+- Mitigation: every job that runs the bot's code builds it with Nix from `flake.lock`, which pins nixpkgs and so every Haskell package. Every `uses:` names a full commit SHA.
 - Where: `flake.nix`, `flake.lock`; the two templates.
-- Left: the build fetches from `cache.nixos.org` and runs in every job. A pinned package that is already malicious therefore runs in every job that builds it: in the model jobs, where the model key is present, and, if it is one of the writer's 15 packages, in the writing jobs, where the writer holds the App token.
+- Left: the build fetches from `cache.nixos.org` and runs in each of those jobs. A pinned package that is already malicious therefore runs in every job that builds it: in the model jobs, where the model key is present, and, if it is one of the writer's 15 packages, in the writing jobs, where the writer holds the App token.
 
 **T29. A compromised image or toolchain in the test environment.**
 - Mitigation: the run and proxy images are built with Nix from pinned inputs; containers start from the images that `sandbox/images.json` pins, found by id or by tag and identity (`Sandbox.Images`); LocalNet's images are pinned by digest.
@@ -239,7 +239,7 @@ From the outside in:
 - Left: a pinned input that is already malicious changes run results, and runs under gVisor like a team's code.
 
 **T30. A compromised bot commit.**
-- Mitigation: nothing in this repository runs in the Fund's workflows until the Fund changes `REVIEWER_SHA` by pull request, under code-owner review. Every job refuses a value that is not a full SHA.
+- Mitigation: nothing in this repository runs in the Fund's workflows until the Fund changes `REVIEWER_SHA` by pull request, under code-owner review. Every job that runs the bot's code refuses a value that is not a full SHA.
 - Left: once pinned, a harmful commit decides what every job does, the writing jobs included. The test host takes only a plan whose `start.json` names the commit the host itself was built from (`Host.Plan.commitRefusal`), so the host and the jobs run the same commit. Both learn their commit from the Nix build (`DFREVIEW_TOOL_COMMIT`), and a harmful commit could name another.
 
 ## Fails closed
