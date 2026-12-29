@@ -27,8 +27,9 @@ import Dfreview.Checks.Url (classifyLink, isWeb, linkPath, linkRepo, sameRepo)
 import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
 import Dfreview.Evidence.Artifacts (cannotOpen)
+import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (sharedNetworks)
-import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
+import Dfreview.Evidence.Signals.Conditions (condition, namesPublishedVersion)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), codeTexts, links, withoutEndMarks)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource, replaceAll)
@@ -337,25 +338,33 @@ namedFiles facts
 -- published: an MS-VERSION failure says which were not, and one pass says
 -- what was. Only the failure of a package the criteria name counts. When
 -- they name none of the packages, any may be theirs, so a failure counts
--- where no other version passed and the report links no release. Where the
--- checks decided nothing, the answer gives the words of one, of a package
--- the criteria name if there is one. With no check, registry page or
--- release, it says which of a registry URL and a version the report leaves
--- out, or that the review did not look the package up when it gives both.
+-- where no other version passed and the report links no release. A release
+-- counts without a check, and so does a package's page where the report gives
+-- any version, since code does not tell whose it is. Where the checks decided
+-- nothing, the answer gives the words of one, of a package the criteria name
+-- if there is one. With no check, it says which of a registry URL and a
+-- version the report leaves out, or that the review did not look the package
+-- up when it gives both. A page alone is left undecided where the criteria
+-- promise a version: the ask would stop the review there, and the page shows
+-- the versions.
 packagePublished :: Facts -> Answer
 packagePublished facts
   | Just why <- failureAmong promised = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
-  | null promised, not (matches releasePattern text), Just why <- failureAmong checks = No why
-  | matches registryPagePattern text = Yes "a registry page or release"
+  | null promised, not released, Just why <- failureAmong checks = No why
+  | released || (onPage && (hasVersion || matches anyVersionPattern text)) = Yes "a registry page or release"
   | Just undecided <- listToMaybe (promised <> checks) = Unclear (checkDetail undecided)
-  | otherwise = case (not (null addresses), hasVersion) of
+  | onPage && condition CondCriteriaPromiseVersion facts = Unclear noVersion
+  | otherwise = case (onPage || not (null addresses), hasVersion) of
       (False, False) -> No "No registry URL or package version is given."
       (False, True) -> No "A package version is given, but no registry URL."
-      (True, False) -> No "A registry URL is given, but no package version."
+      (True, False) -> No noVersion
       (True, True) -> Unclear "A registry URL and a package version are given, but the review did not look the package up."
   where
     text = allText facts
+    released = matches releasePattern text
+    onPage = matches packagePagePattern text
+    noVersion = "A registry URL is given, but no package version."
     checks = checksOf facts "MS-VERSION"
     promised = [check | check <- checks, Just package <- [checkPackage check], namesWhole package (criteriaText facts)]
     addresses = allMatches registryAddressPattern text
@@ -365,9 +374,13 @@ packagePublished facts
         || matches installedVersionPattern text
         || any (matches versionTagPattern) addresses
 
--- | A package page on a registry, or a release.
-registryPagePattern :: Regex
-registryPagePattern = regexI (registryPages <> "|" <> regexSource releasePattern)
+-- | The page of a package on a registry or on GitHub.
+packagePagePattern :: Regex
+packagePagePattern = regexI (registryPages <> "|github\\.com/(?:[\\w.-]+/[\\w.-]+/pkgs|(?:orgs|users)/[\\w.-]+/packages)/")
+
+-- | Any version: one of three parts, or of two after a v or the word version.
+anyVersionPattern :: Regex
+anyVersionPattern = regexI (regexSource semver <> "|\\bv(?:ersion\\s+)?\\d+\\.\\d+")
 
 -- | A release on GitHub, by its page, one of its files or the tree of its tag.
 releasePattern :: Regex

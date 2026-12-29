@@ -1168,17 +1168,26 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "No registry URL or package version is given."
       filter ((/= No "A package version is given, but no registry URL.") . published) ["The CLI is published to npm (0.14.0).", "The CLI is released at v1.2.", "The DPM component 0.4.1 is published for all three platforms.", "Run `npm install @acme/cli@12.0.3`.", "Run `go install github.com/acme/cli@v1.2.3`.", "Run `pip install acme==1.2.0`."]
         `shouldBe` []
-      filter ((/= No "A registry URL is given, but no package version.") . published) ["Run `dpm add component oci://registry.acme.io/cli:latest`.", "Run `docker pull ghcr.io/acme/cli`.", "The image is docker.io/acme/cli.", "Image: https://Hub.Docker.com/r/acme/cli"]
+      filter ((/= No "A registry URL is given, but no package version.") . published) ["Run `dpm add component oci://registry.acme.io/cli:latest`.", "Run `docker pull ghcr.io/acme/cli`.", "The image is docker.io/acme/cli.", "Image: https://Hub.Docker.com/r/acme/cli", "Image: https://github.com/acme/cli/pkgs/container/cli", "Image: https://github.com/orgs/acme/packages/container/package/cli", "The SDK: https://www.npmjs.com/package/@acme/sdk"]
         `shouldBe` []
       filter ((/= Unclear "A registry URL and a package version are given, but the review did not look the package up.") . published) ["Run `dpm add component oci://ghcr.io/acme/cli:12.0.3`.", "Run `docker pull ghcr.io/acme/cli:v1.2`.", "The image ghcr.io/acme/cli is released at v1.2.0.", "Run `helm install cli oci://ghcr.io/acme/cli --version 1.2.0`.", "Run `helm install cli oci://ghcr.io/acme/cli --version=1.2.0`."]
         `shouldBe` []
 
-    it "takes a page of the package or of its release for both, and gives the words of a check that could not read the registry, first of one on a package the criteria name" $ do
-      filter ((/= Yes "a registry page or release") . answerTo SignalPackagePublished) ["The SDK: https://www.npmjs.com/package/@acme/sdk", "Release: https://github.com/acme/sdk/releases/tag/v2.0.0"]
+    it "takes a page of the package beside any version, or a page of its release, for both" $
+      filter ((/= Yes "a registry page or release") . answerTo SignalPackagePublished) ["| The SDK | 0.4.0 | https://www.npmjs.com/package/@acme/sdk |", "The SDK v1.2: https://crates.io/crates/acme-sdk", "Version 1.2 of the SDK: https://crates.io/crates/acme-sdk", "Run `pip install acme==1.2` (https://pypi.org/project/acme).", "The image 1.2.0: https://github.com/acme/cli/pkgs/container/cli", "Release: https://github.com/acme/sdk/releases/tag/v2.0.0"]
         `shouldBe` []
+
+    it "cannot tell when the criteria promise a version and the report gives only the page of the package, so that the ask does not stop the review" $ do
+      let promising body = signal SignalPackagePublished (factsOf (reviewOf ["v1.0 of the SDK is published on npm."] body []) [])
+          noVersion = "A registry URL is given, but no package version."
+      map promising ["https://www.npmjs.com/package/@acme/sdk", "Run `docker pull ghcr.io/acme/cli`."] `shouldBe` [Unclear noVersion, No noVersion]
+
+    it "gives the words of a check that could not read the registry, first of one on a package the criteria name, also where the report gives only the page of the package" $ do
       let unread = [versionOf package Unverified ("The npm registry could not be read for " <> package <> ".") | package <- ["@acme/cli", "@acme/sdk"]]
-      [signal SignalPackagePublished (factsOf (reviewOf criteria "Run `npm install @acme/sdk@1.0.0`." []) unread) | criteria <- [[], ["Publish `@acme/sdk` on npm."]]]
-        `shouldBe` [Unclear "The npm registry could not be read for @acme/cli.", Unclear "The npm registry could not be read for @acme/sdk."]
+          checked criteria body = signal SignalPackagePublished (factsOf (reviewOf criteria body []) unread)
+          fromCli = Unclear "The npm registry could not be read for @acme/cli."
+      map (checked []) ["Run `npm install @acme/sdk@1.0.0`.", "https://www.npmjs.com/package/@acme/sdk"] `shouldBe` [fromCli, fromCli]
+      checked ["Publish `@acme/sdk` on npm."] "Run `npm install @acme/sdk@1.0.0`." `shouldBe` Unclear "The npm registry could not be read for @acme/sdk."
 
     it "takes neither a version of the platform nor a number of two parts beside a release word for the package's version" $
       filter ((/= No "No registry URL or package version is given.") . answerTo SignalPackagePublished) ["The CLI is published to npm, pinned per release (Splice 0.6.6 in this build).", "The library is released with 98.75 percent coverage."]
