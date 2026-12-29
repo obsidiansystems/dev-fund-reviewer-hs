@@ -59,7 +59,11 @@ sdkLine = regex "(?m)^[ \\t]*sdk-version:[ \\t]*[\"']?([^\\s\"'#]+)"
 -- source the repository does not hold. A run of one of its packages that
 -- the model asks for is refused for the same reason. When some packages are
 -- 'projectNeeded', each DAR that a package takes is built before all else, in
--- the order of these needs.
+-- the order of these needs. Packages that a @multi-package.yaml@ lists are
+-- built in the step between the phases first, since those of a large project
+-- can take more than a third of a step. @dpm build --all@ makes no unchanged
+-- one again, so phase 2 then has its time for the tests. A single package is
+-- built in phase 2 alone, since @dpm build@ makes it anew each time.
 damlPlan :: [Text] -> ProjectFiles -> LangPlan
 damlPlan imageSdks files = case (damlSdks files, newestFirst imageSdks) of
   (pinned, _)
@@ -74,7 +78,8 @@ damlPlan imageSdks files = case (damlSdks files, newestFirst imageSdks) of
   (_, Nothing) -> skipped "the test environment's image has no Daml SDK"
   (pinned, Just sdks) ->
     (sdkPlan sdks pinned (remoteDars files (concat folders <> needed)))
-      { langSetup = neededBuilds builtFirst
+      { langPackages = [build | several]
+      , langSetup = neededBuilds builtFirst
       , langBuild = build
       , langTest = ownCommands
       , langCommand = build <> " && dpm test"

@@ -44,8 +44,9 @@ data LangPlan = LangPlan
   -- the proxy: the commands that download dependencies.
   , langPackages :: [Text]
   -- ^ Between the phases, offline and in a step of its own: the build of what
-  -- phase 1 downloaded, when it can take most of the time that a step has.
-  -- Phase 2 goes on from what it leaves, also when it failed.
+  -- phase 1 downloaded or of the project's own packages, when it can take much
+  -- of the time that a step has. Phase 2 goes on from what it leaves, also when
+  -- it failed.
   , langSetup :: [Text]
   -- ^ The start of phase 2, and of the step that builds the packages, offline:
   -- for example the install of what phase 1 downloaded.

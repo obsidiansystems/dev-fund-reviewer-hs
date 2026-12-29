@@ -29,4 +29,6 @@ spec = describe "Dfreview.Sandbox.Plan.DamlNeeded" $
 -- package.
 buildOf :: Text -> Text -> Text
 buildOf package dar =
-  "{ (cd '" <> package <> "' && dpm build -o '.daml/dist/" <> dar <> "') || echo '[dfreview] " <> package <> "/.daml/dist/" <> dar <> " was not built, and the run goes on'; }"
+  "{ [ -e '" <> path <> "' ] || (cd '" <> package <> "' && dpm build -o '.daml/dist/" <> dar <> "') || echo '[dfreview] " <> path <> " was not built, and the run goes on'; }"
+  where
+    path = package <> "/.daml/dist/" <> dar

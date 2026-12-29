@@ -306,6 +306,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       withShims ["chmod +x /w/shims/tool"] `shouldBe` ["mkdir -p /w/shims", "chmod +x /w/shims/tool", "export PATH=/w/shims:$PATH"]
 
   describe "damlPlan" $ do
+    it "builds the packages of a multi-package.yaml in the step before their tests, and again with them for what that step left undone, and a single package with its tests alone" $ do
+      let builds = (\plan -> (langPackages plan, take 1 (langTest plan))) . damlPlan ["3.6.3"] . filesWith
+      builds [("daml.yaml", "")] `shouldBe` ([], ["dpm build"])
+      builds [("multi-package.yaml", "packages:\n  - ./main\n"), ("main/daml.yaml", "")] `shouldBe` (["dpm build --all"], ["dpm build --all"])
+
     it "runs dpm install package for each package that takes a DAR from elsewhere and for no other, once the SDK is installed where dpm can write, though the image has it" $ do
       let fetches = (\plan -> (lookup "DPM_HOME" (langEnv plan), langFetch plan)) . damlPlan ["3.6.3"] . filesWith
           package folder = "(cd /w && DAML_PACKAGE='/w/src/" <> folder <> "' dpm install package)"
@@ -388,6 +393,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       commands DamlBuild `shouldBe` Right ("dpm build --all", inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build --all")
       commands DamlTest `shouldBe` Right (plannedCommand own, plannedTest own)
       [snd . T.breakOnEnd "$PATH && " . plannedTest <$> asked project template ["./main"] | template <- [DamlBuild, DamlTest]] `shouldBe` [Right "cd './main' && dpm build", Right "cd './main' && dpm build && dpm test"]
+      let stepBefore template args = snd . T.breakOnEnd "$PATH && " . plannedPackages <$> asked (("daml.yaml", "") : project) template args
+      [stepBefore DamlTest [], stepBefore DamlTest ["./main"], stepBefore DamlScript []] `shouldBe` [Right "dpm build --all", Right "", Right ""]
 
     it "runs a script of package.json with the project's own package manager, after its build when it has one" $ do
       let project = [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"lint\": \"eslint .\"}}"), ("pnpm-lock.yaml", "")]

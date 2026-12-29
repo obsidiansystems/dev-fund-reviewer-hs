@@ -4,9 +4,9 @@
 -- delivered commit, or makes an empty project for the package versions the
 -- delivery report claims, and downloads dependencies through the session's
 -- proxy. Phase 2 builds and tests with no network. A step between them, with no
--- network either, builds the packages that phase 1 downloaded, where the
--- language's planner asks for it. This module writes these commands, from three
--- kinds of pieces:
+-- network either, builds the packages that phase 1 downloaded or the project's
+-- own, where the language's planner asks for it. This module writes these
+-- commands, from three kinds of pieces:
 --
 -- * the clone, which is the same for every run of a repository;
 -- * a 'LangPlan' from the planner of the repository's language
@@ -286,7 +286,12 @@ planFor imageSdks target files template args = case template of
       [folder]
         | not (damlInRoot files) ->
             maybe (unread folder) unlessSkipped (folderPlan imageSdks files (T.unpack folder))
-      _ -> needs damlFiles (damlPlan imageSdks files)
+      _ -> withStep <$> needs damlFiles (damlPlan imageSdks files)
+    -- A command of one package builds that package and what it takes, so no
+    -- step before it builds all the others.
+    withStep plan
+      | null args && template /= DamlScript = plan
+      | otherwise = plan{langPackages = []}
     unread folder = Left ("the review read no daml.yaml in the folder " <> folder)
     missing path = Left (notInRoot path <> ", and the review runs this command only there")
     notInRoot path = "the root of the repository has no readable " <> path <> " at the delivered commit"

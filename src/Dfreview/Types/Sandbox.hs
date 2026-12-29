@@ -156,7 +156,8 @@ data PlannedRun = PlannedRun
   -- project, and download dependencies without running their scripts.
   , plannedPackages :: Text
   -- ^ Between the phases, with no route out and in a step of its own: build
-  -- the packages that phase 1 downloaded. Empty when phase 2 does that.
+  -- the packages that phase 1 downloaded, or the project's own. Empty when
+  -- phase 2 does that.
   , plannedTest :: Text
   -- ^ Phase 2, with no route out: build and test.
   , plannedSources :: [Text]
