@@ -18,11 +18,12 @@ module Dfreview.Evidence.Signals.Report
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, listToMaybe)
+import Data.Maybe (isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
+import Dfreview.Checks.Repos (isUpstream, upstreamOwners)
 import Dfreview.Checks.Url (classifyLink, isWeb, linkPath, linkRepo, sameRepo)
 import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
@@ -259,24 +260,27 @@ docsSites facts = filter isDocs (map linkUrl (links (allText facts)))
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state. Daml code, which a report names by Daml, a DAR or
 -- dpm, needs a Daml SDK, Canton or Daml-LF version, so a toolchain's alone
--- does not answer for it, even where the report links a docs site. Code
--- cannot tell when they may be in docs it did not read that can hold the
--- delivery's versions, which no site of the network's own does: a README
--- ('unreadReadme'), a docs site the report links, or a compatibility
--- document it names. The reason names the README only when one was read.
+-- does not answer for it, even where the report links a docs site or the
+-- README names a guide for contributors. Code cannot tell when they may be
+-- in docs it did not read that can hold the delivery's versions, which no
+-- site of the network's own does: a README ('unreadReadme'), such a guide, a
+-- docs site the report links, or a compatibility document it names. Nor can
+-- it tell whether a change to the platform itself has versions to state. The
+-- reason names the README only when one was read.
 versionsStated :: Facts -> Answer
 versionsStated facts
   | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
-  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) = CannotTell
+  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) || changesPlatform facts = CannotTell
   | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
-  | any ownDocs (docsSites facts) = CannotTell
+  | any ownDocs (docsSites facts) || matches contributorGuidePattern readme = CannotTell
   | noReadmeRead facts = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     text = allText facts
+    readme = readmeText facts
     -- a version in bold, in backticks or in the cells of a table reads as
     -- one without the marks: "Rust **1.88**" and "| Rust | 1.88 |" are Rust 1.88
-    texts = map (T.replace "|" " " . withoutMarks) [text, readmeText facts]
+    texts = map (T.replace "|" " " . withoutMarks) [text, readme]
     -- each version once, on one line where the text wraps it
     versionsBy pattern = nubOrd [T.unwords (T.words version) | source <- texts, version <- allMatches pattern source]
     tools = take 3 (versionsBy toolchainPattern)
@@ -287,6 +291,35 @@ versionsStated facts
 -- @#v2-release-compatibility@.
 compatibilityPattern :: Regex
 compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*|\\b[\\w-]*compatibility[\\w-]*\\.md\\b"
+
+-- | A guide for contributors by its file, as @docs/CONTRIBUTING.md@ or
+-- @development-guide.md@, on a line that speaks of development, the set-up or
+-- the build, where versions may stand; "Pull requests are welcome, see
+-- CONTRIBUTING.md" names the rules for a pull request. A proposal to the Fund,
+-- whose file may be named @development-fund-acme.md@, is no such guide.
+contributorGuidePattern :: Regex
+contributorGuidePattern =
+  regexI
+    ( "^(?=[^\\n]*\\b(?:develop\\w*|set-?up|prerequisites?|requirements?|toolchains?|build(?:ing)?)\\b)"
+        <> "[^\\n]*\\b(?:contributing|development)(?:[_-]guide)?\\.md\\b"
+    )
+
+-- | Whether the delivery changes the platform itself: every repository the
+-- report links, the Fund's own left out, has the name of Canton's, Splice's
+-- or Daml's, and one is of the network's own organizations. Another may be a
+-- mirror of it. A report that names a package delivers more than that.
+changesPlatform :: Facts -> Bool
+changesPlatform facts =
+  any (isUpstream upstreamOwners) repos
+    && all (matches platformRepoPattern) repos
+    && not (matches packageClaimPattern text)
+  where
+    text = allText facts
+    repos = filter (not . sameRepo fundRepo) (mapMaybe (linkRepo . classifyLink . linkUrl) (links text))
+
+-- | A repository with the name of Canton's, Splice's or Daml's.
+platformRepoPattern :: Regex
+platformRepoPattern = regexI "/(?:canton|splice|daml)$"
 
 -- | The words by which a report names Daml code: Daml, a DAR or dpm.
 damlCodePattern :: Regex

@@ -391,8 +391,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versionsWithReadme "Tested against Canton\n3.5.7 on Node\n24." "Built for Canton 3.5.7 on Node 24."
         `shouldBe` Yes "versions (Canton 3.5.7 and Node 24)"
 
-    it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, even where the report links a docs site" $ do
-      versionsWithReadme "Requires Node 24." "Install it as a dpm component; the reference docs are at https://docs.acme.io."
+    it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, even where the report links a docs site and the README names a guide for contributors" $ do
+      versionsWithReadme "Requires Node 24. The set-up is in CONTRIBUTING.md." "Install it as a dpm component; the reference docs are at https://docs.acme.io."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
       versionsWithReadme "Requires Node.js 22+." "Install it as a dpm component on Node.js 22+."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node.js 22."
@@ -425,6 +425,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` CannotTell
       versions "Canton's matrix: https://docs.digitalasset.com/overview/3.4/compatibility.html"
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "cannot tell when the README names a guide for contributors to the set-up, which a heading, a proposal to the Fund and the rules for a pull request are not" $ do
+      let noVersion = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+      map (`versionsWithReadme` "The CLI is delivered.") ["[Contributing Guide](docs/CONTRIBUTING.md): development setup", "See docs/development-guide.md.", "The set-up is in CONTRIBUTING_GUIDE.md.", "## Contributing\n\nPull requests are welcome.", "The grant: proposals/development-fund-acme.md", "Pull requests are welcome, see CONTRIBUTING.md."]
+        `shouldBe` replicate 3 CannotTell <> replicate 3 noVersion
+
+    it "cannot tell for a change to Canton, Splice or Daml, though the report states a toolchain or links an attached file, a mirror or the Fund's own repository too, and asks for the versions of any other repository" $ do
+      filter ((/= CannotTell) . versions) ["Merged in https://github.com/canton-network/splice/pull/7. The recording: https://github.com/user-attachments/assets/abc", "The DARs of https://github.com/digital-asset/daml/pull/7 build on Node 24.", "https://github.com/digital-asset/canton/commit/abc1234, first in https://github.com/acme/Canton, for https://github.com/canton-foundation/canton-dev-fund/issues/1"]
+        `shouldBe` []
+      filter ((/= No "The report states no Daml SDK, Canton, Daml-LF or toolchain version.") . versions) ["The contracts: https://github.com/acme/daml", "The dApp: https://github.com/canton-network/splice-voting-dapp", "The course: https://github.com/digital-asset/learn-daml", "The client https://www.npmjs.com/package/@acme/client works around https://github.com/digital-asset/daml/issues/7.", "The SDK https://github.com/acme/sdk needs https://github.com/canton-network/splice/pull/7."]
+        `shouldBe` []
 
     it "takes the word compatibility alone for no document" $
       versions "Compatibility with other wallets is tested."

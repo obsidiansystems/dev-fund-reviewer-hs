@@ -12,6 +12,7 @@ module Dfreview.Checks.Repos
   , githubPath
   , Upstreams
   , upstreamOwners
+  , isUpstream
 
     -- * Which are the delivered ones
   , deliveredRepos

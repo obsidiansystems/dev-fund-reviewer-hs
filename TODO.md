@@ -87,7 +87,7 @@ Decided (not yet started):
 
 ## Below the standard of docs/design.md
 
-- Fifty-eight modules are over 250 lines, comments included. The longest are `Checks.Delivered` (809), `Evidence.Artifacts` (626), `Sandbox.Output` (601), `Checks.Links` (585) and `GitHub` (571).
+- Fifty-eight modules are over 250 lines, comments included. The longest are `Checks.Delivered` (809), `Evidence.Artifacts` (626), `Sandbox.Output` (601), `Checks.Links` (585) and `Evidence.Signals.Report` (573).
 - The writer keeps its own `@mention` reader (`Write.Check.liveMentions`) beside `Markdown.mentions`. This is deliberate: it is an independent second check in the process that holds the App's token, and it errs towards finding mentions.
 - Records are built with field names throughout `src` wherever fields share a type or there are three or more of them, parsers included. A few two-field records whose fields have different types (`Artifact`, `Published`, `PushAnswer`, `Workspace`, `Sender`) are still built positionally. The tests still build many records positionally (`PackageVersion`, `CitedRef`, `Skip`, `Mapping`, `RunEntry`, `Link`, `Target`, `PullFile` and others, about 360 places in more than 40 specs).
 

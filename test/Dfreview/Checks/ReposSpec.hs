@@ -4,7 +4,7 @@ module Dfreview.Checks.ReposSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Repos (capRepos, deliveredRepos, isCodeLink, upstreamOwners)
+import Dfreview.Checks.Repos (capRepos, deliveredRepos, isCodeLink, isUpstream, upstreamOwners)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.TestMilestone (milestone, openProposal)
@@ -60,6 +60,10 @@ spec = do
       isCodeLink "https://github.com/acme/" `shouldBe` False
       isCodeLink "https://github.com/acme/my%20sdk" `shouldBe` False
       isCodeLink "https://gitlab.com/acme/sdk" `shouldBe` False
+
+  describe "isUpstream" $
+    it "goes by the owner of the repository, without case" $
+      filter (isUpstream upstreamOwners) ["Canton-Network/ledger", "acme/canton-network"] `shouldBe` ["Canton-Network/ledger"]
 
   describe "deliveredRepos" $ do
     let noProposal = proposing ""
