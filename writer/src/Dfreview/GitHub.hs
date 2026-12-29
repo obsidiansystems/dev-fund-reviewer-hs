@@ -42,6 +42,7 @@ module Dfreview.GitHub
   , issueCommentPath
   , getComment
   , getComments
+  , pullPath
   , getPull
   , isBotLogin
   ) where
@@ -545,6 +546,10 @@ getComment gh repo ident = ghGet gh (issueCommentPath repo ident)
 getComments :: GitHub -> Text -> Int -> IO (Either GhError [Comment])
 getComments gh repo number = ghGetAll gh 10 ("repos/" <> repo <> "/issues/" <> T.pack (show number) <> "/comments")
 
+-- | The API's path of a pull request, by its number.
+pullPath :: Text -> Int -> Text
+pullPath repo number = "repos/" <> repo <> "/pulls/" <> T.pack (show number)
+
 -- | A pull request of a repository (@owner/name@) by its number.
 getPull :: GitHub -> Text -> Int -> IO (Either GhError Pull)
-getPull gh repo number = ghGet gh ("repos/" <> repo <> "/pulls/" <> T.pack (show number))
+getPull gh repo number = ghGet gh (pullPath repo number)

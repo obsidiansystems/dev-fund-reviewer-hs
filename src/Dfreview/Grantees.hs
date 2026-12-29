@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GitHub (..), Issue (..), failRead, ghGetAll, isBotLogin)
+import Dfreview.GitHub (Comment (..), GitHub (..), Issue (..), failRead, ghGetAll, isBotLogin, pullPath)
 import Dfreview.People (isReviewerFrom)
 import Dfreview.People.Org (splitOrgs)
 import Dfreview.Types.Milestone (Proposal (..), Spec (..))
@@ -43,7 +43,7 @@ resolveGrantees gh lists state spec issue comments =
 -- be read, since a grantee left out would be refused.
 commitAuthors :: GitHub -> Int -> IO [Text]
 commitAuthors gh pr = do
-  answer <- ghGetAll gh 3 ("repos/" <> fundRepo <> "/pulls/" <> T.pack (show pr) <> "/commits")
+  answer <- ghGetAll gh 3 (pullPath fundRepo pr <> "/commits")
   mapMaybe commitAuthorLogin <$> either (failRead "the commits of the proposal PR") pure answer
 
 -- | The author of a commit, as GitHub lists the commits of a pull request:

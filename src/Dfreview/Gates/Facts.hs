@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Deps.Types (Blocker (..), LinkedPr (..), OpenPull (..), Prior (..), PriorRef (..))
-import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet, ghGetAll, ghGraphql, logUnread)
+import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet, ghGetAll, ghGraphql, logUnread, pullPath)
 import Dfreview.Kind (isMilestoneIssue)
 import Dfreview.Spec.Proposal.File (CommitFile (..))
 import Dfreview.Spec.Reference qualified as Reference
@@ -97,7 +97,7 @@ readAllPaths :: GitHub -> OpenPull -> IO OpenPull
 readAllPaths gh found
   | openPullAllRead found = pure found
   | otherwise = do
-      answer <- ghGetAll gh 30 ("repos/" <> fundRepo <> "/pulls/" <> T.pack (show (openPullNumber found)) <> "/files")
+      answer <- ghGetAll gh 30 (pullPath fundRepo (openPullNumber found) <> "/files")
       case answer of
         Left err -> found <$ logUnread (openPullUrl found <> "/files") "the dependencies gate does not know every path it changes" err
         Right files -> pure found{openPullFiles = concatMap pathsOf files, openPullAllRead = True}
