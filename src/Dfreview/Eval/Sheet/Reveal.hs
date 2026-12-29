@@ -36,7 +36,7 @@ import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Json (digestOfJson, enumOptions, enumParseJSON, enumToJSON, recordOptions)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Post.Render.Checks (checkGroup, checkWords)
+import Dfreview.Post.Render.Checks (checkGroup, checkWords, listedChecks)
 import Dfreview.Post.Render.Criteria (verdictWords)
 import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, droppedTitle, droppedWords, itemWhy, undecidedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
@@ -216,7 +216,7 @@ botLines rec =
   verdictLines posted
     <> evidenceLines posted (recordChecks rec) (recordEvidence rec)
     <> gateLines (maybe [] checksGates (recordChecks rec))
-    <> checkLines (recheckedChecks posted)
+    <> checkLines (listedChecks (recordEvidence rec) (recheckedChecks posted))
   where
     posted = postedOf rec
 

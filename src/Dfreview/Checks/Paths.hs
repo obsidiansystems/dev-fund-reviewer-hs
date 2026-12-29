@@ -6,6 +6,7 @@ module Dfreview.Checks.Paths
   , looseNames
   , pathNames
   , pathLabels
+  , linkedPlace
   , knownExtensions
   , pathInFiles
   , exactPathInFiles
@@ -66,19 +67,23 @@ pathNames = map withoutEndSlash . pathWords
 
 -- | The labels of a text's links to a file or a folder that name only the
 -- path there, the end of it, as @Order.daml@, or a folder that it lies in,
--- each with the line of its link. The check of the link looks that path up.
+-- each with the line of its link. The path may have its repository in front,
+-- as in @acme\/sdk\/Order.daml@. The check of the link looks that path up.
 pathLabels :: Text -> [(Int, Text)]
 pathLabels text =
   [ (line, label)
   | Link{linkUrl = url, linkLabel = label, linkLine = line} <- links text
-  , Just path <- [linkedPath url]
-  , all (pathInFiles [T.unpack path]) (pathNames label)
+  , Just place <- [linkedPlace url]
+  , all (pathInFiles [T.unpack place]) (pathNames label)
   ]
-  where
-    linkedPath url = case classifyLink url of
-      LinkBlob _ _ path -> Just path
-      LinkTree _ _ path -> Just path
-      _ -> Nothing
+
+-- | The file or the folder that an address on GitHub leads to, its
+-- repository in front, as @acme\/sdk\/src\/Order.daml@.
+linkedPlace :: Text -> Maybe Text
+linkedPlace url = case classifyLink url of
+  LinkBlob repo _ path -> Just (repo <> "/" <> path)
+  LinkTree repo _ path -> Just (repo <> "/" <> path)
+  _ -> Nothing
 
 -- | The words of a code span that may be paths, without the punctuation
 -- around them. Words that only look like paths (a domain, a package scope, a

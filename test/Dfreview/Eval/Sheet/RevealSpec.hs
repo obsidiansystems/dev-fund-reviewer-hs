@@ -241,6 +241,12 @@ spec = describe "Dfreview.Eval.Sheet.Reveal" $ do
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    ]
 
+    it "shows no check whose words a missing evidence item gives, as the comment has no line for it" $ do
+      rec <- fixtureRecord
+      let asked = licensed{checkRule = "MS-FILES", checkStatus = Unverified, checkDetail = "The report does not link the release"}
+          twice = shown{recordChecks = (\c -> c{checksChecks = [asked, licensed]}) <$> recordChecks rec}
+      [botLineId l | l <- botLines twice, botLineKind l == CheckLine] `shouldBe` ["check:" <> findingId licensed]
+
     it "writes for the tests' data the line of each kind that eval/GRADER.md shows" $ do
       page <- TIO.readFile "eval/GRADER.md"
       rec <- fixtureRecord

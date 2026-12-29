@@ -20,7 +20,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
-import Dfreview.Post.Render.Checks (checkSources, checkWords)
+import Dfreview.Post.Render.Checks (checkSources, checkWords, listedChecks)
 import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
@@ -798,6 +798,14 @@ spec = do
       found [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
       found [] `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete · 0 findings from the code checks\n\n### Gates\n"
 
+    it "gives a check no line in its fold where an ask of the evidence check has the same words, and no fold when it is the only one" $ do
+      let asked = check Map.empty "MS-FILES" Unverified "1 path missing" "The report does not link it."
+          page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+          found = delivering [report "Delivered."] [target]
+      found [asked, page] `shouldSatisfy` T.isInfixOf "<details><summary>Checks that neither passed nor failed (1)</summary>\n"
+      found [asked] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
+      found [asked] `shouldSatisfy` (not . T.isInfixOf "Checks that neither passed nor failed")
+
     it "counts and lists a failed check though no report was read or no repository was identified" $
       forM_ [[], [report "Delivered."]] $ \reports -> do
         let failedBody = delivering reports [] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
@@ -842,6 +850,25 @@ spec = do
         `shouldBe` ["The AI review did not run (no model credentials), so no criterion has a verdict.", untested, again]
       noticesIn (review Open []){reviewSandboxNote = Just "it was made for another review"}
         `shouldBe` ["The test host's result was not used: it was made for another review.", again]
+
+  describe "listedChecks" $ do
+    let guide = check Map.empty "MS-EVIDENCE" Unverified "https://github.com/acme/sdk/blob/main/guide.md" "The delivery report names this path, which is not in acme/sdk at 0123456789ab."
+        paths = check Map.empty "MS-FILES" Unverified "1 path missing" "The delivery report names a.md, which is not in acme/sdk at 0123456789ab."
+        guideAsked = checkSubject guide <> ": " <> checkDetail guide
+        -- the checks with a line beside an item of the evidence check in this state, for this reason
+        beside state why = listedChecks (Just (deciding Nothing [CheckedItem{checkedId = "EC-03", checkedTitle = "The named files", checkedState = state, checkedBlocks = False, checkedWhy = Just why, checkedAsk = "Commit them."}] []))
+
+    it "leaves out a check whose words an ask gives, also an ask that can't be verified, and no check of the same words on another address" $ do
+      let faq = guide{checkSubject = "https://github.com/acme/sdk/blob/main/faq.md"}
+      beside Missing guideAsked [guide, faq, paths] `shouldBe` [faq, paths]
+      beside Missing (checkDetail paths) [guide, paths] `shouldBe` [guide]
+      beside CantVerify guideAsked [guide, paths] `shouldBe` [paths]
+
+    it "keeps every finding, a check whose words only an undecided item gives, and every check when there was no evidence check" $ do
+      let failed = guide{checkStatus = Fail}
+      beside Missing guideAsked [failed] `shouldBe` [failed]
+      beside NotDecided guideAsked [guide] `shouldBe` [guide]
+      listedChecks Nothing [guide, paths] `shouldBe` [guide, paths]
 
   describe "checkWords" $ do
     it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do

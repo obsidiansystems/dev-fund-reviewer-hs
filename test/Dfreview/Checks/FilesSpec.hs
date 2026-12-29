@@ -11,7 +11,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
 import Dfreview.Checks.Input (CheckInput (..), targetUrl)
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels, pathNames, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, linkedPlace, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels, pathNames, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
@@ -59,10 +59,17 @@ spec = do
   describe "pathNames" $
     it "gives the words that may be paths with no ./ before them and no slash at their end, and drops a web address" $
       pathNames "go vet ./pkg/crypto/ https://acme.example/docs/" `shouldBe` ["go", "vet", "pkg/crypto"]
-  describe "pathLabels" $
+  describe "pathLabels" $ do
     it "gives with its line each label that names its link's file or folder, the end of its path or a folder it lies in, and none that names another path or whose link leads to no file" $
-      pathLabels (T.intercalate "\n\n" [link "App.js" "blob/main/src/App.js", link "./src/lib/" "tree/main/src/lib", link "src" "blob/main/src/App.js", link "src/lib" "tree/main", link "App.js" "releases"])
+      pathLabels (T.intercalate "\n\n" [link "App.js" "blob/main/src/App.js", link "./src/lib/" "tree/main/src/lib", link "src" "blob/main/src/App.js", link "src/lib" "tree/main", link "App.js" "releases", link "src/App.js and src/Main.js" "blob/main/src/App.js"])
         `shouldBe` [(1, "App.js"), (3, "./src/lib/"), (5, "src")]
+    it "gives a label with the link's repository in front of the path, and none with another repository there" $
+      pathLabels (T.intercalate "\n\n" [link "acme/sdk/src/lib/" "tree/main/src/lib", link "acme/cli/src/lib/" "tree/main/src/lib"])
+        `shouldBe` [(1, "acme/sdk/src/lib/")]
+  describe "linkedPlace" $
+    it "gives the file or the folder that an address leads to, its repository in front, and nothing for an address that leads to neither" $
+      map linkedPlace ["https://github.com/acme/sdk/blob/main/src/App.js", "https://github.com/acme/sdk/tree/main/src/lib/", "https://github.com/acme/sdk/releases"]
+        `shouldBe` [Just "acme/sdk/src/App.js", Just "acme/sdk/src/lib", Nothing]
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True
@@ -230,13 +237,18 @@ spec = do
     it "counts a script named like a library, such as Node.js, only where a tree holds it" $
       (fst <$> said fileChecks sdk "It runs on `Node.js` and `Vue.JS`, and `App.js` is its page." (gitHub [] []))
         `shouldReturn` [(Pass, "App.js found in acme/sdk at 0123456789ab.")]
-    it "looks for no path that labels a link to it, unless the report names it on another line too, and for one that labels a link to another place or is not all that the label names" $ do
-      let foundFor report = do
-            (checks, _) <- checkingCode fileChecks [report] [(sdk, [("src/lib/App.js", "")])] (gitHub [] [])
-            pure [checkDetail c | c <- checks, checkRule c == "MS-FILES"]
-          linked = link "App.js" "blob/main/src/lib/App.js" <> ", " <> link "./src/lib/" "tree/main/src/lib" <> " and " <> link "src/" "blob/main/src/lib/App.js"
-      mapM foundFor [linked, linked <> "\n\nThe page is `App.js`.", link "src/lib" "tree/main" <> " and " <> link "App.js" "releases", link "App.js" "blob/main/src/Main.js" <> " and " <> link "node src/lib/App.js" "blob/main/src/lib/App.js"]
-        `shouldReturn` [[], ["App.js found in acme/sdk at 0123456789ab."], ["src/lib and App.js found in acme/sdk at 0123456789ab."], ["App.js and src/lib/App.js found in acme/sdk at 0123456789ab."]]
+    it "looks for no path that labels a link to it, nor for one that the report links and names on another line too, and for one that labels a link to another place" $ do
+      let linked = link "App.js" "blob/main/src/lib/App.js" <> ", " <> link "./src/lib/" "tree/main/src/lib" <> " and " <> link "src/" "blob/main/src/lib/App.js"
+      mapM foundFor [linked, linked <> "\n\nThe page is `App.js` in `src/lib`, or `src/lib/App.js`.", link "src/lib" "tree/main" <> " and " <> link "App.js" "releases"]
+        `shouldReturn` [[], [], ["src/lib and App.js found in acme/sdk at 0123456789ab."]]
+    it "looks for the folder of a linked file, and for a file that the report links in a repository that is not delivered" $
+      mapM foundFor [link "the page" "blob/main/src/lib/App.js" <> " is in `src/lib/`.", "[The page](https://github.com/acme/cli/blob/main/App.js) is `App.js`."]
+        `shouldReturn` [["src/lib found in acme/sdk at 0123456789ab."], ["App.js found in acme/sdk at 0123456789ab."]]
+    it "names a path that the report links only where it is missing, not where only the default branch held it or a list of files could not be read" $ do
+      let guide = link "the guide" "blob/main/docs/usage.md" <> " is `docs/usage.md`."
+          answers later = gitHub [laterSha] ((targetSha sdk, listOf []) : later)
+      mapM (fmap fst . said fileChecks sdk guide . answers) [[(laterSha, listOf [])], [(laterSha, listOf ["docs/usage.md"])], []]
+        `shouldReturn` [[(Fail, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab.")], [], []]
     it "holds a folder with no slash at the end and a pattern to the delivered files, names them first, and leaves one that no file bears out unverified, not missing" $ do
       (checks, _) <- checkingCode fileChecks ["`pkg/crypto/key.go`, `pkg/crypto`, `pkg/*/key.go`, `pkg/cli`"] [(sdk, [("pkg/crypto/key.go", "")])] (gitHub [] [(targetSha sdk, listOf ["pkg/crypto/key.go"])])
       map outcome (filter ((== "MS-FILES") . checkRule) checks)
@@ -296,6 +308,10 @@ spec = do
       mapM (fmap fst . said fileChecks sdk "See `docs/usage.md` and `notes.md`.") unread
         `shouldReturn` replicate 3 [(Unverified, "The delivery report names docs/usage.md and notes.md, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole.")]
   where
+    -- what the check of the named paths says of a report that delivers src/lib/App.js
+    foundFor report = do
+      (checks, _) <- checkingCode fileChecks [report] [(sdk, [("src/lib/App.js", "")])] (gitHub [] [])
+      pure [checkDetail c | c <- checks, checkRule c == "MS-FILES"]
     delivered repo =
       Target
         { targetRepo = repo
