@@ -30,7 +30,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 
 ## The sandbox planner rewrite
 
-`Sandbox.Plan` and every planner in `Sandbox/Plan/` were rewritten. Planners now return a `LangPlan` of command lists, and `Sandbox.Plan` assembles the two shell commands in one place. Things to check:
+`Sandbox.Plan` and every planner in `Sandbox/Plan/` were rewritten. Planners now return a `LangPlan` of command lists, and `Sandbox.Plan` assembles the shell commands of a run in one place. Things to check:
 
 - **Bugs the old code had**, each now fixed: phase 2 never `cd`'d into `/w/src`; the configuration files listed in `heldFiles` were restored in phase 2 but never moved aside in phase 1; the Daml plan never set `DPM_HOME` or the SDK's `PATH`, and never ran `dpm install` for another SDK; Gradle's fetch-only run would fail because no init script allowed an empty test filter; Gradle and sbt were never told about the proxy; Yarn and corepack shims were put on the `PATH` before they existed; a queued run took the first language's fetch even when its template was for another language; the comment showed a mangled command; the Python plan pip-installed every declared dependency at the top level; and a Rust toolchain pin's components and targets were read and then ignored.
 - **TOML is now parsed with `toml-parser`** (`Dfreview.Toml`), and `multi-package.yaml` with `yaml`, instead of with hand-written readers. `toolchainPin` refuses any `[toolchain]` key other than channel, components, targets and profile, so `path` is still refused.

@@ -83,7 +83,7 @@ From the outside in:
 2. **The orchestrator,** the same program, running as root. It calls `docker` with argument lists and never through a shell on the host (`Sandbox.Docker`, `Dfreview.Process`).
 3. **The session's disk:** one file system of `diskGiB` per session (`Sandbox.Disk`). Each run has a folder on it, which is removed when the run ends (`Sandbox.Session.Run`).
 4. **The session proxy:** Squid under gVisor, as user 65534, with a read-only root, on the egress network and the session's internal network (`Sandbox.Proxy`).
-5. **Run containers:** gVisor, user 1000, no capabilities, `no-new-privileges`, a read-only root, a size-limited `/tmp`, and no keys. Phase 1 (fetch) reaches only the proxy; phase 2 (build and test) has no network (`Sandbox.Docker.containerArgs`).
+5. **Run containers:** gVisor, user 1000, no capabilities, `no-new-privileges`, a read-only root, a size-limited `/tmp`, and no keys. Phase 1 (fetch) reaches only the proxy; phase 2 (build and test), and the build of packages that some runs have before it, have no network (`Sandbox.Docker.containerArgs`).
 6. **LocalNet:** Splice LocalNet under runc, on its own network, from a pinned compose tree (`Sandbox.Localnet`). A run that needs a node is on a second internal network, which only LocalNet's canton, splice and nginx containers join (`Sandbox.Localnet.Attach`). See T24.
 
 ## Attack paths

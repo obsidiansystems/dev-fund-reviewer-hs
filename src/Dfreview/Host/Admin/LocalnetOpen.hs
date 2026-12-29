@@ -73,6 +73,7 @@ open root@(Root repository) minutes version = do
         , plannedSha = ""
         , plannedCommand = ""
         , plannedFetch = "true"
+        , plannedPackages = ""
         , plannedTest = "sleep " <> T.pack (show (60 * minutes))
         , plannedSources = []
         , plannedLocalnet = Just version

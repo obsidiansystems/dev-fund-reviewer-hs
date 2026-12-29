@@ -16,10 +16,12 @@ All runs of one review share a *session*. A session has:
 - **An internal network.** It has no route out, and the host has no address on it.
 - **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to the approved package sources in `egress/approved-hosts.json` and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
 
-Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
+Each run is two containers from the same image, with a third between them when its packages take long to build. All run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
 1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy. Git reads the ssh addresses of GitHub as https there, the only protocol the proxy lets through. The container holds no account, so it gets public packages only.
 2. The second container builds, tests and runs with no network at all. A run of a Daml package's scripts that the model asks for starts a Canton sandbox in this container, which ends with it. Any other run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
+
+The container between the two has no network either. It builds the packages that the first one downloaded, so that they and the project's own build each get the time of a whole step. What it leaves undone, the second container builds.
 
 The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt. It builds no Haskell, and so nothing of this repository.
 

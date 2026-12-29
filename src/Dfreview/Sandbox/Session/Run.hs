@@ -1,5 +1,5 @@
--- | One run of an open session: its two phases in two containers, the
--- networks each phase joins, and the record of how it ended.
+-- | One run of an open session: its phases, each in a container, the networks
+-- each phase joins, and the record of how it ended.
 -- "Dfreview.Sandbox.Session" opens and closes what the runs share.
 module Dfreview.Sandbox.Session.Run
   ( SessionConfig (..)
@@ -13,11 +13,11 @@ module Dfreview.Sandbox.Session.Run
   ) where
 
 import Control.Exception (finally, onException)
-import Data.Maybe (fromMaybe, isNothing)
+import Data.ByteString qualified as BS
+import Data.Maybe (fromMaybe, isNothing, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
@@ -89,12 +89,14 @@ tagOf = sessionTag . sessionId
 labelsOf :: SessionConfig -> Labels
 labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionDeadline config}
 
--- | One run: its two phases in two containers, its result classified, and
+-- | One run: its phases, each in a container, its result classified, and
 -- its log kept under the run's id with its digest. A run that the plan
 -- skips is not started, and one whose container docker did not start, whose
 -- folder or log could not be written, or that the session's end or limits
 -- left no room for, is not run. A run with no test command stops after
--- phase 1. A run that asked for a LocalNet runs its phase 2 on the LocalNet
+-- phase 1. The build of the packages between the phases is a head start:
+-- phase 2 does what it leaves undone, and its result says what is wrong with
+-- them. A run that asked for a LocalNet runs its phase 2 on the LocalNet
 -- given, and any other run with no network. The record gives the network of
 -- the phase that ran last.
 --
@@ -106,7 +108,6 @@ oneRun open localnet run
   | Just why <- plannedSkip run = pure (notRun run why)
   | otherwise = (`finally` removeFolder folder) $ do
       let network = networkPlanOf open localnet run
-          hasTest = not (T.null (plannedTest run))
           reach = if T.null (networkTest network) then Offline else Localnet
       fetched <-
         orWhy "its folder could not be made" (createWritableFolder folder) `andThen` \() ->
@@ -114,19 +115,24 @@ oneRun open localnet run
       case fetched of
         Left why -> pure (notRun run why)
         Right fetch -> do
-          tested <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
+          let next phase
+                | phaseExit fetch == Just 0 && not (T.null (plannedFor run phase)) = Just <$> onePhase open network run phase
+                | otherwise = pure Nothing
+          packages <- next Packages
+          tested <- next Test
           case sequence tested of
             Left why -> pure (notRun run ("its dependencies were fetched, but " <> why))
             Right test -> do
               let (status, detail) = classify reach fetch test
                   name = plannedId run <> ".log"
                   logPath = sessionLogDir config </> T.unpack name
-                  bytes = combinedLog fetch test
+                  phaseLogs = phaseLog fetch : map packagesLog (maybeToList packages) <> map phaseLog (maybeToList test)
+                  logged = TE.encodeUtf8 (T.intercalate "\n" phaseLogs)
                   final = fromMaybe fetch test
               -- on a full disk of the host, the part that was written would leave the next run's log no space
               written <-
                 orWhy "its commands ended, but its log could not be written" $
-                  TIO.writeFile logPath bytes `onException` removePathForcibly logPath
+                  BS.writeFile logPath logged `onException` removePathForcibly logPath
               pure $ case written of
                 Left why -> notRun run why
                 Right () ->
@@ -141,13 +147,22 @@ oneRun open localnet run
                     , recordTimedOut = phaseTimedOut final
                     , recordNetwork = maybe PackageSources (const reach) test
                     , recordTests = recordedCounts detail final
-                    , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
+                    , recordLog = Just LogFile{logName = name, logBytes = BS.length logged, logSha256 = sha256Hex logged}
                     }
   where
     config = openConfig open
     folder = folderOf open run
 
--- | A run's folder on the session's disk, which its two containers mount at
+-- | What a run's log has of the step that builds the packages: what the step
+-- printed, and then whether it reached its time limit, or why it did not start.
+-- The run's result says neither, since phase 2 goes on all the same.
+packagesLog :: Either Text PhaseOutcome -> Text
+packagesLog = \case
+  Left why -> "[dfreview] the packages were not built in a step of their own: " <> why
+  Right built ->
+    T.intercalate "\n" (phaseLog built : ["[dfreview] the build of the packages reached its time limit" | phaseTimedOut built])
+
+-- | A run's folder on the session's disk, which its containers mount at
 -- @\/w@.
 folderOf :: Open -> PlannedRun -> FilePath
 folderOf open run = openWork open </> T.unpack (plannedId run)
@@ -165,6 +180,13 @@ networkPlanOf open localnet run =
     }
   where
     used = if isNothing (plannedLocalnet run) then Nothing else localnet
+
+-- | The command that the plan has for a phase of a run, empty when it has none.
+plannedFor :: PlannedRun -> Phase -> Text
+plannedFor run = \case
+  Fetch -> plannedFetch run
+  Packages -> plannedPackages run
+  Test -> plannedTest run
 
 -- | One phase of one run, in the time that 'phaseSeconds' gives it. 'Left'
 -- says why it did not start.
@@ -188,7 +210,7 @@ phaseSeconds open phase = do
     late = (if phase == Fetch then "time limit: " else "") <> windowEnded
     beforeStart = case phase of
       Fetch -> " before the run could start"
-      Test -> " before its command could run"
+      _ -> " before its command could run"
 
 -- | One phase of one run, in its own container, which is killed when it
 -- outlives a time limit in seconds ('runOrKill'). The container is removed
@@ -208,14 +230,14 @@ startPhase open network run phase seconds = do
           , containerLabels = labelsOf config
           , containerDir = dir
           , containerPhase = phase
-          , containerCommand = phaseCommand (if phase == Fetch then plannedFetch run else testOf) phase
+          , containerCommand = phaseCommand (prelude <> plannedFor run phase) phase
           , containerNetwork = network
           }
       -- A run on LocalNet first starts its loopback forwarders and reads
       -- the parties and addresses of localnet.env into its environment.
-      testOf = case networkLocalnetDir network of
-        Just _ -> localnetPrelude <> " && " <> plannedTest run
-        Nothing -> plannedTest run
+      prelude = case (phase, networkLocalnetDir network) of
+        (Test, Just _) -> localnetPrelude <> " && "
+        _ -> ""
       state =
         commandsOutput commands $
           cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}} {{.State.OOMKilled}}", T.unpack (containerName container)]
@@ -252,9 +274,6 @@ startPhase open network run phase seconds = do
             , phaseLog = logged
             , phaseRefused = refused
             }
-
-combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
-combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
 
 -- | A run of the delivery once more, on the LocalNet the plan gave it, when
 -- its failed tests needed what a LocalNet can give, and what it is: a rerun

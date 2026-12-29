@@ -1,10 +1,12 @@
 -- | The plan of a review's runs.
 --
--- Each run is two shell commands for two containers. Phase 1 clones the
+-- Each run is a shell command for each of its containers. Phase 1 clones the
 -- delivered commit, or makes an empty project for the package versions the
 -- delivery report claims, and downloads dependencies through the session's
--- proxy. Phase 2 builds and tests with no network. This module writes both
--- commands, from three kinds of pieces:
+-- proxy. Phase 2 builds and tests with no network. A step between them, with no
+-- network either, builds the packages that phase 1 downloaded, where the
+-- language's planner asks for it. This module writes these commands, from three
+-- kinds of pieces:
 --
 -- * the clone, which is the same for every run of a repository;
 -- * a 'LangPlan' from the planner of the repository's language
@@ -119,9 +121,10 @@ emptyFolder = chain ["exec 2>&1", "mkdir -p /w/src", "cd /w/src"]
 fetchCommand :: Text -> LangPlan -> Text
 fetchCommand start plan = chain ([start] <> exports (langEnv plan) <> langFetch plan)
 
--- | The whole command of phase 2: go to the repository or the empty
--- project, put the held configuration files back, set up the toolchain and
--- what phase 1 downloaded, and run the given commands.
+-- | The whole command of phase 2, or of the step before it that builds the
+-- packages: go to the repository or the empty project, put the held
+-- configuration files back, set up the toolchain and what phase 1 downloaded,
+-- and run the given commands.
 testCommand :: LangPlan -> [Text] -> Text
 testCommand plan own =
   chain (["cd /w/src", "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"] <> exports (langEnv plan) <> langSetup plan <> own)
@@ -214,9 +217,9 @@ cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
 notCloned :: Text
 notCloned = "the repository or its commit is not one the test environment clones"
 
--- | One run: the two commands for a language plan and the commands to run
--- as the test. A plan that says why it is not run gives a run that is
--- skipped with that reason. No test commands gives a run that only
+-- | One run: the commands of its containers, for a language plan and the
+-- commands to run as the test. A plan that says why it is not run gives a run
+-- that is skipped with that reason. No test commands gives a run that only
 -- downloads the dependencies.
 plannedRun :: Target -> Text -> LangPlan -> Text -> [Text] -> PlannedRun
 plannedRun target subject plan shown own =
@@ -226,12 +229,15 @@ plannedRun target subject plan shown own =
     , plannedSha = targetSha target
     , plannedCommand = shown
     , plannedFetch = fetchCommand (cloneCommand (targetRepo target) (targetSha target)) plan
-    , plannedTest = if null own then "" else testCommand plan own
+    , plannedPackages = offline (langPackages plan)
+    , plannedTest = offline own
     , plannedSources = "source" : langSources plan
     , plannedLocalnet = Nothing
     , plannedRerun = Nothing
     , plannedSkip = langSkip plan
     }
+  where
+    offline commands = if null commands then "" else testCommand plan commands
 
 -- | The language plan that a template's command needs, or why the review
 -- does not run that command in the repository.
@@ -346,6 +352,7 @@ packageRuns claimed =
       , plannedSha = ""
       , plannedCommand = langCommand plan
       , plannedFetch = fetchCommand emptyFolder plan
+      , plannedPackages = ""
       , plannedTest = testCommand plan (langTest plan)
       , plannedSources = langSources plan
       , plannedLocalnet = Nothing
@@ -390,6 +397,7 @@ planAll limits versions imageSdks filesAt plan =
             , plannedSha = maybe "" targetSha delivered
             , plannedCommand = fromRight "" (templateCommand (queuedTemplate run) (queuedArgs run))
             , plannedFetch = ""
+            , plannedPackages = ""
             , plannedTest = ""
             , plannedSources = []
             , plannedLocalnet = Nothing
