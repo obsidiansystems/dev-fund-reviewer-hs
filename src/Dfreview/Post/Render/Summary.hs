@@ -9,7 +9,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Post.Render.Checks (failedChecks, notChecked)
+import Dfreview.Post.Render.Checks (failedChecks, guessedChecks, notChecked)
 import Dfreview.Post.Render.Criteria (judgedCriteria, namedCriterion)
 import Dfreview.Post.Render.Evidence (evidenceState)
 import Dfreview.Text (plural)
@@ -40,7 +40,9 @@ summary review rechecked = table <> line
     evidence = ("Evidence check: " <>) . evidenceState review <$> reviewEvidence review
     findings =
       [plural (length failed) "finding" <> " from the code checks" | not (null failed) || isNothing (notChecked review)]
+        <> [plural (length guessed) "check" <> " did not pass at a commit the bot guessed" | not (null guessed)]
     failed = failedChecks review
+    guessed = guessedChecks review
 
 -- | The verdicts, those that ask for a person's look first.
 needingALook :: [Verdict]

@@ -20,7 +20,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
-import Dfreview.Post.Render.Checks (checkSources, checkWords, listedChecks)
+import Dfreview.Post.Render.Checks (checkSources, checkWords, guessedChecks, listedChecks)
 import Dfreview.Post.Render.Criteria (namedCriterion)
 import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
@@ -818,6 +818,14 @@ spec = do
       found [asked] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
       found [asked] `shouldSatisfy` (not . T.isInfixOf "Checks that neither passed nor failed")
 
+    it "counts the checks that did not pass at a commit the bot guessed behind the findings, not among them" $ do
+      let guessed rule = (check Map.empty rule Unverified "acme/sdk at 0123456789ab" "The build failed."){checkAtGuess = True}
+          found = delivering [report "Delivered."] [target{targetGuessed = True}]
+      found [guessed "MS-CI"]
+        `shouldSatisfy` T.isInfixOf "\n\nEvidence check: incomplete · 0 findings from the code checks · 1 check did not pass at a commit the bot guessed\n\n### Gates\n"
+      found [guessed "MS-CI", guessed "MS-FILES", check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
+        `shouldSatisfy` T.isInfixOf " · 1 finding from the code checks · 2 checks did not pass at a commit the bot guessed\n\n### Gates\n"
+
     it "counts and lists a failed check though no report was read or no repository was identified" $
       forM_ [[], [report "Delivered."]] $ \reports -> do
         let failedBody = delivering reports [] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
@@ -886,6 +894,15 @@ spec = do
       beside Missing guideAsked [failed] `shouldBe` [failed]
       beside NotDecided guideAsked [guide] `shouldBe` [guide]
       listedChecks Nothing [guide, paths] `shouldBe` [guide, paths]
+
+  describe "guessedChecks" $
+    it "holds the checks that did not pass at a commit the bot guessed, not those that passed there or stayed undecided elsewhere, nor one whose words an ask gives" $ do
+      let made rule status atGuess = (check Map.empty rule status "acme/sdk" "The build failed."){checkAtGuess = atGuess}
+          found = [made "MS-CI" Unverified True, made "MS-LICENSE" Pass True, made "MS-FILES" Unverified False]
+          asked = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "acme/sdk: The build failed.", checkedAsk = "Give a passing build."}
+          reviewed items = (review Open []){reviewChecks = (checks Open){checksChecks = found}, reviewEvidence = Just (deciding Nothing items [])}
+      map checkRule (guessedChecks (reviewed [])) `shouldBe` ["MS-CI"]
+      guessedChecks (reviewed [asked]) `shouldBe` []
 
   describe "checkWords" $ do
     it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do

@@ -5,6 +5,7 @@
 module Dfreview.Post.Render.Checks
   ( findingsSection
   , failedChecks
+  , guessedChecks
   , listedChecks
   , notChecked
   , checkGroup
@@ -12,7 +13,6 @@ module Dfreview.Post.Render.Checks
   , checkSources
   ) where
 
-import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
@@ -53,8 +53,9 @@ findingsSection review = ["### " <> title, ""] <> failedLines <> folds
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group' <> [""]
-    (guessed, undecided) = partition checkAtGuess unverified
-    folds = concatMap (fold . listedChecks (reviewEvidence review)) [guessed, undecided, passed]
+    listed = listedChecks (reviewEvidence review)
+    undecided = listed (filter (not . checkAtGuess) unverified)
+    folds = concatMap fold [guessedChecks review, undecided, listed passed]
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
@@ -62,6 +63,14 @@ findingsSection review = ["### " <> title, ""] <> failedLines <> folds
 -- | The checks that failed, which are the review's findings.
 failedChecks :: ReviewData -> [Check]
 failedChecks review = [c | c <- checksChecks (reviewChecks review), checkStatus c == Fail]
+
+-- | The listed checks that did not pass at a commit the bot guessed, which
+-- are no findings, as another commit may be the delivered one.
+guessedChecks :: ReviewData -> [Check]
+guessedChecks review =
+  listedChecks
+    (reviewEvidence review)
+    [c | c <- checksChecks (reviewChecks review), checkStatus c == Unverified, checkAtGuess c]
 
 -- | The checks that have a line of their own: every finding, and each other
 -- check but one that an ask of the evidence check gives in the same words. The
