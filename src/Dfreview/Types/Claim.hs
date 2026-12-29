@@ -90,7 +90,7 @@ data Reason
     PrivateData
   | -- | A page shows a login or a bot check instead of its content.
     LoginOrBotWall
-  | -- | Usage, adoption and affiliation are not assessed.
+  | -- | Usage and affiliation are not assessed.
     UsageOrAffiliation
   | -- | The review searched and did not find it.
     NotFoundAfterSearch
