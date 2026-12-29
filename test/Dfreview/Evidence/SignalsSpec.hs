@@ -1048,6 +1048,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . isYes . adopters []) ["**Teams using the SDK:** https://acme.io", "**Teams**: https://acme.io", "* Teams: https://acme.io", "+ Teams: https://acme.io", "1. Teams: https://acme.io", "| **Teams** | https://acme.io |", "Applications using the SDK: https://acme.io", "Acme Pay (https://acme.io) uses the SDK.", "Https://acme.io uses the SDK."]
         `shouldBe` []
 
+    it "credits a linked list under a heading that names the adopters, and no list without links or under the next heading, no list above it, no table under it and none under a title or a heading that only speaks of adoption, feedback or documents" $ do
+      filter ((/= Yes "the adopters, with links") . adopters []) ["## Adopters\n\n- Acme Pay\n- [Beta Wallet](https://beta.example)", "### Teams using the SDK\n\nThey wrote to us.\n\n1. Acme Pay: https://acme.io", "## Adopters and evaluators\n\n- Acme Pay: https://acme.io", "## 3. Adoption\n\n- Acme Pay: https://acme.io", "## Two teams actively evaluating the SDK\n\n- Acme Pay: https://acme.io"]
+        `shouldBe` []
+      filter (isYes . adopters []) ["## Adopters\n\n- Acme Pay\n- Beta Wallet", "## Adopters\n\n- Acme Pay\n\n## Code\n\n- https://github.com/acme/sdk", "- https://github.com/acme/sdk\n\n## Adopters\n\n- Acme Pay", "## Evaluators\n\n| Round | Issue |\n| --- | --- |\n| First | https://github.com/acme/sdk/issues/15 |", "# Milestone 2: Public Testnet and Builder Adoption\n\n- https://github.com/acme/sdk", "### Documented feedback from those evaluations\n\n- https://github.com/acme/sdk/issues/15", "### Documentation for integrators\n\n- https://github.com/acme/sdk/tree/main/docs", "## Guide for new adopters\n\n- https://github.com/acme/sdk/tree/main/docs", "## Example apps using the SDK\n\n- https://github.com/acme/sdk/tree/main/examples/swap"]
+        `shouldBe` []
+
     it "credits a comment another account posted on the issue before the report, or one the report links, and cannot tell where the criteria count apps" $ do
       let comment = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"
           commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [(commentOf 2 "We run the SDK."){reportAuthor = "acme-pay"}]} [])
@@ -1059,7 +1065,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "calls the adopters missing when the report links none and no other account commented before it" $
       adopters [] "The SDK is used by seven teams."
-        `shouldBe` No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
+        `shouldBe` No "No line that speaks of adopters or evaluators, and none that starts a list item under a heading that names them, has a link, and nobody but the grantee and the reviewers commented on the issue before the report."
 
     it "asks the party IDs of the apps or validators the criteria count, and not of the teams they count" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"

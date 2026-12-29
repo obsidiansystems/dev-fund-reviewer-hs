@@ -22,10 +22,10 @@ import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
 import Dfreview.Evidence.Artifacts (saysPrivate, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (auditWords, notInternal)
+import Dfreview.Evidence.Kinds (auditWords, docsWords, notInternal)
 import Dfreview.Evidence.Signals.Conditions (condition, criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links, plain)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), links, outline, plain)
 import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Milestone (Context (..))
@@ -76,10 +76,12 @@ auditHintPattern = regexI (regexSource bareUrlPattern <> "|\\b(?:critical|high|m
 
 -- | The adopters' party IDs, the adopters with links, a link to a comment
 -- on an issue, or a comment another account posted on the issue before
--- the report. Where the criteria count two or more apps or validators,
--- only party IDs do, and with either comment, code cannot tell: it may be
--- an adopter's, and the checklist does not count EC-16 as missing then.
--- With neither, the answer says whether the adopters are named with links.
+-- the report. An adopter's link stands on a line that speaks of adopters or
+-- in a list whose heading names them. Where the criteria count two or more
+-- apps or validators, only party IDs do, and with either comment, code cannot
+-- tell: it may be an adopter's, and the checklist does not count EC-16 as
+-- missing then. With neither, the answer says whether the adopters are named
+-- with links.
 adopters :: Facts -> Answer
 adopters facts
   | givesPartyIds text = Yes "party IDs"
@@ -94,14 +96,17 @@ adopters facts
   | linksComment = Yes "a link to a comment on an issue"
   | othersCommented = Yes "comments on the issue by other accounts"
   | otherwise =
-      No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
+      No
+        ( "No line that speaks of adopters or evaluators, and none that starts a list item under a heading that names them, has a link, "
+            <> "and nobody but the grantee and the reviewers commented on the issue before the report."
+        )
   where
     text = allText facts
     noPartyIds = "The criteria count apps or validators, and the report does not give a party ID for each"
     linksComment = matches commentLinkPattern text
     othersCommented = not (null (contextOthers (factsContext facts)))
     hasLinkedAdopters =
-      any linked (T.lines text)
+      any linked (T.lines text) || any (matches bareUrlPattern) (adopterItems text)
     linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches bareUrlPattern line
     -- an adopter word that is only one item of a list of other things, on
     -- a line with no use verb, names nobody: "the network surface
@@ -109,6 +114,36 @@ adopters facts
     unlisted line
       | matches useVerbPattern line = line
       | otherwise = replaceAll listedAdopterPattern "" line
+
+-- | The lines that start a list item under a heading that names adopters.
+adopterItems :: Text -> [Text]
+adopterItems text =
+  [ line
+  | (number, line) <- zip [1 ..] (T.lines text)
+  , number `elem` outlineItemLines shape
+  , Just heading <- [find ((< number) . headingLine) lastFirst]
+  , matches adopterHeadingPattern (headingText heading)
+  ]
+  where
+    shape = outline text
+    lastFirst = reverse (outlineHeadings shape)
+
+-- | A heading that names adopters, as "Adopters and evaluators", "Adoption" or
+-- "Teams using the SDK". The title of a milestone, as "Milestone 2: Builder
+-- Adoption", names none, and neither does a heading on documents, on what is
+-- there for integrators, on the delivery's own samples and examples or on
+-- feedback that went into the code.
+adopterHeadingPattern :: Regex
+adopterHeadingPattern =
+  regexI
+    ( "^(?!.*\\b(?:"
+        <> docsWords
+        <> "|examples?|samples?|demo|for (?:[\\w-]+ ){0,2}(?:"
+        <> adopterNouns
+        <> "))\\b)(?:.*\\b(?:adopters|evaluators|integrators|customers|partners|featured apps)\\b|(?:\\W|\\d)*adoption\\b|.*\\b(?:"
+        <> adopterNouns
+        <> ")\\s+(?:actively\\s+)?(?:using|running|building on|integrating|adopting|evaluating)\\b)"
+    )
 
 -- | A word that names who uses the work.
 adopterWordsPattern :: Regex
@@ -141,10 +176,16 @@ adopterWords =
 adopterLabelPattern :: Regex
 adopterLabelPattern =
   regexI
-    ( "^(?:[\\s>|*_+-]|\\d{1,9}[.)])*(?:users|teams|projects|validators|apps|dapps|applications|companies|organi[sz]ations"
-        <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators)[*_]*"
-        <> "(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|](?!//)"
+    ( "^(?:[\\s>|*_+-]|\\d{1,9}[.)])*(?:"
+        <> adopterNouns
+        <> ")[*_]*(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|](?!//)"
     )
+
+-- | The nouns, in the plural, for those who use the work.
+adopterNouns :: Text
+adopterNouns =
+  "users|teams|projects|validators|apps|dapps|applications|companies|organi[sz]ations"
+    <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators"
 
 -- | A linked name that uses the work, read right after the link: "[Acme
 -- Pay](...) uses the SDK", "Acme Pay (https://acme.io) is running it";
