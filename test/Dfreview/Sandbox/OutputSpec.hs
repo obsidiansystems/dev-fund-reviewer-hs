@@ -160,6 +160,29 @@ spec = describe "Dfreview.Sandbox.Output" $ do
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
+  it "names a refused host after the error that the log of a failed fetch shows, and as the cause when the log has only warnings" $ do
+    let refused logText = classify Offline (phase 101 logText){phaseRefused = ["telemetry.example.com"]} Nothing
+        warned = "warning: spurious network error (3 tries remaining): [35] SSL connect error (TLS connect error)"
+        failure = "error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`"
+    refused (warned <> "\n" <> failure)
+      `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused telemetry.example.com")
+    refused warned `shouldBe` (Unverified, "the fetch needed telemetry.example.com, which is not an approved package source")
+
+  it "quotes the error of a failed sbt, Gradle or Yarn fetch, not the total that the tool prints after it"
+    $ forM_
+      [ ("[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0", "[error] Total time: 3 s, completed Nov 17, 2026, 10:00:00 AM")
+      , ("Execution failed for task ':compileJava'.", "BUILD FAILED in 1s")
+      , ("➤ YN0035: │ left-pad@npm:1.3.0: The remote server failed to provide the requested resource", "➤ YN0000: └ Completed in 2s 34ms\n➤ YN0000: · Failed with errors in 2s 51ms")
+      ]
+    $ \(failure, total) ->
+      classify Offline (phase 1 (failure <> "\n" <> total)){phaseRefused = ["repo.example.com"]} Nothing
+        `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused repo.example.com")
+
+  it "says that a tool ran out of memory during the fetch, and names the host that the proxy refused after that" $ do
+    let compiling = "[warn] In the last 10 seconds, 9.73 (99.1%) were spent in GC. [Heap: 0.00GB free of 2.00GB, max 2.00GB]\nAborting due to java.lang.OutOfMemoryError: Java heap space\n#\n# A fatal error has been detected by the Java Runtime Environment:"
+    classify Offline (phase 134 compiling){phaseRefused = ["http://metadata.example.com"]} Nothing
+      `shouldBe` (Unverified, "a tool ran out of memory during the fetch: Aborting due to java.lang.OutOfMemoryError: Java heap space; the proxy refused http://metadata.example.com")
+
   it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
     let compiled = phase 1 "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE"
     classify Offline compiled Nothing
@@ -246,9 +269,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
     fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
 
-  it "passes a fetch that ended well although a host was refused on the way" $ do
+  it "passes a fetch that ended well although a host was refused on the way, and says why nothing ran after it" $ do
     let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
-    fst (classify Offline fetched Nothing) `shouldBe` Pass
+    classify Offline fetched Nothing `shouldBe` (Pass, "the project has no build or test command that the review runs")
 
   it "passes a run whose tests passed" $ do
     let fetch = phase 0 "ok"
@@ -493,12 +516,25 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "passes a run that ended well, though docker reports a memory kill in it" $
       fst (killed 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
 
-    it "takes a memory kill from docker's report, not from the exit code or the log" $ do
+    it "takes a memory kill from docker's report, not from the exit code or the word Killed" $ do
       fst (ended 0 "allocator: out of memory, as the test expects\ntest result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
       killed 137 "Killed" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly: Killed")
-      ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
+
+    it "says that a tool ran out of memory when the tool says so, unless a compiler rejected the code" $ do
+      let heapFull = "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
+          rejected = "src/a.ts(1,1): error TS1005: ';' expected."
+      forM_ [heapFull, "java.lang.OutOfMemoryError: Java heap space", "fork/exec /go/pkg/tool/linux_amd64/compile: cannot allocate memory", "bash: fork: Cannot allocate memory"] $ \line ->
+        ended 134 line `shouldBe` (Unverified, "a tool ran out of memory during the run: " <> line)
+      -- the build's memory comes before the node that the tests after it lacked
+      ended 1 (heapFull <> "\n[dfreview] build exited 134\n  ● ledger › submits\n\n    connect ECONNREFUSED 127.0.0.1:3975\n\nTests:       1 failed, 1 passed, 2 total")
+        `shouldBe` (Unverified, "a tool ran out of memory during the run: " <> heapFull)
+      ended 1 (heapFull <> "\n" <> rejected) `shouldBe` (Fail, "the delivered code did not compile: " <> rejected)
+
+    it "does not say so of a JVM that could start no more threads, since the limit of processes gives that error too" $ do
+      let noThread = "java.lang.OutOfMemoryError: unable to create native thread: possibly out of memory or process/resource limits reached"
+      ended 1 noThread `shouldBe` (Unverified, "the run's command did not end cleanly: " <> noThread)
 
     it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
       ended 1 "connecting to localhost:5012\nconnection refused"
@@ -576,20 +612,22 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (endedOn Localnet 101 noScan) `shouldBe` Fail
       fst (endedOn Localnet 101 "failures:\n---- holdings stdout ----\nread 2 holdings from http://scan.localhost:4000\nno participant answered at localhost:6865: connection refused\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored") `shouldBe` Unverified
 
-    it "cannot verify go packages that each stopped when they found no Docker" $ do
-      let fatal = "{\"level\":\"fatal\",\"error\":\"dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}"
-          noDocker =
-            T.unlines
-              [ "ok  \texample.com/go-daml/pkg/codec\t0.012s"
-              , fatal
-              , "FAIL\texample.com/go-daml/pkg/service/admin\t0.039s"
-              , fatal
-              , "FAIL\texample.com/go-daml/pkg/service/topology\t0.041s"
-              , "FAIL"
-              ]
-      map (ended 1) [noDocker, "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\n" <> noDocker]
-        `shouldBe` replicate 2 (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal <> "; each package that failed with no failed test counts as one: example.com/go-daml/pkg/service/admin and example.com/go-daml/pkg/service/topology")
-      snd (killed 1 noDocker) `shouldSatisfy` T.isSuffixOf "example.com/go-daml/pkg/service/topology; docker killed a process of the run for its memory"
+    it "cannot verify go packages that each stopped when they found no Docker, and says that it was before their first test only where the log shows it" $ do
+      let codec = "ok  \texample.com/x/codec\t0.012s\n"
+          verboseCodec = "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\n" <> codec
+          needing said = (Unverified, "the project's own tests need Docker, which the test environment does not provide; " <> said)
+      ended 1 (noDocker "admin" <> verboseCodec) `shouldBe` needing "1 package stopped before its first test: example.com/x/admin"
+      ended 1 (verboseCodec <> foldMap noDocker ["admin", "ledger", "topology", "wallet"])
+        `shouldBe` needing "4 packages stopped before their first test: example.com/x/admin, example.com/x/ledger, example.com/x/topology and 1 more"
+      -- a log without -v gives the start of no test, and in the other one a test of the package had started
+      forM_ [codec, verboseCodec <> "=== RUN   TestAdmin\n"] $ \printed ->
+        ended 1 (printed <> noDocker "admin") `shouldBe` needing "1 package stopped with no failed test: example.com/x/admin"
+      ended 1 (verboseCodec <> "=== RUN   TestAdmin\n" <> noDocker "admin" <> noDocker "ledger")
+        `shouldBe` needing "2 packages stopped with no failed test: example.com/x/admin and example.com/x/ledger"
+      -- beside a failed test of another package that needed Docker too
+      ended 1 ("=== RUN   TestPing\n    ping_test.go:9: Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n--- FAIL: TestPing (0.00s)\nFAIL\nFAIL\texample.com/x/ping\t0.014s\n" <> noDocker "admin")
+        `shouldBe` needing "1 package stopped before its first test: example.com/x/admin"
+      snd (killed 1 (noDocker "admin")) `shouldSatisfy` T.isSuffixOf "example.com/x/admin; docker killed a process of the run for its memory"
 
     it "names the first three go packages that failed with no failed test, and none whose own test failed" $ do
       let failing = ["--- FAIL: TestTwo (0.00s)", "    two_test.go:9: got 1, want 2", "FAIL", "FAIL\texample.com/x/codec\t0.014s"]
@@ -1005,6 +1043,21 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 1 (failing "AssertionError: expected Error: connect ECONNREFUSED 127.0.0.1:3975 to be null")) `shouldBe` Unverified
       fst (ended 1 (failing "AssertionError: expected 'http://localhost:3975' to be 'http://localhost:2975'")) `shouldBe` Fail
 
+  describe "recordedCounts" $ do
+    let counted = recorded . phase 1
+        recorded run = recordedCounts (snd (classify Offline (phase 0 "ok") (Just run))) run
+        passing = "=== RUN   TestCodec\n--- PASS: TestCodec (0.00s)\nok  \texample.com/x/codec\t0.012s\n"
+        failing = "=== RUN   TestPing\n    ping_test.go:9: Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n--- FAIL: TestPing (0.00s)\nFAIL\nFAIL\texample.com/x/ping\t0.014s\n"
+
+    it "counts no go package that stopped for want of Docker among the failed tests, and gives no counts when the log has no other" $ do
+      counted (passing <> noDocker "admin" <> noDocker "ledger") `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 0, testsSkipped = 0, testsPrintedSkip = 0}
+      counted (failing <> noDocker "admin") `shouldBe` Just TestCounts{testsPassed = 0, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+      counted (noDocker "admin") `shouldBe` Nothing
+
+    it "counts a go package that stopped for a reason of its own as one failed test" $
+      counted (passing <> "panic: open testdata/ledger.json: no such file or directory\nFAIL\texample.com/x/admin\t0.039s\n")
+        `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
 
@@ -1057,6 +1110,13 @@ checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:m
 refusedJdk :: Text -> Text
 refusedJdk range =
   "[ERROR] Detected JDK /nix/store/gg0wn4a2sg7l0s2jd9jh8haqrgn4avnh-openjdk-headless-17.0.20.1+1/lib/openjdk is version 17.0.20-1 which is not in the allowed range " <> range <> "."
+
+-- | What @go test@ prints of a package that stopped when it found no Docker.
+noDocker :: Text -> Text
+noDocker package =
+  "{\"level\":\"fatal\",\"error\":\"dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}\nFAIL\texample.com/x/"
+    <> package
+    <> "\t0.039s\n"
 
 -- | What a Java client says when nothing answers at the port of a node.
 nodeRefused :: Text

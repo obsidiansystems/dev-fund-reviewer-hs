@@ -125,6 +125,7 @@ checks state =
   StaticAnalysisArtifact
     { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextEarlier = [], contextOthers = [], contextTargets = []}
     , checksUnlinked = []
+    , checksUnlinkedCommenters = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
@@ -529,6 +530,10 @@ spec = do
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "
 
+    it "says of a run that passed with its fetch that nothing was built or tested, and why" $
+      withRun runRecord{recordCommand = "npm install", recordDetail = "the project has no build or test command that the review runs", recordNetwork = PackageSources, recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf "`npm install` on `example/repo` at `0123456789ab`, in the step that fetches its dependencies, with access to approved package sources only: exit 0, nothing was built or tested; the project has no build or test command that the review runs. Log: "
+
     it "says why a run failed after its exit and counts, though its command exited 0" $
       withRun runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/a.test.ts(34,7): error TS2722", recordTests = Just TestCounts{testsPassed = 5, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}}
         `shouldSatisfy` T.isInfixOf "with no network: exit 0, 5 passed, 1 skipped; failed: the delivered code did not compile: src/a.test.ts\\(34,7\\): error TS2722. Log: "
@@ -712,7 +717,7 @@ spec = do
       championless (review Open verdicts)
         `shouldSatisfy` T.isInfixOf " A listed reviewer can continue the review without these with `/verify`.\n"
 
-    it "says that no report was found, how a listed reviewer has a shorter comment read, and names no account, when nobody posted one" $ do
+    it "says that no report was found, how a listed reviewer has a shorter comment read, and names no account, when nobody posted one or a comment with a link" $ do
       unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
       unread []
         `shouldSatisfy` T.isInfixOf
@@ -720,6 +725,38 @@ spec = do
           \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
       checkPublish 12 [] (unread []) Nothing `shouldBe` []
+
+    it "names the accounts not linked to the grant whose comments with a link it did not read, five at most and how many more, with no mention, and none beside a report by such an account" $ do
+      let commented reporters accounts =
+            let unreported = unreadReview reporters
+             in wholeComment unreported{reviewChecks = (reviewChecks unreported){checksUnlinkedCommenters = accounts}} (rechecked verdicts)
+      commented [] ["outsider"]
+        `shouldSatisfy` T.isInfixOf
+          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. \
+          \The review did not read what `outsider` posted with a link, because this account is not linked to the grant. When a comment with a link is the delivery, \
+          \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
+      commented [] ["outsider", "other"]
+        `shouldSatisfy` T.isInfixOf " what `outsider` and `other` posted with a link, because these accounts are not linked to the grant. "
+      commented [] ["one", "two", "three", "four", "five", "six", "seven"]
+        `shouldSatisfy` T.isInfixOf " what `one`, `two`, `three`, `four`, `five` and 2 more posted with a link, "
+      commented ["outsider"] ["outsider", "other"] `shouldBe` unread ["outsider"]
+      checkPublish 12 [] (commented [] ["outsider", "other"]) Nothing `shouldBe` []
+
+    it "says of a listed reviewer and a champion who posted a comment with a link that /verify links neither, and where the account of one who delivered is named" $ do
+      let unreported = unreadReview []
+          commented accounts = renderComment unreported{reviewStart = start{startReviewers = ["listed"]}, reviewChecks = (reviewChecks unreported){checksUnlinkedCommenters = accounts}} (rechecked verdicts)
+          linking = " and start the review with `/verify @login`."
+          named accounts =
+            linking
+              <> " That command links no listed reviewer and no champion. When the delivery is what "
+              <> accounts
+              <> " posted with a link, Foundation staff name the account for this grant in `.github/dev-fund-reviewer/grantees.yml` first, under the grant's merged proposal, which this issue has to name.\n"
+      commented ["listed"] `shouldSatisfy` T.isInfixOf (named "`listed`")
+      commented ["listed"] `shouldSatisfy` T.isInfixOf "there is no evidence to check yet. When a comment with a link is the delivery, "
+      commented ["listed", "outsider", "champ-one"] `shouldSatisfy` T.isInfixOf (named "`listed` and `champ-one`")
+      commented ["listed", "outsider"] `shouldSatisfy` T.isInfixOf " what `outsider` posted with a link, because this account is not linked to the grant. "
+      commented ["outsider"] `shouldSatisfy` T.isInfixOf (linking <> "\n")
+      checkPublish 12 [] (withState (emptyState 12) (commented ["listed", "champ-one"])) Nothing `shouldBe` []
 
     it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
       let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]

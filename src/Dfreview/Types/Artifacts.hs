@@ -81,6 +81,11 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
   -- ^ With no delivery report of the grantee set, the accounts outside the
   -- grant that posted one, which a listed reviewer can link. The review
   -- reads none of it.
+  , checksUnlinkedCommenters :: [Text]
+  -- ^ With nothing read as the delivery, the accounts not linked to the
+  -- grant that posted a comment with a link, the newest comment first. The
+  -- review reads none of it, and names them only when 'checksUnlinked' is
+  -- empty.
   , checksChecklist :: Checklist
   -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   , checksChecks :: [Check]
@@ -98,8 +103,14 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
 instance ToJSON StaticAnalysisArtifact where toJSON = genericToJSON (recordOptions "checks")
 
 -- | A file written by an older build, which the eval may read from a past
--- run folder, has no @unlinked@ or @unread@; it reads as one with none.
-instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks") . emptyWhenMissing "unlinked" . emptyWhenMissing "unread"
+-- run folder, has no @unlinked@, @unlinkedCommenters@ or @unread@; it reads
+-- as one with none.
+instance FromJSON StaticAnalysisArtifact where
+  parseJSON =
+    genericParseJSON (recordOptions "checks")
+      . emptyWhenMissing "unlinked"
+      . emptyWhenMissing "unlinkedCommenters"
+      . emptyWhenMissing "unread"
 
 -- | A delivered repository whose code the checks could not read, and why.
 data UnreadRepo = UnreadRepo

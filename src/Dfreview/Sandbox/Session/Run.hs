@@ -95,7 +95,8 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 -- folder or log could not be written, or that the session's end or limits
 -- left no room for, is not run. A run with no test command stops after
 -- phase 1. A run that asked for a LocalNet runs its phase 2 on the LocalNet
--- given, and any other run with no network.
+-- given, and any other run with no network. The record gives the network of
+-- the phase that ran last.
 --
 -- All runs share the session's disk, so a run's folder is removed when the
 -- run ends, also when it throws. Nothing needs it later: the logs are in
@@ -138,8 +139,8 @@ oneRun open localnet run
                     , recordDetail = detail
                     , recordExit = phaseExit final
                     , recordTimedOut = phaseTimedOut final
-                    , recordNetwork = reach
-                    , recordTests = testCounts (phaseLog final)
+                    , recordNetwork = maybe PackageSources (const reach) test
+                    , recordTests = recordedCounts detail final
                     , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
                     }
   where

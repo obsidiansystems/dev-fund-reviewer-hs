@@ -35,10 +35,11 @@ import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
 import GHC.Generics (Generic)
 
--- | What the build-and-test phase of a run could reach. The fetch phase
--- before it always goes through the proxy to approved package sources.
+-- | What a phase of a run could reach.
 data Network
-  = -- | No network at all.
+  = -- | The approved package sources, through the proxy: every fetch phase.
+    PackageSources
+  | -- | No network at all: a build-and-test phase, unless it is on LocalNet.
     Offline
   | -- | The review's own LocalNet and nothing else.
     Localnet
@@ -47,9 +48,12 @@ data Network
 instance ToJSON Network where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Network where parseJSON = genericParseJSON (enumOptions "" '-')
 
--- | The network a run had, in the comment's words.
+-- | The network that a run had in the phase that it ended in, in the
+-- comment's words. Those of a fetch name the phase too, since the command
+-- named before them is often that of the tests, which then never started.
 networkWords :: Network -> Text
 networkWords = \case
+  PackageSources -> "in the step that fetches its dependencies, with access to approved package sources only"
   Offline -> "with no network"
   Localnet -> "on the review's LocalNet"
 
@@ -180,7 +184,10 @@ data RunRecord = RunRecord
   , recordExit :: Maybe Int
   , recordTimedOut :: Bool
   , recordNetwork :: Network
+  -- ^ What the phase that ran last could reach. A record that an older build
+  -- wrote never has 'PackageSources', also for a run that ended in its fetch.
   , recordTests :: Maybe TestCounts
+  -- ^ What 'Dfreview.Sandbox.Output.recordedCounts' reads in its log.
   , recordLog :: Maybe LogFile
   -- ^ 'Nothing' for a run that never started, or whose log could not be
   -- written.
@@ -191,9 +198,10 @@ instance ToJSON RunRecord where toJSON = genericToJSON (recordOptions "record")
 instance FromJSON RunRecord where parseJSON = genericParseJSON (recordOptions "record")
 
 -- | How a run ended, in the comment's words: its exit, whether its time
--- limit ended it, and its test counts, or that a test command that reported
--- no error printed none. A run's line, the summary of its @RUN_RESULT@ claim
--- and the messages to the model use these words.
+-- limit ended it, and its test counts. With no counts, a run that reported no
+-- error says that it built and tested nothing, if it ended with its fetch, or
+-- that its test command printed none. A run's line, the summary of its
+-- @RUN_RESULT@ claim and the messages to the model use these words.
 runText :: RunRecord -> Text
 runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
   where
@@ -203,7 +211,9 @@ runText record = end <> (if recordTimedOut record then ", timed out" else "") <>
     counts = case recordTests record of
       Just tests -> ", " <> testWords tests
       Nothing
-        | recordExit record == Just 0, testCommand -> ", no test was counted"
+        | recordExit record /= Just 0 -> ""
+        | recordNetwork record == PackageSources -> ", nothing was built or tested"
+        | testCommand -> ", no test was counted"
         | otherwise -> ""
     -- the exit is that of the last command, where a script or a target stands
     -- in quotes, as in @npm run 'test:e2e'@ or sbt's @'core/test'@

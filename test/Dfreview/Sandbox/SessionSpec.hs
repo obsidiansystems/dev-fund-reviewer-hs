@@ -59,12 +59,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
-  it "starts no phase 2 after a fetch that failed, and goes on with the next run" $ \dir -> do
+  it "starts no phase 2 after a fetch that failed, records the network of that fetch, and goes on with the next run" $ \dir -> do
     (records, calls) <- session dir [container "-a1-fetch" (answer 101 cargoFetchFailed)] [planned "a1" Nothing, planned "a2" Nothing]
     map recordStatus records `shouldBe` [Unverified, Pass]
     map recordExit records `shouldBe` [Just 101, Just 0]
+    map recordNetwork records `shouldBe` [PackageSources, Offline]
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
+
+  it "starts no phase 2 of a run with no test command, and passes it with the network of its fetch" $ \dir -> do
+    (records, calls) <- session dir [] [(planned "a1" Nothing){plannedTest = ""}]
+    map recordStatus records `shouldBe` [Pass]
+    map recordNetwork records `shouldBe` [PackageSources]
+    started calls `shouldBe` ["a1-fetch"]
 
   it "runs nothing under a container runtime that is not gVisor's, and says so for each run" $ \dir -> do
     (records, calls) <- withVariable "DFREVIEW_RUNTIME" "runc" (session dir [] [planned "a1" Nothing, planned "a2" Nothing])
@@ -177,9 +184,9 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
     let denied host = "1797968888.508 10.231.77.1 CONNECT " <> host <> ":443 200 TCP_DENIED 0 131 28 - bump " <> host <> "\n"
         failing suffix host = container suffix (proxyWrote "access.log" (denied host) (answer 1 cargoFetchFailed))
-        needed host = "the fetch needed " <> host <> ", which is not an approved package source"
+        refusedIn host = "the dependencies could not be downloaded: error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`; the proxy refused " <> host
     (records, _) <- session dir [failing "-a1-fetch" "other.example.org", failing "-a2-fetch" "registry.example.org"] [planned "a1" Nothing, planned "a2" Nothing]
-    map recordDetail records `shouldBe` [needed "other.example.org", needed "registry.example.org"]
+    map recordDetail records `shouldBe` map refusedIn ["other.example.org", "registry.example.org"]
 
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
     (commands, calls) <- standIn (container "-a1-test" (ioError (userError "the host's disk is full")) : healthy)

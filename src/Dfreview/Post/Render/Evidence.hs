@@ -2,8 +2,9 @@
 -- what a reviewer needs, what is missing and what the grantee is asked to
 -- add, what the report need not add, why the review stopped or went on, and
 -- how to start it again by editing the report, within the daily run limit.
--- A review that read no report says whether a report by an account not
--- linked to the grant is on the issue.
+-- A review that read no report names the accounts not linked to the grant
+-- that posted one or, if none did, a comment with a link, and says how each
+-- gets linked.
 module Dfreview.Post.Render.Evidence
   ( evidenceSection
   , evidenceState
@@ -15,19 +16,21 @@ module Dfreview.Post.Render.Evidence
   , droppedWords
   ) where
 
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
+import Dfreview.People (listsFile)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf)
 import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
-import Dfreview.Text (code, plural)
+import Dfreview.Text (code, more, plural, upTo)
 import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Claim (VerifiedClaim (..))
@@ -99,18 +102,60 @@ leftToReview review evidence
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
 -- line, with who can link it and how; else that the issue holds no report,
--- and how a shorter comment is read in its place.
+-- whose comments with a link the review did not read, and how such a
+-- comment is read in its place, also one by a listed reviewer or a champion.
 noReportLines :: ReviewData -> [Text]
-noReportLines review = case checksUnlinked (reviewChecks review) of
+noReportLines review = case checksUnlinked checks of
   [] ->
     [ noReportFound
+        <> commentersWords commenters
         <> " When a comment with a link is the delivery, a "
         <> linker
         <> " can link its author to the grant and start the review with `/verify @login`."
+        <> reviewersWords reviewers
     ]
   unlinked -> map (`unlinkedLine` Just linker) unlinked
   where
-    linker = whoCanVerify (startChampions (reviewStart review))
+    checks = reviewChecks review
+    start = reviewStart review
+    champions = startChampions start
+    linker = whoCanVerify champions
+    (reviewers, commenters) = partition reviews (checksUnlinkedCommenters checks)
+    reviews login = isChampion champions login || login `elem` startReviewers start
+
+-- | That the review did not read what these accounts not linked to the grant
+-- posted with a link, as a sentence after another; nothing when there are
+-- none. At most five are named, the last that commented.
+commentersWords :: [Text] -> Text
+commentersWords accounts = case accounts of
+  [] -> ""
+  [_] -> notRead "this account is"
+  _ -> notRead "these accounts are"
+  where
+    notRead who =
+      " The review did not read what "
+        <> postedWords accounts
+        <> ", because "
+        <> who
+        <> " not linked to the grant."
+
+-- | What these accounts posted with a link, with at most five of them named.
+postedWords :: [Text] -> Text
+postedWords accounts = upTo 5 more (map code accounts) <> " posted with a link"
+
+-- | That @/verify \@login@ links none of these listed reviewers and
+-- champions, who posted a comment with a link too, and how the account of
+-- one who delivered is linked, as sentences after another; nothing when
+-- there are none. At most five are named, the last that commented.
+reviewersWords :: [Text] -> Text
+reviewersWords accounts
+  | null accounts = ""
+  | otherwise =
+      " That command links no listed reviewer and no champion. When the delivery is what "
+        <> postedWords accounts
+        <> ", Foundation staff name the account for this grant in "
+        <> code (T.pack (listsFile False "grantees"))
+        <> " first, under the grant's merged proposal, which this issue has to name."
 
 -- | One line per missing item, with what the grantee is asked to add, and
 -- under EC-G2 the criteria that have no evidence.

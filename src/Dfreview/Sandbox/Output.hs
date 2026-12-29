@@ -22,6 +22,7 @@ module Dfreview.Sandbox.Output
   , cleanExit
   , classify
   , localnetNeedOf
+  , recordedCounts
   , notStarted
   ) where
 
@@ -29,18 +30,20 @@ import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Char (isSpace)
 import Data.List (find)
-import Data.Maybe (fromMaybe, isNothing, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
+import Dfreview.Sandbox.Output.Counts.Go (startedTest)
+import Dfreview.Sandbox.Output.Counts.Summary (emptyCounts)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
-import Dfreview.Sandbox.Output.Reports (failedReports)
+import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Plan.Daml (fetchWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Sandbox.Plan.Packages (probeCrate)
-import Dfreview.Text (cut, linesOf, more, sentenceList, upTo)
+import Dfreview.Text (cut, linesOf, more, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import Text.Read (readMaybe)
@@ -112,9 +115,12 @@ errorWord = regexI "\\b(?:error|failed|exception|fatal)\\b"
 missingThing :: Regex
 missingThing = regexI "^\\s*missing\\b"
 
--- | The start of a line in which a runner sums up its tests or its tasks.
+-- | The start of a line in which a tool sums up its tests, its tasks or a step.
 summaryLine :: Regex
-summaryLine = regexI "^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed|passing|failing)|=+\\s|> Task )"
+summaryLine =
+  regexI
+    "^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed|passing|failing)|=+\\s|> Task \
+    \|BUILD FAILED in |\\[error\\] Total time: |➤ YN0000: (?:┌|└|· Failed with errors) )"
 
 -- | The first line where a compiler rejects the project's own source:
 -- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python. It names the
@@ -227,6 +233,18 @@ javaTooOld =
 newerJava :: Text
 newerJava = "(?:" <> T.intercalate "|" [T.pack (show java) | java <- [maximum jdks + 1 .. 99]] <> ")"
 
+-- | The words of a tool that ran out of memory by itself, which docker does
+-- not report: the JVM's, Node's, and what the system answers to a call for
+-- memory that it does not have, as Go or the C library writes it. The JVM's
+-- error for a thread that it could not start has the same name, but the limit
+-- of processes gives it too.
+outOfMemory :: [Regex]
+outOfMemory =
+  [ regex "java\\.lang\\.OutOfMemoryError: (?!unable to create )"
+  , regex "JavaScript heap out of memory"
+  , regex "[Cc]annot allocate memory"
+  ]
+
 -- | The first of some lines that one of the patterns matches and that no
 -- build tool printed as a warning.
 firstError :: [Regex] -> [Text] -> Maybe Text
@@ -282,7 +300,7 @@ classify network fetch test = case test of
     -- phase 1 worked and the plan has no phase 2; a host refused along the
     -- way did not stop it
     | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
-        (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
+        (Pass, "the project has no build or test command that the review runs")
     | otherwise -> fetchFailed fetch
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result
@@ -319,12 +337,15 @@ classify network fetch test = case test of
           -- what stopped the build comes before what the tests that ran
           -- after it lacked
           | Just result <- buildStopped outcome -> result
-          | otherwise ->
-              (Unverified, testsNeedWords <> notProvided logText need <> failedWhole <> memoryKill)
+          | Just named <- stopped -> (Unverified, testsNeedWords <> lacking logText need <> named <> memoryKill)
+          | otherwise -> (Unverified, testsNeedWords <> notProvided logText need <> memoryKill)
       failure = maybe (failLine logText) quoted (ownFailure reports)
-      failedWhole = case packagesFailedWhole counted of
-        [] -> ""
-        packages -> "; each package that failed with no failed test counts as one: " <> upTo 3 more packages
+      failedWhole = fromMaybe "" (naming "each package that failed with no failed test counts as one")
+      stopped = naming (stoppedWords (length packages) logText (map fst reports))
+      -- the go packages that failed with no failed test, if there are any,
+      -- after what is said of them
+      naming what = "; " <> what <> ": " <> upTo 3 more packages <$ guard (not (null packages))
+      packages = packagesFailedWhole counted
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
@@ -359,6 +380,19 @@ testsNeedWords = "the project's own tests need "
 localnetNeedOf :: Text -> Maybe Text
 localnetNeedOf detail = find (\need -> (testsNeedWords <> need) `T.isPrefixOf` detail) localnetNeeds
 
+-- | The test counts that a run's record gives, by the run's detail as
+-- 'classify' writes it and the phase that ran last. A go package that
+-- stopped for want of what the test environment does not provide failed no
+-- test, so it is not among the failed ones then, though 'countsOf' has it
+-- there. A log that counts nothing else gives no counts.
+recordedCounts :: Text -> PhaseOutcome -> Maybe TestCounts
+recordedCounts detail outcome
+  | testsNeedWords `T.isPrefixOf` detail = mfilter (/= emptyCounts) (withoutPackages <$> countsOf counted)
+  | otherwise = countsOf counted
+  where
+    counted = counting (phaseLog outcome)
+    withoutPackages counts = counts{testsFailed = testsFailed counts - length (packagesFailedWhole counted)}
+
 -- | The exits of @docker run@ that can mean the container never started:
 -- 125 when docker could not create or start it, and 126 or 127 when the
 -- error says that a file could not be run or is not there. A command that
@@ -389,21 +423,25 @@ notStarted exit startedAt logText = do
 -- it while they fetch, and only once they have what it needs: a host the
 -- proxy refused does not excuse a compiler's error, though the words name
 -- it too. No other plan compiles the delivered code there, so no other
--- compiler's error is read.
+-- compiler's error is read. A refused host is the cause only when the log
+-- shows no error, since a tool can go on without a host that it asked for.
 fetchFailed :: PhaseOutcome -> (Status, Text)
 fetchFailed fetch
   | Just (status, cause) <- stopped =
-      (status, cause <> maybe "" ("; the proxy refused " <>) hosts)
-  | Just names <- hosts =
+      (status, cause <> refused)
+  | Just names <- hosts
+  , isNothing (firstError [errorWord] (linesOf logText)) =
       (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
   | otherwise =
-      (Unverified, "the dependencies could not be downloaded: " <> failLine (shownLog fetch))
+      (Unverified, "the dependencies could not be downloaded: " <> failLine logText <> refused)
   where
+    logText = shownLog fetch
     -- what stopped the fetch, when it was more than a failed download
     stopped =
       timeOrTool "the fetch" fetch
         <|> diskFilled "the fetch" fetch
         <|> memoryOrCompiler "the fetch" (firstError jvmErrors . linesOf) fetch
+    refused = maybe "" ("; the proxy refused " <>) hosts
     -- the hosts the proxy refused, if it refused any
     hosts = case phaseRefused fetch of
       [] -> Nothing
@@ -480,6 +518,8 @@ tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 -- newer toolchain that the image does not have, for a DAR that the
 -- repository does not hold, or for delivered code that does not compile, by
 -- the line of the compiler's error that the given function finds in the log.
+-- Docker's word on the memory comes first and a tool's own comes last: a log
+-- can say anything, so its words on memory excuse no compiler's error.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
@@ -492,6 +532,8 @@ memoryOrCompiler phase compilerError outcome
       Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository" <> mayFetch dar)
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
+  | Just line <- firstError outOfMemory (linesOf logText) =
+      Just (Unverified, "a tool ran out of memory during " <> phase <> ": " <> quoted line)
   | otherwise = Nothing
   where
     logText = shownLog outcome
@@ -517,15 +559,35 @@ shownLog :: PhaseOutcome -> Text
 shownLog = clean . phaseLog
 
 -- | The words for a need that the test environment does not meet, and the
--- line of the given log that shows it. The node that a run with a sandbox of
--- its own did not reach is that sandbox.
+-- line of the given log that shows it.
 notProvided :: Text -> Need -> Text
-notProvided logText need = needWhat need <> lacked <> quoted (needLine need)
+notProvided logText need = lacking logText need <> ": " <> quoted (needLine need)
+
+-- | The same words without the line. The node that a run with a sandbox of
+-- its own did not reach is that sandbox.
+lacking :: Text -> Need -> Text
+lacking logText need = what <> lacked
   where
+    what = needWhat need
     lacked
-      | hadSandbox logText && needWhat need `elem` localnetNeeds =
-          ", and the sandbox that the review started for the scripts stopped answering: "
-      | otherwise = ", which the test environment does not provide: "
+      | hadSandbox logText && what `elem` localnetNeeds =
+          ", and the sandbox that the review started for the scripts stopped answering"
+      | otherwise = ", which the test environment does not provide"
+
+-- | What a run says of its go packages that failed with no failed test, by
+-- their number, when they stopped for want of what the test environment does
+-- not provide. That it was before their first test shows only in a log that
+-- gives the start of the other tests, as that of @go test -v@ does.
+stoppedWords :: Int -> Text -> [Report] -> Text
+stoppedWords n logText reports
+  | started (linesOf logText) && not (any (started . reportLines) whole) =
+      stopped <> "before " <> (if n == 1 then "its" else "their") <> " first test"
+  | otherwise = stopped <> "with no failed test"
+  where
+    stopped = plural n "package" <> " stopped "
+    -- the report of such a package is the one with no test's name
+    whole = filter (isNothing . reportName) reports
+    started = any (isJust . startedTest)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
 -- it and the path in 'refusedJdk', and cut at 200 characters.

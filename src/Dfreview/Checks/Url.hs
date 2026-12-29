@@ -32,10 +32,12 @@ module Dfreview.Checks.Url
   , bareUrlPattern
   , shortPulls
   , shortPullOf
+  , threadOf
   ) where
 
 import Data.Char (isHexDigit)
 import Data.Either (fromRight)
+import Data.Foldable (asum)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -58,17 +60,29 @@ shortPulls = allMatches shortPullPattern
 shortPullPattern :: Regex
 shortPullPattern = regex "(?<![\\w/.@-])[\\w.-]+/[\\w.-]+#\\d+\\b"
 
--- | The short form, in lower case, of the pull request or the issue on GitHub
--- whose page an address opens, or whose changes when it ends in @.diff@;
--- 'Nothing' for any other address.
+-- | The short form, in lower case, of the pull request or the issue that
+-- 'threadOf' gives.
 shortPullOf :: Text -> Maybe Text
-shortPullOf url = case classifyLink (fromMaybe page (T.stripSuffix ".diff" page)) of
-  LinkPull repo number -> Just (short repo number)
-  LinkIssue repo number -> Just (short repo number)
+shortPullOf url = do
+  (repo, number) <- threadOf url
+  pure (T.toLower repo <> "#" <> T.pack (show number))
+
+-- | How the address of a pull request ends when GitHub answers with its
+-- changes as text.
+changesEndings :: [Text]
+changesEndings = [".diff", ".patch"]
+
+-- | The repository and the number of the pull request or the issue on GitHub
+-- whose page an address opens, or whose changes when it ends in one of
+-- 'changesEndings'; 'Nothing' for any other address.
+threadOf :: Text -> Maybe (Text, Int)
+threadOf url = case classifyLink (fromMaybe page (asum (map (`T.stripSuffix` page) changesEndings))) of
+  LinkPull repo number -> Just (repo, number)
+  LinkIssue repo number -> Just (repo, number)
   _ -> Nothing
   where
-    page = withoutSection url
-    short repo number = T.toLower repo <> "#" <> T.pack (show number)
+    -- without the query too, such as the ?full_index=1 of a pull request's changes
+    page = T.takeWhile (/= '?') (withoutSection url)
 
 -- | The kinds of address a delivery report cites, with the parts a check
 -- reads from them.
