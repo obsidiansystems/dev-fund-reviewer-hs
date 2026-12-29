@@ -621,7 +621,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     let paths = Set.fromList ["README.md", "api/go.mod", "api/sub/go.mod", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml", "lib/package.json", "tools/cli/Cargo.toml", "web/package.json", "web/package-lock.json"]
     projectFolders paths `shouldBe` ["api", "web", "api2/site"]
     folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml"]
-    [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
+    [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml", "ledger.cabal"]] `shouldBe` [[], [], [], []]
 
   it "takes a folder with a cabal.project or a package's .cabal file for a Cabal project when the root holds none, and reads these files, the root's too" $ do
     let found root = (projectFolders paths, folderFiles paths, foldersNotBuilt [] paths)
