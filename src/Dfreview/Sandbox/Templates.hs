@@ -17,6 +17,7 @@ module Dfreview.Sandbox.Templates
   , definesTarget
   , checkLocalnet
   , localnetExports
+  , maxVariables
   ) where
 
 import Data.Char (isAlphaNum, isAsciiUpper, isDigit)
@@ -176,6 +177,10 @@ checkLocalnet template localnet
       Left "the scripts of a Daml package run on a Canton sandbox of their own, not on LocalNet"
   | otherwise = Right ()
 
+-- | The most variables of its own that one run sets.
+maxVariables :: Int
+maxVariables = 12
+
 -- | The commands that give variables of a run's own the values of
 -- LocalNet: @export LEDGER_HOST=\"$LOCALNET_APP_PROVIDER_GRPC_URL\"@. A
 -- project's tests often read a node's address, a party or a token from
@@ -184,7 +189,7 @@ checkLocalnet template localnet
 -- variable name that is not one the run's own tools depend on.
 localnetExports :: [(Text, Text)] -> Either Text [Text]
 localnetExports pairs
-  | length pairs > 12 = Left "a run sets at most 12 variables"
+  | length pairs > maxVariables = Left ("a run sets at most " <> T.pack (show maxVariables) <> " variables")
   | otherwise = mapM export pairs
   where
     export (name, source)

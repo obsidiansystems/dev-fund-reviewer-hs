@@ -8,7 +8,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict, usesAsSetting)
+import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, settingsRead, undocumented, unreadVerdict, usesAsSetting)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.StandIn (commentAddress)
@@ -86,6 +86,42 @@ spec = do
     it "leaves out a name the report sets for a toolchain" $
       checksOf [(sdk, [configFile])] "CARGO_TARGET_DIR" `shouldReturn` []
   describe "settingNames" settingNamesSpec
+  describe "settingsRead" $ do
+    it "gives each name a program reads from the environment once, in the order of the text, and none that a toolchain or every program has" $
+      settingsRead "let url = env::var(\"LEDGER_URL\")?;\nlet dir = env::var(\"CARGO_MANIFEST_DIR\")?;\nlet home = env::var(\"HOME\")?;\nlet party = env::var(\"LEDGER_PARTY\")?;\nlet again = env::var(\"LEDGER_URL\")?;\n"
+        `shouldBe` ["LEDGER_URL", "LEDGER_PARTY"]
+    it "gives a name that a program hands to a function of its own for the environment, and none that such a function sets" $ do
+      settingsRead "fn env(key: &str) -> Result<String> {\n    std::env::var(key)\n}\nlet url = env(\"LEDGER_URL\")?;\nlet party = env(\n    \"LEDGER_PARTY\")?;" `shouldBe` ["LEDGER_URL", "LEDGER_PARTY"]
+      concatMap settingsRead ["requireEnv('LEDGER_URL')", "mustGetenv(\"LEDGER_PARTY\")", "env_or(\"LEDGER_PORT\", 80)"] `shouldBe` ["LEDGER_URL", "LEDGER_PARTY", "LEDGER_PORT"]
+      concatMap settingsRead ["monkeypatch.setenv(\"LEDGER_URL\", url)", "unsetEnv('LEDGER_URL')", "envelope(\"ledger\")", "required(\"LEDGER_URL\")"] `shouldBe` []
+    it "gives a name that Scala, Haskell and dotenvy in Rust look up, and none that is given to a word which only runs over the letters env" $ do
+      map settingsRead ["sys.env.get(\"LEDGER_URL\")", "sys.env.getOrElse(\"LEDGER_URL\", url)", "url <- lookupEnv \"LEDGER_URL\"", "dotenvy::var(\"LEDGER_URL\")?"] `shouldBe` replicate 4 ["LEDGER_URL"]
+      concatMap settingsRead ["setEnv \"LEDGER_URL\" url", "envelope(\"TRANSFER\")", "tokenValue(\"USDC\")"] `shouldBe` []
+    it "gives no name that a program only sets or takes away, for itself or for one that it starts, and still one that it reads beside that" $ do
+      concatMap
+        settingsRead
+        [ "process.env.LEDGER_URL = url;\ndelete process.env.LEDGER_URL;"
+        , "process.env['LEDGER_URL'] = url;"
+        , "Bun.env.LEDGER_URL = url;"
+        , "import.meta.env.LEDGER_URL = url;"
+        , "os.environ[\"LEDGER_URL\"] = url\ndel os.environ[\"LEDGER_URL\"]"
+        , "monkeypatch.delenv(\"LEDGER_URL\")"
+        , "os.putenv(\"LEDGER_URL\", url)"
+        , "vi.stubEnv('LEDGER_URL', url);"
+        , "container.with_env(\"LEDGER_URL\", url)"
+        , "Command::new(\"pay\")\n    .env(\"LEDGER_URL\", url)\n    .env_remove(\"LEDGER_PARTY\")"
+        ]
+        `shouldBe` []
+      map
+        settingsRead
+        [ "process.env.LEDGER_URL = process.env.LEDGER_URL ?? url;"
+        , "if (process.env.LEDGER_URL === url) {"
+        , "process.env.LEDGER_URL ||= url;"
+        , "val url = sys.env(\"LEDGER_URL\")"
+        , "Command::new(\"pay\").env(\"URL\", env::var(\"LEDGER_URL\")?)"
+        , "settingFromEnv(\"LEDGER_URL\")"
+        ]
+        `shouldBe` replicate 6 ["LEDGER_URL"]
   describe "assignedNames" $
     it "reads from a delivery report only the names it gives a value, not a constant it names in a code span" $
       assignedNames "Set `CANTON_TEST_REQUIRE_LIVE=1` and the suites fail instead of skipping. A bump changes the `PACKAGE_ID` constant.\n"

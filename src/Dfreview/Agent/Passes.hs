@@ -24,7 +24,7 @@ module Dfreview.Agent.Passes
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
@@ -32,6 +32,7 @@ import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
+import Dfreview.Agent.RunSettings (deliveredSettings)
 import Dfreview.Agent.State (AgentState (..), addQuotedPages)
 import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader, readingOrigin)
 import Dfreview.Agent.Tools.Decide (finishClaimsTool, finishTool, recordClaimTool, requestRunTool)
@@ -47,7 +48,7 @@ import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Evidence (EvidenceMap (..), MapStatus (..), Mapping (..), claimsNamed)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..), contextRepos)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords, runText)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims.Common (hasLog)
@@ -101,8 +102,11 @@ investigatePass
 investigatePass root model budget caps transcript found state
   | null (criteriaOf state) = pure Nothing
   | otherwise = do
-      pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst found (agentFacts state))
+      settings <- deliveredSettings (agentSources state) (contextRepos (factsContext facts))
+      pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst found settings facts)
       Just <$> runPass model budget pass (addQuotedPages (foldMap evidenceMapClaims found) state)
+  where
+    facts = agentFacts state
 
 -- | The pass that reads the runs; 'Nothing' when no run was asked for and
 -- none has a record, or there is no item to judge.
@@ -142,15 +146,16 @@ refutePass root model budget caps transcript queued state
 -- The first messages -------------------------------------------------
 
 -- | The investigation's message: the items to judge, where they come from,
--- and what the evidence check found for each.
-investigateFirst :: Maybe EvidenceMap -> Facts -> Text
-investigateFirst found facts =
+-- what the evidence check found for each, and what 'deliveredSettings' says.
+investigateFirst :: Maybe EvidenceMap -> Maybe Text -> Facts -> Text
+investigateFirst found settings facts =
   T.unlines
     ( [ issueHeader context
       , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
       , sourceOf spec
       ]
         <> maybe [] (foundLines facts) found
+        <> maybeToList settings
         <> ["Start with read_milestone and get_code_checks."]
     )
   where

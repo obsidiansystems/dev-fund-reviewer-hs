@@ -5,7 +5,7 @@
 -- indentation, and its statements by the lines at its body's first
 -- indentation. Nothing is parsed. A name that a test hands to a function
 -- of its file which reads it counts as read by the test.
-module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict) where
+module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict, variableName) where
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (find, isSuffixOf, partition)
@@ -317,8 +317,8 @@ envRead =
     , -- Node and Bun, by field and by index
       "\\b(?:process|Bun)\\.env\\??\\." <> name
     , "\\b(?:process|Bun)\\.env(?:\\?\\.)?\\[\\s*['\"`]" <> name <> "['\"`]\\s*\\]"
-    , -- Vite
-      "\\bimport\\.meta\\.env\\." <> name
+    , -- Vite, but for its own names
+      "\\bimport\\.meta\\.env\\.(?!(?:" <> viteNames <> ")\\b)" <> name
     , -- Python, by index or by a call
       "\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]" <> name <> "['\"]"
     , -- Go
@@ -328,6 +328,10 @@ envRead =
     ]
   where
     name = variableName
+
+-- | The names that Vite itself sets in @import.meta.env@, as a pattern.
+viteNames :: Text
+viteNames = "BASE_URL|MODE|DEV|PROD|SSR"
 
 -- | The name of an environment variable, as a group of a pattern.
 variableName :: Text

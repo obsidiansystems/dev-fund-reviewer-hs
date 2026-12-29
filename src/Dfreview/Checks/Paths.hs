@@ -13,6 +13,7 @@ module Dfreview.Checks.Paths
   , licenseFiles
   , isReadme
   , isCodePath
+  , programFile
   , containerFile
   , testPath
   , libraryName

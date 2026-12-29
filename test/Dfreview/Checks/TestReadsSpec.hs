@@ -14,8 +14,8 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = do
   describe "envNames" $
-    it "gives the name of each form in which Rust, Node, Bun, Vite, Python and Go read a variable, and none for a name put together at run time or a value looked for in a variable" $
-      envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 \"MAINNET\" in os.environ[\"V_10\"] \"TESTNET\" in os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") \"V_15\" not in os.environ \"V_16\" in os.environ process.env[prefix + \"V_17\"]"
+    it "gives the name of each form in which Rust, Node, Bun, Vite, Python and Go read a variable, and none for one that Vite itself sets, a name put together at run time or a value looked for in a variable" $
+      envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 import.meta.env.BASE_URL import.meta.env.MODE import.meta.env.DEV import.meta.env.PROD import.meta.env.SSR \"MAINNET\" in os.environ[\"V_10\"] \"TESTNET\" in os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") \"V_15\" not in os.environ \"V_16\" in os.environ process.env[prefix + \"V_17\"]"
         `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 16 :: Int]]
   describe "skippingTests" skippingSpec
   describe "testsVerdict" $ do

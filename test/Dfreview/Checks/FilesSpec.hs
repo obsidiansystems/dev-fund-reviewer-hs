@@ -11,7 +11,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
 import Dfreview.Checks.Input (CheckInput (..), targetUrl)
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, linkedPlace, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels, pathNames, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFiles, linkedPlace, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels, pathNames, programFile, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
@@ -105,6 +105,10 @@ spec = do
         `shouldBe` ["crates/token/examples/transfer.rs", "Examples/live.ts", "example/run.sh"]
       let programs = ["pay.go", "pay.py", "pay.js", "pay.mjs", "pay.cts", "pay.jsx", "pay.tsx", "Pay.java", "Pay.kt", "Pay.scala", "Pay.cs", "Pay.hs"]
       filter (isCodePath . ("examples/" <>)) (programs <> ["pay.json", "pay.toml", "pay.css"]) `shouldBe` programs
+  describe "programFile" $
+    it "takes a source file by its ending, whatever its case, and not a document, a data file or an archive" $
+      map (matches programFile) ["tests/live.rs", "tests/Live.TSX", "tests/statement.pdf", "tests/ledger.json", "tests/ledger.dar"]
+        `shouldBe` [True, True, False, False, False]
   describe "containerFile" $
     it "takes a compose file and a Dockerfile, bare or with a suffix, which set a setting or pass it on, and not the code that reads it, even in a file or folder named compose or docker" $
       map (matches containerFile) ["docker/docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", "Dockerfile", "docker/Dockerfile.dashboard", "app.Dockerfile", "packages/dashboard/src/config.ts", "scripts/start-localnet.sh", "src/compose.js", "src/docker/run.ts"]

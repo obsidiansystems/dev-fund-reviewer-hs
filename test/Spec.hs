@@ -6,6 +6,7 @@ import Dfreview.Agent.BudgetSpec qualified
 import Dfreview.Agent.LoopSpec qualified
 import Dfreview.Agent.ModelSpec qualified
 import Dfreview.Agent.PassesSpec qualified
+import Dfreview.Agent.RunSettingsSpec qualified
 import Dfreview.Agent.StateSpec qualified
 import Dfreview.Agent.Tools.AnswersSpec qualified
 import Dfreview.Agent.Tools.ChangesSpec qualified
@@ -191,6 +192,7 @@ main = hspec $ do
   Dfreview.Agent.LoopSpec.spec
   Dfreview.Agent.ModelSpec.spec
   Dfreview.Agent.PassesSpec.spec
+  Dfreview.Agent.RunSettingsSpec.spec
   Dfreview.Agent.StateSpec.spec
   Dfreview.Agent.Tools.AnswersSpec.spec
   Dfreview.Agent.Tools.ChangesSpec.spec
