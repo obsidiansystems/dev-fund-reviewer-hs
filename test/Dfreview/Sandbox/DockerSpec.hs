@@ -96,6 +96,9 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     args `shouldSatisfy` hasPair "--cpus" "4"
     args `shouldSatisfy` hasPair "--pids-limit" "4096"
 
+  it "tells every phase how many processors the container may use, for a tool that would count the machine's" $
+    map argsOf [Fetch, Packages, Test] `shouldSatisfy` all (hasPair "-e" "DFR_CPUS=4")
+
   describe "phaseName" $
     it "names the containers of a run" $
       map phaseName [Fetch, Packages, Test] `shouldBe` ["fetch", "packages", "test"]

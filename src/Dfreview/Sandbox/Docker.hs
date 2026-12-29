@@ -200,7 +200,9 @@ containerArgs limits container =
     , ["--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=" <> show (containerTmpGiB limits) <> "g,mode=1777"]
     , ["--memory", show (containerMemoryGiB limits) <> "g"]
     , ["--memory-swap", show (containerMemoryGiB limits) <> "g"]
-    , ["--cpus", show (containerCpus limits)]
+    , ["--cpus", cpus]
+    , -- for a tool that would start as many jobs as the machine has processors
+      ["-e", "DFR_CPUS=" <> cpus]
     , ["--pids-limit", show (containerPids limits)]
     , ["-v", containerDir container <> ":/w", "-w", "/w"]
     , concat [["-v", dir <> ":/dfr/localnet:ro", "-e", "LOCALNET_ENV_FILE=/dfr/localnet/localnet.env"] | Just dir <- [localnetDir]]
@@ -208,6 +210,7 @@ containerArgs limits container =
     , [T.unpack (containerImage container), "sh", "-c", T.unpack (containerCommand container)]
     ]
   where
+    cpus = show (containerCpus limits)
     phase = containerPhase container
     network = containerNetwork container
     networkArg = case phase of

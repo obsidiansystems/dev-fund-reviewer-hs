@@ -241,6 +241,18 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isInfixOf "dpm build --all && dfr_failed=0 && { echo '[dfreview] dpm test in ./main'; (cd './main' && dpm test) || dfr_failed=1; }"
       plannedTest run `shouldSatisfy` T.isSuffixOf "[ \"$dfr_failed\" = 0 ]"
 
+    it "builds and tests a Cabal project in a run of its own, between the Daml project and the JVM build of the same root, or in its folder" $ do
+      let runs = planned [("Cargo.toml", "[package]\n"), ("daml.yaml", ""), ("ledger.cabal", ""), ("pom.xml", "")]
+      map plannedCommand runs `shouldBe` ["cargo test", "dpm build && dpm test", "cabal build all; cabal test all", "mvn test"]
+      [own] <- pure (planned [("cabal.project", "packages: .\n")])
+      plannedRepo own `shouldBe` "example/repo at 0123456789abcdef0123456789abcdef01234567 (Cabal)"
+      plannedSources own `shouldBe` ["source", "cabal"]
+      plannedPackages own `shouldBe` inRepository <> "export CABAL_CONFIG=/w/cabal.config CABAL_DIR=/w/home/.cabal && cabal build all --enable-tests --keep-going --only-dependencies"
+      map (T.null . plannedPackages) runs `shouldBe` [True, True, False, True]
+      [run] <- pure (listed [] [("ledger/ledger.cabal", "")])
+      plannedPackages run `shouldSatisfy` T.isInfixOf " && cd 'ledger' && cabal build all "
+      plannedTest run `shouldSatisfy` T.isInfixOf " && cd 'ledger' && { cabal build all "
+
     it "tells Maven about the proxy through its settings file" $ do
       [run] <- pure (planned [("pom.xml", "<project><maven.compiler.release>21</maven.compiler.release></project>")])
       plannedFetch run `shouldSatisfy` T.isInfixOf "<host>$proxy_host</host><port>$proxy_port</port>"
@@ -521,8 +533,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       filesIn "api" (filesWith [("go.mod", "module x\n"), ("api/go.mod", "module api\n"), ("api/daml.yaml", ""), ("api2/go.mod", "module api2\n")])
         `shouldBe` filesWith [("go.mod", "module api\n")]
 
-  it "reads the sbt build file, so that an sbt project gets a run of its own" $
-    wantedFiles `shouldSatisfy` elem "build.sbt"
+  it "reads the build files of sbt and of Cabal, so that such a project gets a run of its own" $
+    ["build.sbt", "cabal.project"] `shouldSatisfy` all (`elem` wantedFiles)
 
   describe "filesAt" $ do
     let list = "/repos/example/repo/git/trees/" <> targetSha target <> "?recursive=1"
@@ -570,9 +582,22 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
 
+  it "takes a folder with a cabal.project or a package's .cabal file for a Cabal project when the root holds none, and reads these files, the root's too" $ do
+    let found root = (projectFolders paths, folderFiles paths, foldersNotBuilt [] paths)
+          where
+            paths = Set.fromList (root <> ["ledger/cabal.project", "ledger/core/core.cabal", "node/node.cabal", "tools/package.yaml", "tools/stack.yaml"])
+    found [] `shouldBe` (["ledger", "node"], ["ledger/cabal.project", "node/node.cabal"], [])
+    found ["app.cabal"] `shouldBe` ([], ["app.cabal"], [])
+    found ["cabal.project"] `shouldBe` ([], [], [])
+    found ["package.json"] `shouldBe` ([], [], ["ledger", "node"])
+
   describe "damlInRoot" $
     it "sees a Daml package or project in the root, and none that is only in a folder" $
       [damlInRoot (filesWith [(path, "")]) | path <- ["daml.yaml", "multi-package.yaml", "daml/daml.yaml"]] `shouldBe` [True, True, False]
+
+  describe "cabalInRoot" $
+    it "sees a Cabal project or a package's .cabal file in the root, and none that is only in a folder or has only the files of Stack" $
+      [cabalInRoot (filesWith [(path, "")]) | path <- ["cabal.project", "ledger.cabal", "ledger/ledger.cabal", "stack.yaml"]] `shouldBe` [True, True, False, False]
 
   describe "packageFolders" $
     it "takes at most ten Daml packages of folders, and every one that a Daml project in the root lists, but none that is built for its DAR alone" $ do
@@ -630,11 +655,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map (holds "api") ["api", "api/sub/go.mod", "api2/go.mod"] `shouldBe` [True, True, False]
 
   it "says why it runs nothing of a repository, calling it the repository: a name it does not clone, nothing it builds, folders GitHub did not list, or runs past the limit, though a run of it was asked for and refused" $ do
-    let kinds = " project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+    let kinds = " project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt or Cabal"
         goFiles = filesWith [("go.mod", "module x\n")]
     unbuilt limits [] [] target emptyFiles{projectPaths = Just (Set.fromList ["deno.json", "src/main.ts"])}
       `shouldBe` Just ("neither the root nor the folders of the repository hold a" <> kinds)
-    unbuilt limits [] [] target emptyFiles `shouldBe` Just ("GitHub did not list the folders of the repository, and its root holds no" <> kinds)
+    unbuilt limits [] [] target emptyFiles `shouldBe` Just ("GitHub did not list the folders of the repository, and nothing found in its root is a" <> kinds)
     unbuilt limits [] (planAll limits versions [] (const (Just emptyFiles)) (planWith [target] [] [queued CargoTest []])) target emptyFiles
       `shouldBe` unbuilt limits [] [] target emptyFiles
     unbuilt limits [] (planRepo [] target{targetRepo = "example/other"} goFiles <> planRepo [] target{targetSha = "v1.2.3"} goFiles) target goFiles

@@ -244,6 +244,7 @@ library
     Dfreview.Sandbox.Output.Reports.Jvm
     Dfreview.Sandbox.Output.Reports.NodeTest
     Dfreview.Sandbox.Plan
+    Dfreview.Sandbox.Plan.Cabal
     Dfreview.Sandbox.Plan.Common
     Dfreview.Sandbox.Plan.Daml
     Dfreview.Sandbox.Plan.DamlNeeded
@@ -490,6 +491,7 @@ test-suite spec
     Dfreview.Sandbox.Output.Reports.NodeTestSpec
     Dfreview.Sandbox.Output.ReportsSpec
     Dfreview.Sandbox.OutputSpec
+    Dfreview.Sandbox.Plan.CabalSpec
     Dfreview.Sandbox.Plan.DamlNeededSpec
     Dfreview.Sandbox.Plan.DamlScriptSpec
     Dfreview.Sandbox.Plan.DamlShimSpec

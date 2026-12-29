@@ -37,6 +37,10 @@
       "why": "sbt plugin and release repositories",
       "hosts": ["repo.scala-sbt.org", "scala.jfrog.io", "repo1.maven.org"]
     },
+    "cabal": {
+      "why": "Hackage's package index and the packages",
+      "hosts": ["hackage.haskell.org"]
+    },
     "daml": {
       "why": "dpm install of a Daml SDK that is not baked into the run image (OCI registry and its token endpoint)",
       "hosts": ["europe-docker.pkg.dev"]

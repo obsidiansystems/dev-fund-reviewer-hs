@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Project
   , wantedFiles
   , damlFiles
   , damlInRoot
+  , cabalInRoot
   , packageCap
   , neededCap
   , folderCap
@@ -32,7 +33,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Workspace (skipFolders)
-import System.FilePath (splitDirectories, takeDirectory, (</>))
+import System.FilePath (isExtensionOf, replaceFileName, splitDirectories, takeDirectory, (</>))
 
 -- | The files of a repository that the build-and-test planners read.
 -- The map holds only the files that exist at the delivered commit; every
@@ -75,7 +76,8 @@ filesIn folder files = emptyFiles{projectMap = Map.fromList inFolder}
 -- | Every file the bot reads of a repository root at its commit, to plan
 -- its runs: build files, the version files that may pin a Splice version,
 -- and the READMEs, which may pin one too. A path that is not in the
--- repository simply comes back as missing.
+-- repository simply comes back as missing. The @.cabal@ file of a package
+-- has no fixed name, so 'folderFiles' names it.
 wantedFiles :: [FilePath]
 wantedFiles = plannerFiles <> damlFiles <> versions <> readmes
   where
@@ -121,7 +123,26 @@ damlFiles = ["daml.yaml", "multi-package.yaml"]
 damlInRoot :: ProjectFiles -> Bool
 damlInRoot files = any (`hasFile` files) damlFiles
 
--- | The build files of a Rust, Python, Go, Maven, Gradle or sbt project.
+-- | Whether the root of a repository holds a Cabal project or package.
+cabalInRoot :: ProjectFiles -> Bool
+cabalInRoot files = cabalProject `Set.member` withCabalProjects (Map.keysSet (projectMap files))
+
+-- | These paths, and a @cabal.project@ beside each package's @.cabal@ file.
+-- That file has the name of its package, and Cabal takes a folder with one
+-- and no @cabal.project@ for a project of that package alone.
+withCabalProjects :: Set FilePath -> Set FilePath
+withCabalProjects paths = paths <> Set.map (`replaceFileName` cabalProject) (packageDescriptions paths)
+
+-- | The file of a Cabal project.
+cabalProject :: FilePath
+cabalProject = "cabal.project"
+
+-- | Those of these paths that are the @.cabal@ file of a package.
+packageDescriptions :: Set FilePath -> Set FilePath
+packageDescriptions = Set.filter (".cabal" `isExtensionOf`)
+
+-- | The build files of a Rust, Python, Go, Maven, Gradle, sbt or Cabal
+-- project, but for a package's @.cabal@ file, whose name is not fixed.
 buildFiles :: [FilePath]
 buildFiles = concat buildKinds
 
@@ -134,6 +155,7 @@ buildKinds =
   , ["pom.xml"]
   , ["build.gradle", "build.gradle.kts"]
   , ["build.sbt"]
+  , [cabalProject]
   ]
 
 -- | The lock files of a Node project, which a package of a workspace or a
@@ -166,11 +188,14 @@ folderCap = 3
 -- repository: when its root holds no Daml project, each folder's
 -- @multi-package.yaml@, which stands for the packages it lists, and the
 -- other packages' @daml.yaml@, 'packageCap' at most; then the other build
--- files of the folders 'projectFolders' takes.
+-- files of the folders 'projectFolders' takes; and last the @.cabal@ files of
+-- these folders and of the root, which only the list of paths can name.
 folderFiles :: Set FilePath -> [FilePath]
-folderFiles paths = daml <> [folder </> name | folder <- projectFolders paths, name <- plannerFiles, has folder name]
+folderFiles paths = daml <> [folder </> name | folder <- taken, name <- plannerFiles, has folder name] <> descriptions
   where
     has = holdsFile paths
+    taken = projectFolders paths
+    descriptions = [path | path <- Set.toList (packageDescriptions paths), takeDirectory path `elem` "." : taken]
     found = folders paths
     projects = filter (`has` "multi-package.yaml") found
     packages = [folder | folder <- found, has folder "daml.yaml", not (any (`holds` folder) projects)]
@@ -178,14 +203,16 @@ folderFiles paths = daml <> [folder </> name | folder <- projectFolders paths, n
       | any (`Set.member` paths) damlFiles = []
       | otherwise = take packageCap (map (</> "multi-package.yaml") projects <> map (</> "daml.yaml") packages)
 
--- | The folders of the projects of Node, Rust, Python, Go, Maven, Gradle or
--- sbt that the review runs, given every path of a repository: the first
+-- | The folders of the projects of Node, Rust, Python, Go, Maven, Gradle, sbt
+-- or Cabal that the review runs, given every path of a repository: the first
 -- 'folderCap' of its 'foldersWithProject', or none when its root holds a
 -- build file.
 projectFolders :: Set FilePath -> [FilePath]
 projectFolders paths
-  | any (`Set.member` paths) ("package.json" : buildFiles <> damlFiles) = []
+  | any (`Set.member` withCabal) ("package.json" : buildFiles <> damlFiles) = []
   | otherwise = take folderCap (foldersWithProject paths)
+  where
+    withCabal = withCabalProjects paths
 
 -- | The folders of a repository with a project other than a Daml one, given
 -- its paths, the fewest path parts first. A Node project needs one of
@@ -196,8 +223,9 @@ projectFolders paths
 foldersWithProject :: Set FilePath -> [FilePath]
 foldersWithProject paths = nubBy holds (filter project (folders paths))
   where
-    has = holdsFile paths
-    notInRoot = [file | kind <- buildKinds, not (any (`Set.member` paths) kind), file <- kind]
+    withCabal = withCabalProjects paths
+    has = holdsFile withCabal
+    notInRoot = [file | kind <- buildKinds, not (any (`Set.member` withCabal) kind), file <- kind]
     project folder = any (has folder) ("go.mod" : notInRoot) || has folder "package.json" && any (has folder) lockFiles
 
 -- | The folders with a project that the review does not build and test by

@@ -42,6 +42,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
+import Dfreview.Sandbox.Plan.Cabal (cabalPlan)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsRun)
@@ -51,7 +52,7 @@ import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
+import Dfreview.Sandbox.Project (ProjectFiles (..), cabalInRoot, damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (checkLocalnet, definesTarget, inPackage, localnetExports, templateCommand)
 import Dfreview.Text (more, plural, upTo)
@@ -131,11 +132,12 @@ testCommand plan own =
 
 -- | Every build of a repository's root that the review runs, each with
 -- a label that tells its run apart: the first of Node, Rust, Python and Go
--- that the root has, then Daml, then one JVM build.
+-- that the root has, then Daml, then Cabal, then one JVM build.
 ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
 ownPlans imageSdks target files =
   take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
     <> [(" (Daml)", damlPlan imageSdks files) | damlInRoot files]
+    <> [(" (Cabal)", cabalPlan) | cabalInRoot files]
     <> take 1 (concat [gradle, maven, sbt])
   where
     hasAny = any (`hasFile` files)
@@ -190,12 +192,12 @@ unbuilt limits imageSdks planned target files
   | any ofTarget planned = if null leftOut then Nothing else Just (T.intercalate "; " leftOut)
   | not (null own) =
       Just ("the review's limit of " <> plural (testPlannedRuns limits) "run" <> " was reached before any run of the repository")
-  | unlisted = Just ("GitHub did not list the folders of the repository, and its root holds no " <> kinds)
+  | unlisted = Just ("GitHub did not list the folders of the repository, and nothing found in its root is a " <> kinds)
   | otherwise = Just ("neither the root nor the folders of the repository hold a " <> kinds)
   where
     -- a planned run is named by its repository and commit, a refused one by its repository alone
     ofTarget run = plannedSha run == targetSha target && subjectOf target `T.isPrefixOf` plannedRepo run
-    kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+    kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt or Cabal"
     own = planRepo imageSdks target files
     paths = projectPaths files
     unlisted = isNothing paths
