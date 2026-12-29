@@ -29,6 +29,7 @@ import Dfreview.Checks.LicenseSpec qualified
 import Dfreview.Checks.LinksSpec qualified
 import Dfreview.Checks.NamesSpec qualified
 import Dfreview.Checks.OnChainSpec qualified
+import Dfreview.Checks.RefsSpec qualified
 import Dfreview.Checks.ReportSpec qualified
 import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.TestReadsSpec qualified
@@ -210,6 +211,7 @@ main = hspec $ do
   Dfreview.Checks.LinksSpec.spec
   Dfreview.Checks.NamesSpec.spec
   Dfreview.Checks.OnChainSpec.spec
+  Dfreview.Checks.RefsSpec.spec
   Dfreview.Checks.ReportSpec.spec
   Dfreview.Checks.ReposSpec.spec
   Dfreview.Checks.TestReadsSpec.spec

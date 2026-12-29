@@ -166,8 +166,9 @@ data Target = Target
   , targetHow :: Text
   -- ^ How the commit was chosen, in words: @"tag v1.2.0 named in the report"@.
   , targetGuessed :: Bool
-  -- ^ No version the report names fixes the code, so this is the head of
-  -- the default branch at the report, or the last commit dated before it.
+  -- ^ No version the report names fixes the code, so this is the head at the
+  -- report of the branch that its links name, or else of the default branch,
+  -- or the last commit dated before it.
   , targetBeforeReport :: Bool
   -- ^ The commit's full hash in the report, or a time the team cannot set (a
   -- push, a check suite, a merge), shows the commit was there by the report's

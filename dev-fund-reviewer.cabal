@@ -86,6 +86,7 @@ library
     Dfreview.Checks.Names
     Dfreview.Checks.OnChain
     Dfreview.Checks.Paths
+    Dfreview.Checks.Refs
     Dfreview.Checks.Report
     Dfreview.Checks.Repos
     Dfreview.Checks.TestReads
@@ -380,6 +381,7 @@ test-suite spec
     Dfreview.Checks.LinksSpec
     Dfreview.Checks.NamesSpec
     Dfreview.Checks.OnChainSpec
+    Dfreview.Checks.RefsSpec
     Dfreview.Checks.ReportSpec
     Dfreview.Checks.ReposSpec
     Dfreview.Checks.TestInput

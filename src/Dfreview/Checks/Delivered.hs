@@ -28,6 +28,7 @@ module Dfreview.Checks.Delivered
   , ShownBy (..)
   , citedTarget
   , unreadTarget
+  , GuessedBranch (..)
   , BranchHead (..)
   , headAtReport
   , guessedTarget
@@ -54,6 +55,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Input (targetUrl)
+import Dfreview.Checks.Refs (linkedBranch)
 import Dfreview.Checks.Url (isHash, linksInto, linksRepo, repoOf)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonStatusPath, describeError, ghGet, ghGetUntil, logUnread)
@@ -403,11 +405,18 @@ noSuchRef = \case
   GhStatus 422 _ -> True
   _ -> False
 
--- | The head of the default branch at the report.
+-- | The branch whose head stands for the delivery when no version is known.
+data GuessedBranch
+  = -- | The one that the report links.
+    LinkedBranch Text
+  | -- | The default one, by its name where GitHub gave it.
+    DefaultBranch (Maybe Text)
+  deriving stock (Eq, Show)
+
+-- | The head of a branch at the report.
 data BranchHead = BranchHead
   { headSha :: Text
-  , headBranch :: Maybe Text
-  -- ^ The branch's name, where GitHub gave it.
+  , headBranch :: GuessedBranch
   , headPushed :: Bool
   -- ^ GitHub's record of pushes says so. Where the record does not reach
   -- back to the report or could not be read, this is the one commit GitHub
@@ -420,19 +429,18 @@ data BranchHead = BranchHead
   }
   deriving stock (Eq, Show)
 
--- | The head of the default branch at the report. 'Nothing' when GitHub
--- lists no commit up to then, or when its list could not be read, and then
--- the log says why.
-headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
-headAtReport gh repo reportAt = do
-  named <- defaultBranch gh repo
-  pushes <- fromRight [] <$> branchPushes gh repo (fromRight "HEAD" named) reportAt
-  let branch = either (const Nothing) Just named
-      headOf sha = BranchHead{headSha = sha, headBranch = branch, headPushed = True, headShown = True, headReportAt = reportAt}
+-- | The head at the report of the branch that the report links, if it links
+-- one, or else of the default branch. 'Nothing' when GitHub lists no commit up
+-- to then, or when its list could not be read, and then the log says why.
+headAtReport :: GitHub -> Text -> Maybe Text -> UTCTime -> IO (Maybe BranchHead)
+headAtReport gh repo linked reportAt = do
+  (branch, name) <- maybe (orDefault <$> defaultBranch gh repo) (\name -> pure (LinkedBranch name, name)) linked
+  pushes <- fromRight [] <$> branchPushes gh repo name reportAt
+  let headOf sha = BranchHead{headSha = sha, headBranch = branch, headPushed = True, headShown = True, headReportAt = reportAt}
   case pushedHead reportAt pushes of
     Just sha -> pure (Just (headOf sha))
     Nothing -> do
-      answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
+      answer <- ghGet gh ("repos/" <> repo <> "/commits?" <> foldMap ofBranch linked <> "until=" <> isoOf reportAt <> "&per_page=1")
       case answer of
         Right (commit : _) -> do
           let sha = commitAnswerSha commit
@@ -440,7 +448,10 @@ headAtReport gh repo reportAt = do
           pure (Just (headOf sha){headPushed = False, headShown = shown == Right True})
         Right [] -> pure Nothing
         Left err ->
-          Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its default branch then is not known" err
+          Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its branch then is not known" err
+  where
+    orDefault = either (const (DefaultBranch Nothing, "HEAD")) (\name -> (DefaultBranch (Just name), name))
+    ofBranch name = "sha=" <> escapedPart name <> "&"
 
 -- | What a branch held at the report, by GitHub's record of pushes to it:
 -- what the last push by then left there. 'Nothing' when the record holds no
@@ -537,7 +548,7 @@ pushesTo gh repo branch time = do
 pushPages :: Int
 pushPages = 10
 
--- | GitHub's record of the pushes to the default branch, given its name or
+-- | GitHub's record of the pushes to a branch, or to the default branch for
 -- @HEAD@, back to the report ('pushesTo'). When it could not be read, the
 -- log says why too.
 branchPushes :: GitHub -> Text -> Text -> UTCTime -> IO (Either GhError [PushAnswer])
@@ -592,12 +603,13 @@ instance FromJSON SuitePage where
 -- commit itself can be set to anything. When nothing shows it and GitHub's
 -- records of the commit could not all be read, the check says that.
 --
--- When the report cites nothing usable, the review takes the head of the
--- default branch at the time of the report. That is a guess, and the
--- target is marked as one. If the repository has none of the tags and
--- commits the report cites, the check fails, unless they are all release
--- links, which MS-EVIDENCE fails. A check that does not fail also names the
--- newest release by then ('nameRelease').
+-- When the report cites nothing usable, the review takes the head at the time
+-- of the report of the branch that the report's links name ('linkedBranch'),
+-- or else of the default branch. That is a guess, and the target is marked as
+-- one. If the repository has none of the tags and commits the report cites,
+-- the check fails, unless they are all release links, which MS-EVIDENCE
+-- fails. A check that does not fail also names the newest release by then
+-- ('nameRelease').
 --
 -- A version the report states with no leading v ('publishedVersions') is
 -- looked up as a tag too, and fixes the code as a citation does. It names
@@ -628,7 +640,8 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       pure (target{targetAlsoNamed = namedBeside sha resolved}, refCheck)
     Nothing
       | null unread -> do
-          (target, refCheck) <- guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo reportAt
+          branch <- linkedBranch gh repo reportLinks
+          (target, refCheck) <- guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo branch reportAt
           releases <- if checkStatus refCheck == Fail then pure [] else releasesOf gh repo
           pure (target, nameRelease reportAt releases refCheck)
       | otherwise -> pure (unreadTarget rules repo unread)
@@ -739,9 +752,9 @@ notLookedUp repo unread consequence =
     <> ": "
     <> maybe "" snd (listToMaybe unread)
 
--- | The target and check when no citation fixes the code: the head of the
--- default branch at the time of the report, if it could be read, and
--- whether GitHub's record of pushes shows it was the head then, or a check
+-- | The target and check when no citation fixes the code: the head of a
+-- branch at the time of the report, if it could be read, and whether
+-- GitHub's record of pushes shows it was the head then, or a check
 -- suite that the commit was there. The words on the commit give the day the
 -- report was last changed.
 --
@@ -758,8 +771,10 @@ guessedTarget rules repo cited resolved = \case
     ( guess "" "no commit before the report could be read" False
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
-  Just BranchHead{headSha = sha, headBranch = name, headPushed = pushed, headShown = shown, headReportAt = reportAt} ->
-    let branch = "the default branch" <> foldMap (" " <>) name
+  Just BranchHead{headSha = sha, headBranch = named, headPushed = pushed, headShown = shown, headReportAt = reportAt} ->
+    let branch = case named of
+          LinkedBranch name -> "the branch " <> name <> ", which the report links,"
+          DefaultBranch name -> "the default branch" <> foldMap (" " <>) name
         lastChange = "the delivery report's last change on " <> day reportAt
         how =
           if pushed
