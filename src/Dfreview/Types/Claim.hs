@@ -90,6 +90,9 @@ data Reason
     PrivateData
   | -- | A page shows a login or a bot check instead of its content.
     LoginOrBotWall
+  | -- | Only a person with a browser can read or watch it: a page that needs
+    -- scripts, a recording or a picture.
+    NeedsBrowser
   | -- | Usage and affiliation are not assessed.
     UsageOrAffiliation
   | -- | The review searched and did not find it.
@@ -117,6 +120,7 @@ reasonWords = \case
   PrivateRepository -> "no repository that the review can read"
   PrivateData -> "private data"
   LoginOrBotWall -> "behind a login or a bot wall"
+  NeedsBrowser -> "only a person with a browser can read or watch it"
   UsageOrAffiliation -> "usage and affiliation are not assessed"
   NotFoundAfterSearch -> "not found after a search"
   RunNotAvailable -> "the review could not run what it needs"

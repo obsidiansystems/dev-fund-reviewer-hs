@@ -1056,8 +1056,9 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "Sources: not verifiable: the review's LocalNet lacks what the step needs."
       body `shouldSatisfy` (not . T.isInfixOf "LACKS")
       body `shouldSatisfy` (not . T.isInfixOf "after s2")
-      sourceWords (numberedSources (confirming [lacking{claimInput = NotVerifiable PrivateRepository []}] []) [claimId lacking])
-        `shouldBe` "not verifiable: no repository that the review can read"
+      let wordsFor reason = sourceWords (numberedSources (confirming [lacking{claimInput = NotVerifiable reason []}] []) [claimId lacking])
+      wordsFor PrivateRepository `shouldBe` "not verifiable: no repository that the review can read"
+      wordsFor NeedsBrowser `shouldBe` "not verifiable: only a person with a browser can read or watch it"
 
   describe "the fold of what the sources say" $ do
     let saying ident summary quote = claim{claimId = ident, claimSummary = summary, claimQuote = Just quote}
