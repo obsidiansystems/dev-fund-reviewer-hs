@@ -23,7 +23,7 @@ Each run is two containers from the same image. Both run under gVisor, as an unp
 
 The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt. It builds no Haskell, and so nothing of this repository.
 
-The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`.
+The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`. A Daml package that the review leaves out, such as one under `vendor`, is built there first when a package of the delivery takes its DAR, and is not tested.
 
 Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline is 15 minutes past.
 

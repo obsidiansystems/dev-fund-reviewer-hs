@@ -198,7 +198,7 @@ unbuilt limits imageSdks planned target files
     unlisted = isNothing paths
     leftOut =
       ["any other project in the folders of the repository, which GitHub did not list" | unlisted]
-        <> [plural (length names) "project" <> " of the repository (" <> upTo 3 more names <> "), which the review does not build by itself" | not (null names)]
+        <> [plural (length names) "project" <> " of the repository (" <> upTo 3 more names <> "), which the review does not build and test by itself" | not (null names)]
     names =
       [labelOf run | run <- own, plannedId run `notElem` map plannedId planned]
         <> map T.pack (maybe [] (foldersNotBuilt (packageFolders files)) paths)

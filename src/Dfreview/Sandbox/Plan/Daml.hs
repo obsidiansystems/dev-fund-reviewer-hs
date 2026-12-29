@@ -14,17 +14,19 @@ module Dfreview.Sandbox.Plan.Daml
   , damlPackages
   , packageFolders
   , packageFiles
+  , neededPackages
   , fetchWords
   ) where
 
+import Control.Monad (guard)
 import Data.Aeson (Object, Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (find, sortOn)
+import Data.List (find, sortOn, (\\))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -32,8 +34,9 @@ import Data.Text.Encoding qualified as TE
 import Data.Yaml qualified as Yaml
 import Dfreview.Regex (Regex, captures, regex)
 import Dfreview.Sandbox.Plan.Common
+import Dfreview.Sandbox.Plan.DamlNeeded (DarBuild (..), neededBuilds)
 import Dfreview.Sandbox.Plan.DamlShim (damlShim)
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesOf, hasFile, holds, insideRepository, packageCap)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesOf, foldersNotBuilt, hasFile, holds, insideRepository, neededCap, packageCap)
 import Dfreview.Sandbox.Shell (shellQuote)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
 import Text.Read (readMaybe)
@@ -42,7 +45,7 @@ import Text.Read (readMaybe)
 -- each once. A version is read as text, so that @3.10@ is not read as a
 -- number.
 damlSdks :: ProjectFiles -> [Text]
-damlSdks files = pinnedIn (damlFiles <> packageFiles files) files
+damlSdks files = pinnedIn (damlFiles <> packageFiles files <> map (</> "daml.yaml") (projectNeeded files)) files
 
 -- | The SDK versions that the Daml build files at these paths pin, each once.
 pinnedIn :: [FilePath] -> ProjectFiles -> [Text]
@@ -85,7 +88,9 @@ damlPackages yaml = case KeyMap.lookup "packages" (fieldsOf yaml) of
 -- whose @multi-package.yaml@ gives 'damlPackages' no package is not run,
 -- unless its root is a package itself, nor is one with a package whose
 -- source the repository does not hold. A run of one of its packages that
--- the model asks for is refused for the same reason.
+-- the model asks for is refused for the same reason. When some packages are
+-- 'projectNeeded', each DAR that a package takes is built before all else, in
+-- the order of these needs.
 damlPlan :: [Text] -> ProjectFiles -> LangPlan
 damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
   (pinned, _)
@@ -100,11 +105,15 @@ damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
   (_, Nothing) -> skipped "the test environment's image has no Daml SDK"
   (pinned, Just imageSdk) ->
     (sdkPlan imageSdks imageSdk pinned)
-      { langBuild = build
+      { langSetup = neededBuilds builtFirst
+      , langBuild = build
       , langTest = ownCommands
       , langCommand = build <> " && dpm test"
       }
   where
+    -- the project's own DARs too, since a needed package can take one of them;
+    -- when none is needed, dpm builds the project's own in order by itself
+    builtFirst = if null (projectNeeded files) then [] else foldMap (darBuilds files) folders
     packages = fromMaybe [] (damlPackages =<< filesOf "multi-package.yaml" files)
     -- of its packages, or the root alone where that is the one package
     folders
@@ -185,17 +194,18 @@ damlPaths files = [path | path <- Map.keys (projectMap files), takeFileName path
 -- holds no Daml project, if it has any: 'packageCap' at most, which phase 2
 -- lists in a @multi-package.yaml@ of its own, so that they build and test as
 -- the packages of a project with that file do. They are not run when one of
--- them takes a DAR that the repository does not hold and that none of them
--- builds: a file its team fetches first, or the build of a package that the
--- review leaves out. When a folder's @multi-package.yaml@ was read but no
--- package, the reason names the first package that it lists, or is the one
--- that 'damlPlan' gives for such a file in the root.
+-- them, or of those 'projectNeeded', takes a DAR that the repository does not
+-- hold and that none of these packages builds: a file its team fetches first,
+-- or the DAR of a package that the review does not build. When a folder's
+-- @multi-package.yaml@ was read but no package, the reason names the first
+-- package that it lists, or is the one that 'damlPlan' gives for such a file
+-- in the root.
 foldersPlan :: [Text] -> ProjectFiles -> Maybe LangPlan
 foldersPlan imageSdks files
   | damlInRoot files || null inFolders = Nothing
   | null packages, listed : _ <- packageFiles files = Just (skipped (notThere (takeDirectory listed)))
-  | Just why <- darNotHeld files packages = Just (skipped why)
-  | otherwise = Just plan{langSetup = writeLines "multi-package.yaml" listing : langSetup plan}
+  | Just why <- darNotHeld files (packages <> projectNeeded files) = Just (skipped why)
+  | otherwise = Just plan{langSetup = langSetup plan <> [writeLines "multi-package.yaml" listing]}
   where
     notThere package =
       "the project's multi-package.yaml lists " <> T.pack package <> ", where the repository holds no daml.yaml at the delivered commit"
@@ -207,13 +217,20 @@ foldersPlan imageSdks files
 -- | The plan for a command in the folder of one Daml package, when the root
 -- holds no Daml project: what 'foldersPlan' gives for that package and those
 -- that build the DARs it needs, so that no other package can stop the
--- command. 'Nothing' when the review did not read the package's @daml.yaml@.
+-- command. A package that is 'projectNeeded' gets a command only when it is one
+-- of the delivery's own, such as one past 'packageCap'. 'Nothing' when the
+-- review did not read the package's @daml.yaml@.
 folderPlan :: [Text] -> ProjectFiles -> FilePath -> Maybe LangPlan
 folderPlan imageSdks files folder
-  | package `elem` packages = foldersPlan imageSdks files{projectMap = Map.filterWithKey kept (projectMap files)}
+  | package `elem` forDars && not own =
+      Just (skipped ("the review builds the package in " <> T.pack package <> " only for the packages that take its DAR"))
+  | package `elem` packages =
+      foldersPlan imageSdks files{projectMap = Map.filterWithKey kept (projectMap files), projectNeeded = forDars \\ [package]}
   | otherwise = Nothing
   where
     package = resolve folder
+    forDars = projectNeeded files
+    own = package `elem` maybe [] (foldersNotBuilt (packageFolders files)) (projectPaths files)
     packages = packagesRead files
     kept path _ = takeDirectory path `elem` needed
     needed = withBuilders [package]
@@ -222,21 +239,56 @@ folderPlan imageSdks files folder
       [] -> found
       others -> withBuilders (found <> others)
       where
-        dars = pathsIn darsOf files found
+        dars = darsTaken files found
 
 -- | The folders of the Daml packages that the review builds by itself, of
 -- those whose @daml.yaml@ it read: all that a project in the root lists, or
--- 'packageCap' at most when the root holds none.
+-- 'packageCap' at most when the root holds none. Those 'projectNeeded' are
+-- not among them.
 packageFolders :: ProjectFiles -> [FilePath]
 packageFolders files
   | damlInRoot files = packages
   | otherwise = take packageCap packages
   where
-    packages = packagesRead files
+    packages = packagesRead files \\ projectNeeded files
 
 -- | The folders of the Daml packages whose @daml.yaml@ the review read.
 packagesRead :: ProjectFiles -> [FilePath]
 packagesRead = packagesAmong . Map.keys . projectMap
+
+-- | The folders of the packages whose @daml.yaml@ the review reads next, as a
+-- package that it builds takes a DAR of theirs: 'neededCap' at most in all.
+-- One past 'packageCap' can be among them, though it was read before.
+neededPackages :: ProjectFiles -> [FilePath]
+neededPackages files = take (neededCap - length named) (builders \\ (built <> named))
+  where
+    built = packageFolders files
+    named = projectNeeded files
+    builders = nubOrd (map buildIn (darBuilds files built))
+
+-- | The builds of the DARs that these packages and those 'projectNeeded' take
+-- from a package of the repository, each once. One whose path is not safe on
+-- a command line is left out.
+darBuilds :: ProjectFiles -> [FilePath] -> [DarBuild]
+darBuilds files packages =
+  [ DarBuild{buildDar = dar, buildIn = package, buildTakes = takenBy [package]}
+  | dar <- nubOrd (takenBy (packages <> projectNeeded files))
+  , insideRepository (T.pack dar)
+  , Just package <- [builder dar]
+  ]
+  where
+    builder = builderOf files
+    takenBy = darsTaken files
+
+-- | The folder of the package that builds a DAR, when the repository holds
+-- that package and not the DAR. Given the files alone, it lists the packages
+-- of the repository once for all DARs.
+builderOf :: ProjectFiles -> FilePath -> Maybe FilePath
+builderOf files = case projectPaths files of
+  Nothing -> const Nothing
+  Just paths ->
+    let packages = packagesAmong (Set.toList paths)
+     in \dar -> guard (Set.notMember dar paths) *> find (`builds` dar) packages
 
 -- | The folders of the Daml packages among the paths of a repository.
 packagesAmong :: [FilePath] -> [FilePath]
@@ -253,11 +305,11 @@ darNotHeld files packages = notHeld <$> find (not . held) dars
       where
         taken = "a Daml package takes " <> name
         name = T.pack dar
-    dars = pathsIn darsOf files packages
+    dars = darsTaken files packages
     paths = fromMaybe Set.empty (projectPaths files)
     held dar = Set.member dar paths || any (`builds` dar) packages
-    -- another package of the repository builds it: one past the cap, or in a folder that is left out
-    elsewhere dar = any (`builds` dar) (packagesAmong (Set.toList paths))
+    -- another package of the repository builds it, such as one past a cap
+    elsewhere = isJust . builderOf files
 
 -- | What a reason adds once it has named a DAR that the repository does not
 -- hold: that the project may fetch it, and what follows from that. It adds
@@ -286,6 +338,10 @@ sourceNotHeld files packages = do
   pure (notAtCommit ("a Daml package's source is " <> T.pack missing))
   where
     sourceOf yaml = [source | Just (String source) <- [KeyMap.lookup "source" (fieldsOf yaml)]]
+
+-- | The DARs that these packages take, from the root.
+darsTaken :: ProjectFiles -> [FilePath] -> [FilePath]
+darsTaken = pathsIn darsOf
 
 -- | The paths that the @daml.yaml@ of each package names, from the root.
 pathsIn :: (Text -> [Text]) -> ProjectFiles -> [FilePath] -> [FilePath]

@@ -12,6 +12,7 @@ module Dfreview.Sandbox.Project
   , damlFiles
   , damlInRoot
   , packageCap
+  , neededCap
   , insideRepository
   , holds
   , folderFiles
@@ -39,12 +40,15 @@ data ProjectFiles = ProjectFiles
   { projectMap :: Map FilePath Text
   , projectPaths :: Maybe (Set FilePath)
   -- ^ Every path of the repository at the commit, when GitHub listed them.
+  , projectNeeded :: [FilePath]
+  -- ^ The folders of the Daml packages that the review builds by itself only
+  -- because another package takes a DAR of theirs.
   }
   deriving stock (Eq, Show)
 
 -- | A repository with no build files read.
 emptyFiles :: ProjectFiles
-emptyFiles = ProjectFiles Map.empty Nothing
+emptyFiles = ProjectFiles Map.empty Nothing []
 
 -- | The text of one build file, or 'Nothing' when it is not there.
 filesOf :: FilePath -> ProjectFiles -> Maybe Text
@@ -58,7 +62,7 @@ hasFile path files = isJust (filesOf path files)
 -- of a root. A Daml package's are left out: the Daml packages in folders
 -- are built together.
 filesIn :: FilePath -> ProjectFiles -> ProjectFiles
-filesIn folder files = ProjectFiles (Map.fromList inFolder) Nothing
+filesIn folder files = emptyFiles{projectMap = Map.fromList inFolder}
   where
     inFolder =
       [ (path, text)
@@ -103,7 +107,7 @@ plannerFiles = "package.json" : lockFiles <> buildFiles <> others
 
 -- | The build files that exist of the paths read.
 filesFound :: [(FilePath, Maybe Text)] -> ProjectFiles
-filesFound found = ProjectFiles (Map.fromList (mapMaybe pick found)) Nothing
+filesFound found = emptyFiles{projectMap = Map.fromList (mapMaybe pick found)}
   where
     pick (path, Just text) = Just (path, text)
     pick (_, Nothing) = Nothing
@@ -142,10 +146,15 @@ lockFiles = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn
 leftOut :: [FilePath]
 leftOut = skipFolders <> ["vendored", "third_party", "testdata", "test-data", "fixtures", "template", "templates"]
 
--- | The most Daml packages in folders that the review builds, and the most
+-- | The most Daml packages in folders that the review tests, and the most
 -- Daml files of folders that 'folderFiles' names.
 packageCap :: Int
 packageCap = 10
+
+-- | The most Daml packages that are 'projectNeeded'. A project with a copy of
+-- Splice's token standard can need 14 packages of it.
+neededCap :: Int
+neededCap = 20
 
 -- | The most projects in folders, besides the Daml packages, that the review
 -- runs.
@@ -190,11 +199,12 @@ foldersWithProject paths = nubBy holds (filter project (folders paths))
     notInRoot = [file | kind <- buildKinds, not (any (`Set.member` paths) kind), file <- kind]
     project folder = any (has folder) ("go.mod" : notInRoot) || has folder "package.json" && any (has folder) lockFiles
 
--- | The folders with a project that the review does not build by itself, given
--- those of the Daml packages that it builds and every path of a repository:
--- the folders of the other Daml packages, and those of 'foldersWithProject'
--- that 'projectFolders' does not take. One in a folder @src\/test@ is left
--- out, since it holds what the tests of another project build or read.
+-- | The folders with a project that the review does not build and test by
+-- itself, given those of the Daml packages that it tests and every path of a
+-- repository: the folders of the other Daml packages, and those of
+-- 'foldersWithProject' that 'projectFolders' does not take. One in a folder
+-- @src\/test@ is left out, since it holds what the tests of another project
+-- build or read.
 foldersNotBuilt :: [FilePath] -> Set FilePath -> [FilePath]
 foldersNotBuilt built paths = nubOrd (filter (not . inTests) ((packages \\ built) <> others))
   where
