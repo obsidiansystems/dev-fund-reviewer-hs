@@ -22,7 +22,7 @@ module Dfreview.Eval.Sheet.Reveal
   , orderProblem
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
@@ -33,7 +33,7 @@ import Data.Time (UTCTime)
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet (Step1 (..), step1Gaps, step1Hash)
 import Dfreview.Eval.Sheet.Publication (Publication (..))
-import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
+import Dfreview.Json (digestOfJson, enumOptions, enumParseJSON, enumToJSON, recordOptions)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords)
@@ -62,20 +62,16 @@ instance FromJSON Judgment where parseJSON = genericParseJSON (enumOptions "Judg
 data LineKind = VerdictLine | EvidenceLine | GateLine | CheckLine
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
-instance ToJSON LineKind where
-  toJSON = \case
-    VerdictLine -> "verdict"
-    EvidenceLine -> "evidence"
-    GateLine -> "gate"
-    CheckLine -> "check"
+-- | The kind's name, as the sheet writes it.
+lineKindName :: LineKind -> Text
+lineKindName = \case
+  VerdictLine -> "verdict"
+  EvidenceLine -> "evidence"
+  GateLine -> "gate"
+  CheckLine -> "check"
 
-instance FromJSON LineKind where
-  parseJSON = withText "LineKind" $ \case
-    "verdict" -> pure VerdictLine
-    "evidence" -> pure EvidenceLine
-    "gate" -> pure GateLine
-    "check" -> pure CheckLine
-    other -> fail ("unknown line kind " <> T.unpack other)
+instance ToJSON LineKind where toJSON = enumToJSON lineKindName
+instance FromJSON LineKind where parseJSON = enumParseJSON "line kind" lineKindName
 
 -- | One line of the bot's output, with the id the comment posts it under.
 data BotLine = BotLine
