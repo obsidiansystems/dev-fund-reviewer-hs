@@ -116,6 +116,15 @@ spec = do
     it "leaves out an address that the report only quotes" $
       map (linkUrl . citedLink) (reportLinks [postedOn 5 "> See https://acme.example/old\n\nIt is at https://acme.example/new"])
         `shouldBe` ["https://acme.example/new"]
+    it "takes the pictures and recordings that the report embeds among its links, but no file attached on GitHub and no badge" $ do
+      let report =
+            [ "![a run](https://github.com/acme/tool/raw/v1.0.0/docs/run.gif)"
+            , "The [tool](https://github.com/acme/tool) with its ![screen](https://acme.example/badges-page.png)"
+            , "![Image](https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f)"
+            , "![CI](https://github.com/acme/tool/actions/workflows/ci.yml/badge.svg) ![npm](https://img.shields.io/npm/v/@acme/tool)"
+            ]
+      map (linkUrl . citedLink) (reportLinks [postedOn 5 (T.unlines report)])
+        `shouldBe` ["https://github.com/acme/tool/raw/v1.0.0/docs/run.gif", "https://github.com/acme/tool", "https://acme.example/badges-page.png"]
 
   describe "linkChecks" $ do
     let opening report = checking linkChecks [report] []

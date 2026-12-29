@@ -22,6 +22,13 @@ spec = do
       map linkUrl (links sampleLinks)
         `shouldBe` ["https://a.example/x", "https://b.example/y", "https://c.example/z"]
 
+  describe "images" $ do
+    it "finds an image with its alternative text and its line, and no link" $
+      images sampleLinks `shouldBe` [Link "https://img.example/i.png" "pic" 7]
+    it "finds every image, one that a link shows too, and none that is written as HTML or shown in code" $
+      map linkUrl (images "[![one](https://a.example/1.png)](https://a.example/x) ![two](https://a.example/2.gif)\n\n<img src=\"https://a.example/3.png\">\n\n`![four](https://a.example/4.png)`\n")
+        `shouldBe` ["https://a.example/1.png", "https://a.example/2.gif"]
+
   describe "lineOfLink" $
     it "gives the line a link starts on, empty in a text that has no such line" $ do
       map (lineOfLink sampleLinks) (links sampleLinks) `shouldBe` ["one [label](https://a.example/x) two", "<https://b.example/y>", "https://c.example/z"]

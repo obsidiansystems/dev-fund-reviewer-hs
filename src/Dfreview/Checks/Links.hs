@@ -9,10 +9,12 @@
 -- and why. Links into the Fund's own repository are not checked, except for
 -- its comments: the others point at the issue and the proposal, not at
 -- evidence. Files attached to the report on GitHub are not opened, and one
--- check tells their lines. A link that names a version of a package on its
--- registry is left to the check of claimed versions. The check of a
--- deployment whose page opens says that the review did not try it out, and
--- that of a recording or a picture that it did not look at what it shows.
+-- check tells their lines. A picture or a recording that the report embeds
+-- from elsewhere is opened like a link, unless it is a badge. A link that
+-- names a version of a package on its registry is left to the check of
+-- claimed versions. The check of a deployment whose page opens says that the
+-- review did not try it out, and that of a recording or a picture that it did
+-- not look at what it shows.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -33,7 +35,7 @@ module Dfreview.Checks.Links
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
-import Data.List (find)
+import Data.List (find, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -52,7 +54,7 @@ import Dfreview.Evidence.Signals.Facts (videoPattern)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet, ghRaw)
 import Dfreview.Http (Response (..), escapedPart, escapedPath)
-import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
+import Dfreview.Markdown (Link (..), hasSection, images, lineOfLink, links, markdownPath, ownText)
 import Dfreview.Page (openPage)
 import Dfreview.Regex (Regex, allMatches, matches, regexI)
 import Dfreview.Spec.Notes (linesText)
@@ -80,8 +82,10 @@ data Cited = Cited
   }
   deriving stock (Eq, Show)
 
--- | The links of the delivery report in the order it cites them, each
--- address once, with or without a slash at its end.
+-- | The links of the delivery report, and the pictures and recordings that it
+-- embeds, in the order of the lines that cite them, a line's links first, each
+-- address once, with or without a slash at its end. A file attached on GitHub
+-- that it embeds is left out, as 'attachedNote' counts it, and so is a badge.
 reportLinks :: [ReportComment] -> [Cited]
 reportLinks comments = mapMaybe (`Map.lookup` byAddress) (nubOrd (map address cited))
   where
@@ -92,8 +96,14 @@ reportLinks comments = mapMaybe (`Map.lookup` byAddress) (nubOrd (map address ci
       [ Cited{citedLink = link, citedText = lineOfLink text link <> "\n", citedAt = reportTime comment}
       | comment <- comments
       , let text = ownText (reportBody comment)
-      , link <- links text
+      , link <- sortOn linkLine (links text <> filter (not . leftOut . linkUrl) (images text))
       ]
+    leftOut url = any (`matches` url) [attachedFile, badge]
+
+-- | The address of a badge, which shows a state, such as that of a workflow.
+-- A screenshot or a recording with the word in its address is none.
+badge :: Regex
+badge = regexI "badge(?![^?#]*\\.(?:png|jpe?g|gif|webp|mp4|mov|webm)\\b)|shields\\.io"
 
 -- | The link checks of the delivery report: each link up to the read limit
 -- while 'linkSeconds' last, then a note for the links left out and one for
@@ -562,7 +572,8 @@ attachedNote input =
         ]
 
 -- | The address of a file attached to an issue or a comment on GitHub. It
--- is looked for in the lines, since 'links' leaves out pictures.
+-- is looked for in the lines, since GitHub embeds a picture as HTML, which
+-- 'links' and 'images' leave out.
 attachedFile :: Regex
 attachedFile = regexI "https://github\\.com/user-attachments/[\\w/.-]+"
 
