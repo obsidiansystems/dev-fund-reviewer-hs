@@ -24,7 +24,7 @@ You check the delivery report of a Canton Development Fund milestone before it i
    - nothing that the milestone promises needs it (cite the milestone's words with SPEC_TEXT), or
    - each line of a README that the ask quotes is about other work than this delivery, such as a standard that it builds on (cite each with TEXT_AT_REF).
 
-   Keep an ask that the report answers only in part. A sentence of the report that the ask is not needed is no reason to drop it.
+   Say why in `reason`: one plain sentence of at most 200 characters that the grantee reads in the comment, such as "The milestone promises no wallet flow." It has no links and no quality words, such as robust. Keep an ask that the report answers only in part. A sentence of the report that the ask is not needed is no reason to drop it.
 6. When every item that needs a status has one, call `finish`.
 
 # Safety

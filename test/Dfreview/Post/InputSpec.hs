@@ -92,18 +92,18 @@ spec = do
       map (isJust . assessmentOf . review Nothing) [Nothing, Just noAssessment, Just someAssessment] `shouldBe` [False, False, True]
 
   describe "claimsToReread" $
-    it "gives the claims of the assessment, then those of the dropped asks, also when the review has only one of the two or neither" $ do
+    it "gives the claims of the assessment, then those that the dropped asks cite, in their order, also when the review has only one of the two or neither" $ do
       let item = CheckedItem{checkedId = "EC-12", checkedTitle = "", checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = ""}
           dropping =
             unfinished
-              { evidenceMapClaims = [claim{claimId = "c2"}]
-              , evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedClaims = ["c2"]}]
+              { evidenceMapClaims = [claim{claimId = ident} | ident <- ["c2", "c3", "c4"]]
+              , evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedReason = "", droppedClaims = ["c4", "c2"]}]
               }
           judged = Assessment{assessmentVerdicts = [], assessmentClaims = [claim{claimId = "c1"}], assessmentModel = "", assessmentStopped = Nothing}
           evidences = [Nothing, Just (deciding (Just dropping) [item] [])]
           assesses = [Nothing, Just noAssessment{assessAssessment = Just judged}]
       [map claimId (claimsToReread (review evidence assess)) | evidence <- evidences, assess <- assesses]
-        `shouldBe` [[], ["c1"], ["c2"], ["c1", "c2"]]
+        `shouldBe` [[], ["c1"], ["c4", "c2"], ["c1", "c4", "c2"]]
 
   describe "reportRead" $
     it "holds when the review read a comment of the delivery report, and not when it read none" $ do

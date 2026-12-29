@@ -458,14 +458,14 @@ spec = do
       let item ident title = CheckedItem{checkedId = ident, checkedTitle = title, checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Add it"}
           items = [item "EC-02" "Which versions are supported?", item "EC-12" "One hosted docs entry point"]
           -- the comment when it dropped these items, each for the same claim
-          dropping idents = withMap (Just unfinished{evidenceMapClaims = [claim], evidenceMapDropped = [DroppedAsk{droppedItem = ident, droppedClaims = [claimId claim]} | ident <- idents]}) items []
+          dropping idents = withMap (Just unfinished{evidenceMapClaims = [claim], evidenceMapDropped = [DroppedAsk{droppedItem = ident, droppedReason = "The report gives it", droppedClaims = [claimId claim]} | ident <- idents]}) items []
 
-      it "lists them in a fold of their own, in the checklist's order, each with the sources cited for it" $ do
+      it "lists them in a fold of their own, in the checklist's order, each with why and the sources cited for it" $ do
         let comment = dropping ["EC-12", "EC-02"]
             -- the lines of their fold, without the ids
             listed = map (T.drop 11) (filter (T.isPrefixOf "- `") (takeWhile (/= "</details>") (T.lines (snd (T.breakOn "need not add these" comment)))))
         comment `shouldSatisfy` T.isInfixOf "<summary>The evidence check found that the report need not add these (2). They do not stop the review.</summary>"
-        listed `shouldBe` [title <> " Sources: [README says it runs](<https://source.example/readme>)." | title <- ["**Which versions are supported?**", "**One hosted docs entry point.**"]]
+        listed `shouldBe` [title <> " The report gives it. Sources: [README says it runs](<https://source.example/readme>)." | title <- ["**Which versions are supported?**", "**One hosted docs entry point.**"]]
 
       it "has no such fold when it dropped none" $
         dropping [] `shouldSatisfy` (not . T.isInfixOf "need not add these")
@@ -930,12 +930,19 @@ spec = do
       map checkWords (deliveryCheck [] [report "Delivered."])
         `shouldBe` ["**Delivery report.** 1 delivery comment by grantee-one, first on 2026-01-01. Sources: [Delivery report](<https://example.test/issues/12#issuecomment-5>). MS-DELIVERY, a tool rule"]
 
-  describe "droppedWords" $
-    it "names the sources cited for a dropped item, and says first that a source changed where the second read did not confirm every claim" $ do
-      let lost = claim{claimId = "def456"}
-          sources = "Sources: [README says it runs](<https://source.example/readme>)."
-          changed = "A source changed or could not be read again at the final check."
-      map (droppedWords (confirming [claim] [])) [[claim], [lost], [lost, claim], []] `shouldBe` [sources, changed, changed <> " " <> sources, ""]
+  describe "droppedWords" $ do
+    let wordsOf reason cited = droppedWords (confirming [claim] []) DroppedAsk{droppedItem = "EC-12", droppedReason = reason, droppedClaims = cited}
+        sources = "Sources: [README says it runs](<https://source.example/readme>)."
+
+    it "gives why the report need not add an item as a sentence, with a name in backquotes as code, and the sources cited for it" $
+      wordsOf "The docs are in `docs/` of <acme>" [claimId claim] `shouldBe` "The docs are in `docs/` of &lt;acme&gt;. " <> sources
+
+    it "cuts the reason at 200 characters, and names the sources alone where an older build wrote none" $
+      map (`wordsOf` [claimId claim]) [T.replicate 201 "a", ""] `shouldBe` [T.replicate 199 "a" <> "…. " <> sources, sources]
+
+    it "says that a source changed in place of the reason where the second read did not confirm every claim" $ do
+      let changed = "A source changed or could not be read again at the final check."
+      map (wordsOf "The report gives it.") [["def456"], ["def456", claimId claim]] `shouldBe` [changed, changed <> " " <> sources]
 
   describe "a link to a confirmed source" $ do
     it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do

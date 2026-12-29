@@ -395,7 +395,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
   it "asks no more for what the model dropped, also when its map did not finish, but still stops for a missing item that blocks" $ do
     list <- theChecklist
     let guessed = theContext{contextTargets = [aGuessedTarget]}
-        droppingFrom made items = decide list guessed [] (Just made{evidenceMapDropped = [DroppedAsk{droppedItem = item, droppedClaims = ["d1e001"]} | item <- items]})
+        droppingFrom made items = decide list guessed [] (Just made{evidenceMapDropped = [DroppedAsk{droppedItem = item, droppedReason = "", droppedClaims = ["d1e001"]} | item <- items]})
         dropping = droppingFrom aFinishedMap
         asked = map (itemId . askItem) . asksOf list (factsOf guessed [])
         stopping = map checkedId . missingItems

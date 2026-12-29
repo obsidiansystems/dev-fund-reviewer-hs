@@ -3,7 +3,8 @@
 -- it decides through the code's own checkers
 -- ('Dfreview.Verify.Claims.verifyClaim',
 -- 'Dfreview.Evidence.Artifacts.judgeMapping',
--- 'Dfreview.Evidence.Artifacts.judgeDrop') and answers with the refusal
+-- 'Dfreview.Evidence.Artifacts.judgeDrop',
+-- 'Dfreview.Verify.Wording.checkSentence') and answers with the refusal
 -- when code does not accept it.
 module Dfreview.Agent.Tools.Decide
   ( recordClaimTool
@@ -48,6 +49,7 @@ import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Claims.Common (lineLimit, shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Wording (checkSentence)
 import System.FilePath (normalise)
 
 -- The claim ----------------------------------------------------------
@@ -350,23 +352,25 @@ setEvidenceTool =
                           Right () -> (setEvidence item mapping state, accepted)
     )
 
--- | Drop an ask that the team need not answer. The pass is shown only the
--- asks that do not stop the review, so a wrong drop starts nothing.
+-- | Drop an ask that the team need not answer, with a sentence for the
+-- comment that says why. The pass is shown only the asks that do not stop
+-- the review, so a wrong drop starts nothing.
 dropAskTool :: Tool AgentState
 dropAskTool =
   toolOf
     "drop_ask"
-    "Say that the report need not add what one of the asks names. item: the ask's id. claims: the ids of accepted claims that show why, separated by spaces."
-    ["item", "claims"]
+    "Say that the report need not add what one of the asks names. item: the ask's id. reason: one plain sentence that tells the grantee why. claims: the ids of accepted claims that show it, separated by spaces."
+    ["item", "reason", "claims"]
     True
     ( \state input ->
         let item = textField input "item"
+            reason = textField input "reason"
             claims = T.words (textField input "claims")
          in pure $ case find ((== item) . itemId) (map askItem (agentAsks state)) of
               Nothing -> (state, refusal ("no ask " <> item <> " among those of this review"))
-              Just asked -> case judgeDrop asked (agentClaims state) claims of
+              Just asked -> case judgeDrop asked (agentClaims state) claims >> checkSentence reason of
                 Left why -> (state, refusal why)
-                Right () -> (dropAsk DroppedAsk{droppedItem = item, droppedClaims = claims} state, accepted)
+                Right () -> (dropAsk DroppedAsk{droppedItem = item, droppedReason = reason, droppedClaims = claims} state, accepted)
     )
 
 -- | End the evidence pass, refused while a criterion that needs evidence

@@ -21,7 +21,7 @@ module Dfreview.Types.Evidence
   , noReportFound
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
 import Data.Text (Text)
 import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
 import Dfreview.Types.Claim (VerifiedClaim)
@@ -56,15 +56,19 @@ instance ToJSON Mapping where toJSON = genericToJSON (recordOptions "mapping")
 instance FromJSON Mapping where parseJSON = genericParseJSON (recordOptions "mapping")
 
 -- | An item of the checklist that the model found the report need not add,
--- and the claims that show why.
+-- why, and the claims that show it.
 data DroppedAsk = DroppedAsk
   { droppedItem :: Text
+  , droppedReason :: Text
+  -- ^ The model's sentence, which the comment shows; empty in a map that an
+  -- older build wrote.
   , droppedClaims :: [Text]
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON DroppedAsk where toJSON = genericToJSON (recordOptions "dropped")
-instance FromJSON DroppedAsk where parseJSON = genericParseJSON (recordOptions "dropped")
+instance FromJSON DroppedAsk where
+  parseJSON = withObject "DroppedAsk" $ \o -> DroppedAsk <$> o .: "item" <*> o .:? "reason" .!= "" <*> o .: "claims"
 
 data EvidenceMap = EvidenceMap
   { evidenceMapFinished :: Bool

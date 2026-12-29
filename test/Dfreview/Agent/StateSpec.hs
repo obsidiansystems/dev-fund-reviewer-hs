@@ -29,7 +29,7 @@ spec = do
 
   describe "dropAsk" $
     it "replaces an earlier drop of the same item and keeps the others" $
-      let dropping item cited = DroppedAsk{droppedItem = item, droppedClaims = [cited]}
+      let dropping item cited = DroppedAsk{droppedItem = item, droppedReason = "", droppedClaims = [cited]}
           state = dropAsk (dropping "EC-06" "bbb222") emptyState'{agentDropped = [dropping "EC-06" "aaa111", dropping "EC-12" "aaa111"]}
        in agentDropped state `shouldBe` [dropping "EC-06" "bbb222", dropping "EC-12" "aaa111"]
 

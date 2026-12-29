@@ -27,7 +27,7 @@ import Data.Time (UTCTime)
 import Dfreview.Evidence.Checklist (Checklist)
 import Dfreview.Json (emptyWhenMissing, recordOptions)
 import Dfreview.Types.Check (Check)
-import Dfreview.Types.Claim (ClaimInput, VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput, VerifiedClaim)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult)
 import Dfreview.Types.Milestone (Context)
@@ -141,11 +141,11 @@ instance ToJSON EvidenceArtifact where toJSON = genericToJSON (recordOptions "ev
 instance FromJSON EvidenceArtifact where parseJSON = genericParseJSON (recordOptions "evidence")
 
 -- | The items that the evidence pass dropped, in the checklist's order,
--- each with the claims that show why the report need not add it. One that
--- stops the review is asked for all the same, so it is not among them.
-droppedAsks :: EvidenceArtifact -> [(CheckedItem, [VerifiedClaim])]
+-- each with why the report need not add it. One that stops the review is
+-- asked for all the same, so it is not among them.
+droppedAsks :: EvidenceArtifact -> [(CheckedItem, DroppedAsk)]
 droppedAsks evidence =
-  [ (item, [claim | ident <- droppedClaims ask, claim <- evidenceMapClaims made, claimId claim == ident])
+  [ (item, ask)
   | Just made <- [evidenceMap evidence]
   , item <- completenessItems (evidenceCompleteness evidence)
   , checkedState item == Present

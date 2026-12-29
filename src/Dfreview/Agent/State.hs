@@ -39,7 +39,7 @@ data AgentState = AgentState
   , agentAsks :: [Ask]
   -- ^ What the review would ask the team to add, which the evidence pass may drop.
   , agentDropped :: [DroppedAsk]
-  -- ^ Those that the pass dropped, each with the claims that show why.
+  -- ^ Those that the pass dropped, each with why and the claims that show it.
   , agentQueued :: [QueuedRun]
   , agentSteps :: Map Text ClaimInput
   -- ^ The line of the team's that each queued run follows, by the run's id.

@@ -266,7 +266,7 @@ spec = do
       withSystemTempDirectory "dfreview-passes" $ \dir -> do
         limits <- loadLimits (Root ".")
         (model, requests) <- scripted [answer [ask "t1" "finish"]]
-        let dropping item = DroppedAsk{droppedItem = item, droppedClaims = [claimId observed]}
+        let dropping item = DroppedAsk{droppedItem = item, droppedReason = "The README gives it.", droppedClaims = [claimId observed]}
             state =
               (stateWith Map.empty)
                 { agentMappings = [Mapping item MapNone [] | item <- ["D1", "A1"]]
