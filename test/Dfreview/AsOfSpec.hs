@@ -4,7 +4,7 @@ import Data.Aeson (Value, object, (.=))
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, issueAsOf, itemsAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, commentsAt, issueAsOf, itemsAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.StandIn (answering, errorStarting, unreadable)
 import Test.Hspec
@@ -39,6 +39,23 @@ spec = describe "Dfreview.AsOf" $ do
           (unedited, editedAfter) = splitAtCutoff (at 5 12) [untouched, edited, later]
       map commentId unedited `shouldBe` [1]
       map commentId editedAfter `shouldBe` [2]
+
+  describe "commentsAt" $ do
+    let cutoff = at 5 12
+        untouched = comment 1 (at 4 10) (at 4 10)
+        edited = comment 2 (at 4 9) (at 7 10)
+        unread = comment 3 (at 4 11) (at 7 10)
+        tooNew = comment 4 (at 4 12) (at 7 10)
+        revisions = [revision (at 4 9) Nothing "as posted", revision (at 7 10) Nothing "edited after the cutoff"]
+    it "reads an edited comment at its revision by the cutoff, last changed then, among the others in the order they were posted" $
+      commentsAt cutoff [untouched] [(edited, Right revisions)]
+        `shouldBe` ([edited{commentBody = "as posted", commentUpdatedAt = at 4 9}, untouched], [])
+
+    it "leaves out a comment whose revisions could not be read, or with none as old as the cutoff, and says so" $ do
+      commentsAt cutoff [untouched] [(unread, Left "the comment has no GraphQL id")]
+        `shouldBe` ([untouched], ["1 comment edited after the cutoff was left out, because its text at the cutoff could not be read."])
+      commentsAt cutoff [] [(unread, Left "too many revision pages"), (tooNew, Right [revision (at 7 10) Nothing "later"])]
+        `shouldBe` ([], ["2 comments edited after the cutoff were left out, because their text at the cutoff could not be read."])
 
   describe "itemsAt" $ do
     let came = [Just (at 4 10), Just (at 5 12), Just (at 7 10), Nothing]

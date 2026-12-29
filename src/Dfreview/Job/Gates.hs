@@ -4,7 +4,7 @@
 -- model call. It receives the data assembled by requirements collection
 -- and returns one result per gate, plus any notes about why gates were
 -- skipped.
-module Dfreview.Job.Gates (GatesInput (..), collectGates) where
+module Dfreview.Job.Gates (GatesInput (..), collectGates, peopleOf) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -54,25 +54,20 @@ collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giBoard, giComments,
         }
   pure (results, peopleNotes)
 
+-- | The people lists the gates read, and the notes about them.
+readPeople :: Root -> GitHub -> IO (People, [Text])
+readPeople root gitHub = peopleOf <$> loadFundLists root gitHub
+
 -- | The people lists the gates read; when one cannot be read, empty lists
 -- and a note saying so. An empty list is said too, since a gate that names no
 -- one is the difference between a champion who is not listed and no list at
 -- all, and a reader cannot tell them apart from the verdict alone.
-readPeople :: Root -> GitHub -> IO (People, [Text])
-readPeople root gitHub = do
-  answer <- loadFundLists root gitHub
-  pure $ case answer of
-    Right lists
-      | Map.null (peopleByLogin (listsPeople lists)) ->
-          ( listsPeople lists
-          ,
-            [ "No reviewer was listed in "
-                <> describeListsSource (listsSource lists)
-                <> ", so a champion the board names cannot be matched to a login."
-            ]
-          )
-    Right lists -> (listsPeople lists, [])
-    Left why ->
-      ( People Map.empty
-      , ["The people lists could not be read, so the gates ran with no listed reviewer: " <> why]
-      )
+peopleOf :: Either Text FundLists -> (People, [Text])
+peopleOf = \case
+  Right lists -> (listsPeople lists, [noReviewers lists | Map.null (peopleByLogin (listsPeople lists))])
+  Left why -> (People Map.empty, ["The people lists could not be read, so the gates ran with no listed reviewer: " <> why])
+  where
+    noReviewers lists =
+      "No reviewer was listed in "
+        <> describeListsSource (listsSource lists)
+        <> ", so a champion the board names cannot be matched to a login."

@@ -24,6 +24,7 @@ import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), DroppedAsk 
 import Dfreview.Types.Milestone (Context (..))
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Verdict (Assessment (..))
+import Dfreview.Types.Writes (BoardOutcome (..))
 import Test.Hspec
 
 -- | A minimal ReviewData with the two optional fields under test varied by
@@ -149,6 +150,20 @@ spec = do
       map (unjudged . review (Just goneOn)) [Nothing, Just noAssessment, Just (stoppedAfter 0), Just (stoppedAfter 1)]
         `shouldBe` ["did not run", "did not run", "did not run", "did not finish"]
 
-  describe "outcomeOf" $
+  describe "outcomeOf" $ do
+    it "moves nothing for a measurement, whether the evidence check stopped or an assessment was made" $
+      [outcomeOf Measure evidence assessed | evidence <- [Nothing, Just goneOn, Just stopped], assessed <- [False, True]]
+        `shouldBe` replicate 6 Nothing
+
+    it "wants the evidence-incomplete column when the evidence check stopped, even with an assessment" $
+      [outcomeOf Review (Just stopped) assessed | assessed <- [False, True]]
+        `shouldBe` replicate 2 (Just EvidenceIncomplete)
+
+    it "wants the review-posted column when an assessment was made, with or without an evidence check" $
+      [outcomeOf Review evidence True | evidence <- [Nothing, Just goneOn]]
+        `shouldBe` replicate 2 (Just ReviewPosted)
+
     it "leaves the board as it is when the review went on and no assessment was made" $
       outcomeOf Review (Just goneOn) False `shouldBe` Nothing
+  where
+    stopped = goneOn{evidenceStop = True}

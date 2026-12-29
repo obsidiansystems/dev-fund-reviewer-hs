@@ -8,6 +8,7 @@
 module Dfreview.Artifact
   ( Name (..)
   , fileName
+  , baseName
   , Digests
   , digestsFromEnv
   , writeArtifact
@@ -40,6 +41,7 @@ data Name = Start | Board | Checks | Evidence | Investigate | Queued | Sandbox |
 fileName :: Name -> FilePath
 fileName name = baseName name <> ".json"
 
+-- | The artifact's name without @.json@: @start@, @checks@, ...
 baseName :: Name -> String
 baseName = \case
   Start -> "start"

@@ -8,6 +8,8 @@ module Dfreview.Spec.Proposal
   ( Loaded (..)
   , ReadResult (..)
   , readProposal
+  , commitsPath
+  , withoutCommit
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
@@ -15,7 +17,7 @@ import Data.Char (chr, isAlphaNum, ord)
 import Data.Maybe (catMaybes, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+import Data.Time (UTCTime)
 import Dfreview.GitHub
   ( GhError (..)
   , GitHub
@@ -29,6 +31,7 @@ import Dfreview.GitHub
   , pullPath
   )
 import Dfreview.Spec.Proposal.File (CommitFiles (..), proposalFiles, renamedTo)
+import Dfreview.Text (isoSeconds)
 import Dfreview.Types.Milestone (Proposal (..))
 
 -- | The Fund's own repository.
@@ -150,9 +153,9 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
       case commits of
         Left err -> failRead ("the commits of " <> here) err
         Right (c : _) -> readHere here (commitRefSha c) notes hops
-        Right [] -> case cutoff of
-          Nothing -> readHere here "HEAD" notes hops
-          Just _ -> pure (Nothing, notes <> ["No commit of " <> here <> " is at or before the cutoff"])
+        Right [] -> case withoutCommit cutoff here of
+          Right ref -> readHere here ref notes hops
+          Left note -> pure (Nothing, notes <> [note])
 
     readHere here ref notes hops = do
       answer <- ghRaw gh fundRepository ref (T.unpack here)
@@ -243,17 +246,22 @@ makeProposal pull path commit txt =
           }
     }
 
+-- | What to read of a path GitHub lists no commit of: without a cutoff,
+-- the default branch's text (@HEAD@); with one, nothing, and the note that
+-- says why.
+withoutCommit :: Maybe UTCTime -> Text -> Either Text Text
+withoutCommit cutoff here = case cutoff of
+  Nothing -> Right "HEAD"
+  Just _ -> Left ("No commit of " <> here <> " is at or before the cutoff")
+
 commitsPath :: Text -> Maybe UTCTime -> Text
 commitsPath path cutoff =
   "repos/"
     <> fundRepository
     <> "/commits?path="
     <> encodeQuery path
-    <> maybe "" (\t -> "&until=" <> encodeQuery (isoTime t)) cutoff
+    <> maybe "" (\t -> "&until=" <> encodeQuery (isoSeconds t)) cutoff
     <> "&per_page=1"
-
-isoTime :: UTCTime -> Text
-isoTime = T.pack . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ"
 
 encodeQuery :: Text -> Text
 encodeQuery = T.concatMap encodeChar

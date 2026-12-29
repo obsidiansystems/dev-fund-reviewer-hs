@@ -39,14 +39,21 @@ import Dfreview.Config.LimitsSpec qualified
 import Dfreview.EnvironmentSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
 import Dfreview.Eval.CliSpec qualified
+import Dfreview.Eval.CommandsSpec qualified
 import Dfreview.Eval.CompositionSpec qualified
 import Dfreview.Eval.DrawSpec qualified
 import Dfreview.Eval.FrameSpec qualified
 import Dfreview.Eval.GateSpec qualified
 import Dfreview.Eval.GuardSpec qualified
 import Dfreview.Eval.LedgerSpec qualified
+import Dfreview.Eval.OutcomeSpec qualified
+import Dfreview.Eval.PlanSpec qualified
+import Dfreview.Eval.PoolSpec qualified
 import Dfreview.Eval.RunSpec qualified
+import Dfreview.Eval.Score.M1Spec qualified
 import Dfreview.Eval.ScoreSpec qualified
+import Dfreview.Eval.Sheet.PublicationSpec qualified
+import Dfreview.Eval.Sheet.RevealSpec qualified
 import Dfreview.Eval.SheetSpec qualified
 import Dfreview.Evidence.ArtifactsSpec qualified
 import Dfreview.Evidence.ChecklistSpec qualified
@@ -78,11 +85,13 @@ import Dfreview.Host.RunSpec qualified
 import Dfreview.HttpSpec qualified
 import Dfreview.Job.AssessSpec qualified
 import Dfreview.Job.ChecksSpec qualified
+import Dfreview.Job.GatesSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.SandboxSpec qualified
 import Dfreview.Job.StartSpec qualified
+import Dfreview.Job.VerifySpec qualified
 import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
@@ -133,6 +142,7 @@ import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
 import Dfreview.Spec.ProposalFileSpec qualified
+import Dfreview.Spec.ProposalSpec qualified
 import Dfreview.Spec.RealProposalsSpec qualified
 import Dfreview.Spec.ReferenceSpec qualified
 import Dfreview.Spec.ScopeSpec qualified
@@ -207,14 +217,21 @@ main = hspec $ do
   Dfreview.EnvironmentSpec.spec
   Dfreview.Eval.BeaconSpec.spec
   Dfreview.Eval.CliSpec.spec
+  Dfreview.Eval.CommandsSpec.spec
   Dfreview.Eval.CompositionSpec.spec
   Dfreview.Eval.DrawSpec.spec
   Dfreview.Eval.FrameSpec.spec
   Dfreview.Eval.GateSpec.spec
   Dfreview.Eval.GuardSpec.spec
   Dfreview.Eval.LedgerSpec.spec
+  Dfreview.Eval.PlanSpec.spec
+  Dfreview.Eval.PoolSpec.spec
+  Dfreview.Eval.OutcomeSpec.spec
   Dfreview.Eval.RunSpec.spec
+  Dfreview.Eval.Score.M1Spec.spec
   Dfreview.Eval.ScoreSpec.spec
+  Dfreview.Eval.Sheet.PublicationSpec.spec
+  Dfreview.Eval.Sheet.RevealSpec.spec
   Dfreview.Eval.SheetSpec.spec
   Dfreview.Evidence.ArtifactsSpec.spec
   Dfreview.Evidence.ChecklistSpec.spec
@@ -246,11 +263,13 @@ main = hspec $ do
   Dfreview.HttpSpec.spec
   Dfreview.Job.AssessSpec.spec
   Dfreview.Job.ChecksSpec.spec
+  Dfreview.Job.GatesSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
   Dfreview.Job.SandboxSpec.spec
   Dfreview.Job.StartSpec.spec
+  Dfreview.Job.VerifySpec.spec
   Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
@@ -301,6 +320,7 @@ main = hspec $ do
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec
   Dfreview.Spec.ProposalFileSpec.spec
+  Dfreview.Spec.ProposalSpec.spec
   Dfreview.Spec.RealProposalsSpec.spec
   Dfreview.Spec.ReferenceSpec.spec
   Dfreview.Spec.ScopeSpec.spec

@@ -86,7 +86,7 @@ claimsToReread review =
 outcomeOf :: Mode -> Maybe EvidenceArtifact -> Bool -> Maybe BoardOutcome
 outcomeOf mode evidence assessed
   | mode == Measure = Nothing
-  | maybe False evidenceStop evidence = Just EvidenceIncomplete
+  | any evidenceStop evidence = Just EvidenceIncomplete
   | assessed = Just ReviewPosted
   | otherwise = Nothing
 
@@ -97,7 +97,7 @@ outcomeOf mode evidence assessed
 wasRefunded :: ReviewData -> Bool
 wasRefunded (reviewEvidence -> Just evidence)
   | completenessNoReport (evidenceCompleteness evidence) = True
-  | Just why <- evidenceAiSkipped evidence = noteOr (evidenceStop evidence) why
+  | Just why <- evidenceAiSkipped evidence = skippedByBot (evidenceStop evidence) why
 wasRefunded (reviewAssess -> Just assess)
   | isNothing (assessAssessment assess) = not (startedJudging assess)
 wasRefunded _ = False
@@ -105,7 +105,7 @@ wasRefunded _ = False
 -- | What the comment says that an AI review without a verdict did.
 unjudged :: ReviewData -> Text
 unjudged review
-  | maybe False startedJudging (reviewAssess review) = "did not finish"
+  | any startedJudging (reviewAssess review) = "did not finish"
   | otherwise = "did not run"
 
 -- | Whether the model answered a pass that judges the criteria.
@@ -123,7 +123,8 @@ evidenceReader review = do
 answered :: [PassCost] -> Bool
 answered = any ((> 0) . passCostTurns)
 
--- A stop the evidence check itself asked for is no fault of the bot.
-noteOr :: Bool -> Text -> Bool
-noteOr True = const False
-noteOr False = not . T.null . T.strip
+-- | Whether the bot skipped the AI review for a reason of its own: not a
+-- stop the evidence check asked for, which is no fault of the bot, and
+-- with a reason that is not blank.
+skippedByBot :: Bool -> Text -> Bool
+skippedByBot stopped why = not stopped && not (T.null (T.strip why))

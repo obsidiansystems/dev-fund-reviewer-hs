@@ -10,6 +10,7 @@
 -- published after the cutoff is left out ('itemsAt').
 module Dfreview.AsOf
   ( asOfCutoff
+  , commentsAt
   , issueAsOf
   , bodyEditedAt
   , Revision (..)
@@ -33,7 +34,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, failRead, ghGraphql, logUnread)
-import Dfreview.Text (plural, wasWere)
+import Dfreview.Text (plural, showText, wasWere)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
 -- as posted. A revision deleted from the history has no text.
@@ -70,18 +71,23 @@ revisionAt cutoff revisions = case sortOn (Down . revisionEditedAt) eligible of
 -- | The comments as the review sees them under a cutoff, in their order,
 -- and a note for each comment left out because its text at the cutoff
 -- could not be read. A comment read at a revision was last changed then.
--- Without a cutoff, all comments as they are.
+-- Without a cutoff, all comments as they are. The IO around 'commentsAt'.
 asOfCutoff :: GitHub -> Maybe UTCTime -> [Comment] -> IO ([Comment], [Text])
 asOfCutoff _ Nothing comments = pure (comments, [])
 asOfCutoff gh (Just cutoff) comments = do
   let (unedited, edited) = splitAtCutoff cutoff comments
   revised <- mapM (\c -> (,) c <$> commentRevisions gh c) edited
-  let readBack = [c{commentBody = text, commentUpdatedAt = editedAt} | (c, Right revisions) <- revised, Just (editedAt, text) <- [revisionAt cutoff revisions]]
-      missing = length edited - length readBack
-      kept = sortOn commentCreatedAt (unedited <> readBack)
-      note = [missingNote missing | missing > 0]
-  pure (kept, note)
+  pure (commentsAt cutoff unedited revised)
+
+-- | The comments under a cutoff, from those not edited since and each
+-- edited one with its revisions, or why they could not be read: every
+-- comment that can be read at the cutoff, in the order they were posted,
+-- and a note when any was left out.
+commentsAt :: UTCTime -> [Comment] -> [(Comment, Either Text [Revision])] -> ([Comment], [Text])
+commentsAt cutoff unedited revised = (sortOn commentCreatedAt (unedited <> readBack), [missingNote missing | missing > 0])
   where
+    readBack = [c{commentBody = text, commentUpdatedAt = editedAt} | (c, Right revisions) <- revised, Just (editedAt, text) <- [revisionAt cutoff revisions]]
+    missing = length revised - length readBack
     missingNote n =
       plural n "comment"
         <> " edited after the cutoff "
@@ -131,16 +137,11 @@ instance FromJSON RevisionPage where
     pure (RevisionPage revisions (if more then cursor else Nothing))
 
 parseRevision :: Value -> Parser Revision
-parseRevision = withObject "revision" $ \r -> do
-  at <- r .: "editedAt"
-  deletedAt <- r .:? "deletedAt"
-  text <- r .:? "diff"
-  pure
-    Revision
-      { revisionEditedAt = at
-      , revisionDeleted = isJust (deletedAt :: Maybe UTCTime)
-      , revisionText = T.replace "\r\n" "\n" <$> text
-      }
+parseRevision = withObject "revision" $ \r ->
+  Revision
+    <$> r .: "editedAt"
+    <*> (isJust <$> (r .:? "deletedAt" :: Parser (Maybe UTCTime)))
+    <*> (fmap (T.replace "\r\n" "\n") <$> r .:? "diff")
 
 -- | A change of an issue's title: when, and the title it replaced.
 data Rename = Rename
@@ -257,7 +258,7 @@ issueEdits gh issue = ghGraphql gh issueEditsQuery (object ["owner" .= owner, "n
 
 -- | The edits of an issue, as an error and the log name them.
 editsOf :: Issue -> Text
-editsOf issue = "the edits of issue #" <> T.pack (show (issueNumber issue))
+editsOf issue = "the edits of issue #" <> showText (issueNumber issue)
 
 issueEditsQuery :: Text
 issueEditsQuery =

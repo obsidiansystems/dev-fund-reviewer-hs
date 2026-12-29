@@ -14,26 +14,33 @@ module Dfreview.Eval.Guard
   , calibrationFile
   , Hit (..)
   , guardHits
+  , guardFiles
+  , rootProblem
   , guardRoot
   ) where
 
-import Control.Monad (forM)
+import Control.Applicative ((<|>))
+import Control.Monad (filterM, forM)
 import Data.Char (isAlphaNum, isDigit, isSpace)
-import Data.List (nub, sort, sortOn)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find, sort, sortOn)
 import Data.Maybe (mapMaybe, maybeToList)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
+import Dfreview.Text (sentenceList)
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
-import System.FilePath ((</>))
+import System.FilePath (makeRelative, (</>))
+import Text.Read (readMaybe)
 
 -- | Every Fund issue number a text refers to, each once, in number order.
 -- The forms the scanner knows: @#N@ with an optional repo before the mark,
 -- a range between two marks; @.../issues/N@ and @.../pull/N@ in an
 -- address; and the words @issue N@ and @issues N, M and K@.
 refsIn :: Text -> [Int]
-refsIn text = sort (nub (hashRefs <> secondHashNumbers text <> pathRefs <> wordRefs))
+refsIn text = sort (nubOrd (hashRefs <> hashAfterDigit text <> pathRefs <> wordRefs))
   where
     hashRefs = hashNumbers text
     pathRefs = pathNumbers text
@@ -68,24 +75,22 @@ hashNumbers = go
                   _ -> []
       _ -> []
 
--- | The number after a second @#@ on a line that already had one:
--- @PR #78 — #468@ reads both.
-secondHashNumbers :: Text -> [Int]
-secondHashNumbers = mapMaybe (asNumber . T.takeWhile isDigit . T.drop 1 . snd . T.breakOn "#") . T.lines
+-- | The number after the first @#@ of each line, even where a digit stands
+-- right before the mark, which 'hashNumbers' skips: @PR 78 #468@ reads 468.
+hashAfterDigit :: Text -> [Int]
+hashAfterDigit = mapMaybe (asNumber . T.takeWhile isDigit . T.drop 1 . snd . T.breakOn "#") . T.lines
 
 -- | An @issues/N@ or @pull/N@ reference: read every slash-separated tail
 -- of the text, so the folders before @issues/12.md@ do not hide it.
 pathNumbers :: Text -> [Int]
 pathNumbers text = concatMap inTail (tails text)
   where
-    tails t =
-      t : case T.breakOn "/" t of
-        (_, rest)
-          | T.null rest -> []
-          | otherwise -> tails (T.drop 1 rest)
-    inTail t = case [w | w <- ["issues", "pulls", "pull"], w `T.isPrefixOf` t] of
-      [] -> []
-      (w : _) -> maybeToList (asNumber (T.takeWhile isDigit (T.drop (T.length w + 1) t)))
+    -- the text, then what follows each of its slashes
+    tails t = t : [T.drop 1 rest | (_, rest) <- T.breakOnAll "/" t]
+    -- "pulls" before "pull", so that the longer word is the one dropped
+    inTail t = case find (`T.isPrefixOf` t) ["issues", "pulls", "pull"] of
+      Nothing -> []
+      Just w -> maybeToList (asNumber (T.takeWhile isDigit (T.drop (T.length w + 1) t)))
 
 -- | @issue N@, @issues N, M and K@, and @milestone issue N@: numbers of
 -- three digits or more after the word.
@@ -99,7 +104,7 @@ wordNumbers text = go (T.toLower text)
       (_, rest)
         | T.null rest -> Nothing
       (before, rest) ->
-        let after = T.drop 5 rest
+        let after = T.drop (T.length "issue") rest
             atBoundary = case T.unsnoc before of
               Nothing -> True
               Just (_, c) -> not (isAlphaNum c) && c /= '_'
@@ -115,7 +120,6 @@ wordNumbers text = go (T.toLower text)
     numberList t =
       let (digits, rest) = T.span isDigit (T.dropWhile (\c -> isSpace c || c == ',') t)
        in case asNumber digits of
-            Nothing -> ([], rest)
             Just n | T.length digits >= 3 -> (n : moreAfter rest, rest)
             _ -> ([], rest)
       where
@@ -124,42 +128,37 @@ wordNumbers text = go (T.toLower text)
            in if beginsNumber rest' then fst (numberList rest') else []
         dropJoiner u =
           let u' = T.dropWhile (\c -> isSpace c || c `elem` (",;&" :: String)) u
-           in case T.stripPrefix "and " u' of
-                Just v -> T.dropWhile isSpace v
-                Nothing -> case T.stripPrefix "to " u' of
-                  Just v -> T.dropWhile isSpace v
-                  Nothing -> u'
+           in maybe u' (T.dropWhile isSpace) (T.stripPrefix "and " u' <|> T.stripPrefix "to " u')
 
--- | A positive number, or 'Nothing' when the digits do not name one.
+-- | A number of zero or more, or 'Nothing' when the text is not only digits.
 asNumber :: Text -> Maybe Int
 asNumber digits
   | T.null digits || not (T.all isDigit digits) = Nothing
-  | otherwise = case reads (T.unpack digits) of
-      [(n, "")] -> Just n
-      _ -> Nothing
+  | otherwise = readMaybe (T.unpack digits)
 
 -- | Every bare occurrence of one of the numbers: a @[1-9]\d*@ with no
 -- letter or digit next to it, and not the part after a decimal point.
 -- Percent escapes (@%7C@) separate what they join, as they separate the
 -- parts of a board address.
-bareTokensIn :: Text -> [Int] -> [Int]
-bareTokensIn text numbers = Set.toList (Set.fromList [n | n <- tokens text, n `elem` numbers])
+bareTokensIn :: Text -> Set Int -> [Int]
+bareTokensIn text numbers = Set.toList (Set.fromList (filter (`Set.member` numbers) (mapMaybe token pieces)))
   where
-    tokens t = map readOf (splitOnAny separators (T.unpack (T.replace "%7C" " " (T.replace "%7c" " " t))))
-    separators :: String
+    pieces = T.split (`T.elem` separators) (T.replace "%7C" " " (T.replace "%7c" " " text))
     separators = " \t\n\r(),;\"|/#:?=&[]{}*+!@$%^<>~`'-"
-    splitOnAny cs s = case break (`elem` cs) s of
-      (w, []) -> [w]
-      (w, _ : rest) -> w : splitOnAny cs rest
-    readOf ('0' : _) = -1
-    readOf w
-      | not (null w) && all isDigit w = read w :: Int
-      | otherwise = -1
+    -- no leading zero, so neither "0" nor "0250"
+    token w = case T.uncons w of
+      Just (c, _) | c /= '0' -> asNumber w
+      _ -> Nothing
 
 -- | The folders a held-out number must never appear in. @calibration/@ is
 -- the proposed home of the calibration data.
 guardedFolders :: [FilePath]
-guardedFolders = ["knowledge", "criteria", "prompts", "config", "calibration"]
+guardedFolders = requiredFolders <> ["config", "calibration"]
+
+-- | The guarded folders every bot repository has: a root without them is
+-- not one.
+requiredFolders :: [FilePath]
+requiredFolders = ["knowledge", "criteria", "prompts"]
 
 -- | The calibration README, which the guard reads even where the
 -- calibration folder holds nothing else.
@@ -179,54 +178,58 @@ data Hit = Hit
 
 -- | The held-out numbers in what the guard reads of a file: its path, and
 -- every reference and bare token of its text.
-guardHits :: Set.Set Int -> FilePath -> Text -> [Hit]
+guardHits :: Set Int -> FilePath -> Text -> [Hit]
 guardHits held file text =
-  [hit n 0 pathText | n <- nub (refsIn pathText <> pathBareNumbers pathText), Set.member n held]
+  [hit n 0 pathText | n <- nubOrd (refsIn pathText <> pathBareNumbers pathText), Set.member n held]
     <> [ hit n line lineText
        | (line, lineText) <- zip [1 ..] (map T.strip (T.lines text))
-       , n <- nub (refsIn lineText <> bareTokensIn lineText (Set.toList held))
+       , n <- nubOrd (refsIn lineText <> bareTokensIn lineText held)
        , Set.member n held
        ]
   where
     pathText = T.pack file
     hit n line match = Hit{hitNumber = n, hitFile = file, hitLine = line, hitMatch = match}
-    pathBareNumbers = mapMaybeNumber . T.split (\c -> c == '/' || c == '.' || c == '\\')
-    mapMaybeNumber = foldr (\part acc -> maybe acc (: acc) (asNumber part)) []
+    pathBareNumbers = mapMaybe asNumber . T.split (\c -> c == '/' || c == '.' || c == '\\')
 
--- | Walk the guarded folders of a root, read every text file, and return
--- every hit, in file order. The guard must read something: a root without
--- @knowledge/@, @criteria/@ and @prompts/@ is not the bot repository.
-guardRoot :: FilePath -> Set.Set Int -> IO (Either Text [Hit])
-guardRoot root held = do
-  there <- mapM (doesDirectoryExist . (root </>)) (take 3 guardedFolders)
-  if not (and there)
-    then
-      pure
-        ( Left
-            ( T.pack root
-                <> " has no knowledge/, criteria/ and prompts/ folders, so it is not the bot repository; pass its root"
-            )
+-- | Every hit in the files the guard read, each given by its path from the
+-- root and its text, ordered by file (a file's own hits keep their order).
+guardFiles :: Set Int -> [(FilePath, Text)] -> [Hit]
+guardFiles held files = sortOn hitFile (concat [guardHits held path text | (path, text) <- files])
+
+-- | Why a root is not the bot repository, given the 'requiredFolders' it
+-- lacks; 'Nothing' when it lacks none.
+rootProblem :: FilePath -> [FilePath] -> Maybe Text
+rootProblem root missing
+  | null missing = Nothing
+  | otherwise =
+      Just
+        ( T.pack root
+            <> " has no "
+            <> sentenceList [T.pack folder <> "/" | folder <- requiredFolders]
+            <> " folders, so it is not the bot repository; pass its root"
         )
-    else do
-      files <- fmap concat . forM guardedFolders $ \folder -> do
-        let dir = root </> folder
-        exists <- doesDirectoryExist dir
-        if exists then walk dir else pure []
+
+-- | The IO around 'rootProblem' and 'guardFiles': check the root, then read
+-- every file of the guarded folders and 'calibrationFile', by its path from
+-- the root.
+guardRoot :: FilePath -> Set Int -> IO (Either Text [Hit])
+guardRoot root held = do
+  missing <- filterM (fmap not . doesDirectoryExist . (root </>)) requiredFolders
+  case rootProblem root missing of
+    Just problem -> pure (Left problem)
+    Nothing -> do
+      folders <- filterM doesDirectoryExist (map (root </>) guardedFolders)
+      inFolders <- concat <$> mapM filesUnder folders
       calib <- doesFileExist (root </> calibrationFile)
-      hits <- fmap concat . forM (files <> [root </> calibrationFile | calib]) $ \path -> do
-        fileText <- TIO.readFile path
-        pure (guardHits held (relOf path) fileText)
-      pure (Right (sortOn hitFile hits))
-  where
-    walk dir = do
-      entries <- listDirectory dir
-      fmap concat . forM (sort entries) $ \entry -> do
-        let path = dir </> entry
-        isDir <- doesDirectoryExist path
-        if isDir then walk path else pure [path]
-    relOf path =
-      let base = case reverse root of
-            ('/' : prefix) -> reverse prefix
-            _ -> root
-          suffix = drop (length base + 1) path
-       in if length path > length base then suffix else path
+      files <- forM (inFolders <> [root </> calibrationFile | calib]) $ \path ->
+        (makeRelative root path,) <$> TIO.readFile path
+      pure (Right (guardFiles held files))
+
+-- | Every file under a folder, at any depth, in name order.
+filesUnder :: FilePath -> IO [FilePath]
+filesUnder dir = do
+  entries <- listDirectory dir
+  fmap concat . forM (sort entries) $ \entry -> do
+    let path = dir </> entry
+    isDir <- doesDirectoryExist path
+    if isDir then filesUnder path else pure [path]

@@ -51,6 +51,7 @@ module Dfreview.Trigger
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Text (code)
 import Dfreview.Trigger.Commands (isMarkLine, markLine)
 import Dfreview.Trigger.Decision
 import Dfreview.Trigger.Event
@@ -123,18 +124,17 @@ decide who event
 -- manual dispatch is the manual rule. A measurement is always a forced,
 -- uncharged start, whatever its trigger.
 redecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Mode -> Decision
-redecide who trigger actor comment mode
-  | mode == Measure = Start (measurement trigger actor comment)
-  | otherwise = case trigger of
-      ByCommand -> case (actor, comment) of
-        (Just by, Just (cid, body))
-          | Just named <- verifyNamed body -> startRequest who ByCommand by (Just cid) named
-        _ -> refuse CodeIgnored "The run names no `/verify` comment of its starter." Nothing
-      ByLabel -> withActor actor $ \by -> startRequest who ByLabel by Nothing []
-      ByReport -> reportRedecide who ByReport actor comment
-      ByReportEdit -> reportRedecide who ByReportEdit actor comment
-      ByDaily -> dailyDecision who (whoReportHash who)
-      ByManual -> manualDispatch who actor mode (fst <$> comment)
+redecide _ trigger actor comment Measure = Start (measurement trigger actor comment)
+redecide who trigger actor comment Review = case trigger of
+  ByCommand -> case (actor, comment) of
+    (Just by, Just (cid, body))
+      | Just named <- verifyNamed body -> startRequest who ByCommand by (Just cid) named
+    _ -> refuse CodeIgnored "The run names no `/verify` comment of its starter." Nothing
+  ByLabel -> withActor actor $ \by -> startRequest who ByLabel by Nothing []
+  ByReport -> reportRedecide who ByReport actor comment
+  ByReportEdit -> reportRedecide who ByReportEdit actor comment
+  ByDaily -> dailyDecision who (whoReportHash who)
+  ByManual -> manualDispatch who actor Review (fst <$> comment)
 
 -- | Decide a label or a report by the actor the start names, or refuse it
 -- when the start names none.
@@ -175,7 +175,7 @@ measurement trigger actor comment =
     , requestLink = []
     , requestReaction = Nothing
     , requestMode = Measure
-    , requestReason = "Measurement run" <> maybe "" (\name -> " by `" <> name <> "`") actor
+    , requestReason = "Measurement run" <> foldMap ((" by " <>) . code) actor
     }
 
 -- The daily pass ----------------------------------------------------------

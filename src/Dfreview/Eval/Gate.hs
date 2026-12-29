@@ -8,8 +8,9 @@ module Dfreview.Eval.Gate
   ( -- * The tolerance gate
     GateOutcome (..)
   , Baseline (..)
-  , BaselineInner (..)
+  , BaselineFile (..)
   , toleranceGate
+  , compareScores
 
     -- * What needs a score
   , instructionDirs
@@ -21,11 +22,11 @@ module Dfreview.Eval.Gate
 
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.:?), (.=))
 import Data.List (sort)
-import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (Tolerance (..))
 import Dfreview.Eval.Score (Summary (..), Weights (..))
+import Dfreview.Text (showText)
 import GHC.Generics (Generic)
 
 -- | What the gate says, and why.
@@ -65,36 +66,25 @@ instance ToJSON Baseline where
       ]
 
 instance FromJSON Baseline where
-  parseJSON = withObject "Baseline" $ \o -> do
-    agreement <- o .: "agreement"
-    caught <- o .: "caught"
-    setAt <- o .: "setAt"
-    issues <- o .: "issues"
-    weights <- o .: "weights"
-    overall <- agreement .:? "overall"
-    caughtK <- caught .: "k"
-    caughtN <- caught .: "n"
-    reference <- o .: "referenceSha256"
-    pure
-      Baseline
-        { baselineSetAt = setAt
-        , baselineIssues = issues
-        , baselineWeights = weights
-        , baselineOverall = overall
-        , baselineCaughtK = caughtK
-        , baselineCaughtN = caughtN
-        , baselineReferenceSha256 = reference
-        }
+  parseJSON = withObject "Baseline" $ \o ->
+    Baseline
+      <$> o .: "setAt"
+      <*> o .: "issues"
+      <*> o .: "weights"
+      <*> (o .: "agreement" >>= (.:? "overall"))
+      <*> (o .: "caught" >>= (.: "k"))
+      <*> (o .: "caught" >>= (.: "n"))
+      <*> o .: "referenceSha256"
 
--- | The baseline of a @baseline.json@ whose baseline may be null.
-data BaselineInner = BaselineInner
+-- | The file @eval/baseline.json@, whose baseline may be null.
+data BaselineFile = BaselineFile
   { baselineFileVersion :: Int
   , baselineFileNote :: Maybe Text
   , baselineFileBaseline :: Maybe Baseline
   }
   deriving stock (Eq, Show, Generic)
 
-instance ToJSON BaselineInner where
+instance ToJSON BaselineFile where
   toJSON b =
     object
       [ "version" .= baselineFileVersion b
@@ -102,12 +92,9 @@ instance ToJSON BaselineInner where
       , "baseline" .= baselineFileBaseline b
       ]
 
-instance FromJSON BaselineInner where
-  parseJSON = withObject "BaselineFile" $ \o -> do
-    version <- o .: "version"
-    note <- o .:? "note"
-    baseline <- o .:? "baseline"
-    pure BaselineInner{baselineFileVersion = version, baselineFileNote = note, baselineFileBaseline = baseline}
+instance FromJSON BaselineFile where
+  parseJSON = withObject "BaselineFile" $ \o ->
+    BaselineFile <$> o .: "version" <*> o .:? "note" <*> o .:? "baseline"
 
 -- | The tolerance gate for a summary against a baseline. It refuses to
 -- compare when the summary's issue set differs from the baseline's or the
@@ -120,36 +107,40 @@ toleranceGate tolerance baseline summary = case baseline of
   Just b
     | sort (summaryIssues summary) /= sort (baselineIssues b) ->
         GateRefuse ["this score is of other milestones than the baseline, so the two do not compare. Score all of eval/heldout.json"]
-    | weightsAccepted (summaryWeights summary) /= weightsAccepted (baselineWeights b)
-        || weightsSentBack (summaryWeights summary) /= weightsSentBack (baselineWeights b) ->
+    | summaryWeights summary /= baselineWeights b ->
         GateRefuse
           [ "the strata are weighted "
-              <> T.pack (show (weightsAccepted (summaryWeights summary)))
+              <> showText (weightsAccepted (summaryWeights summary))
               <> " accepted to "
-              <> T.pack (show (weightsSentBack (summaryWeights summary)))
+              <> showText (weightsSentBack (summaryWeights summary))
               <> " sent back, the baseline "
-              <> T.pack (show (weightsAccepted (baselineWeights b)))
+              <> showText (weightsAccepted (baselineWeights b))
               <> " to "
-              <> T.pack (show (weightsSentBack (baselineWeights b)))
+              <> showText (weightsSentBack (baselineWeights b))
               <> ", so the two do not compare. Rescore the baseline commit and update eval/baseline.json first"
           ]
-    | isNothing (summaryOverall summary) ->
-        GateRefuse ["the summary has no overall agreement, so the two do not compare"]
-    | isNothing (baselineOverall b) ->
-        GateRefuse ["the baseline has no overall agreement, so the two do not compare"]
-    | otherwise ->
-        let dropPoints = case (baselineOverall b, summaryOverall summary) of
-              (Just was, Just now) -> fromIntegral (round ((was - now) * 100 * 1e6) :: Integer) / 1e6
-              _ -> 0
-            fewer = baselineCaughtK b - fst (summaryCaught summary)
-            failAgree = dropPoints > toleranceAgreementPoints tolerance
-            failCaught = fewer >= toleranceFewerCaught tolerance
-            why =
-              ["agreement per criterion dropped " <> points dropPoints <> " points, beyond the " <> points (toleranceAgreementPoints tolerance) <> " the gate fails beyond" | failAgree]
-                <> ["the bot catches " <> T.pack (show (abs fewer)) <> " fewer sent-back milestones, which the gate fails at " <> T.pack (show (toleranceFewerCaught tolerance)) | failCaught]
-         in if failAgree || failCaught then GateFail why else GatePass
+    | otherwise -> case (summaryOverall summary, baselineOverall b) of
+        (Nothing, _) -> GateRefuse ["the summary has no overall agreement, so the two do not compare"]
+        (_, Nothing) -> GateRefuse ["the baseline has no overall agreement, so the two do not compare"]
+        (Just now, Just was) -> compareScores tolerance was now (baselineCaughtK b) (fst (summaryCaught summary))
+
+-- | The gate on two scores that compare: the baseline's overall agreement,
+-- this one's, and the sent-back milestones each caught. It fails when
+-- agreement dropped by more than 'toleranceAgreementPoints' percentage
+-- points or the caught count fell by 'toleranceFewerCaught' or more.
+compareScores :: Tolerance -> Double -> Double -> Int -> Int -> GateOutcome
+compareScores tolerance was now caughtWas caughtNow
+  | failAgree || failCaught = GateFail why
+  | otherwise = GatePass
   where
-    points d = T.pack (show (fromIntegral (round (d * 10) :: Int) / 10 :: Double))
+    dropPoints = fromIntegral (round ((was - now) * 100 * 1e6) :: Integer) / 1e6
+    fewer = caughtWas - caughtNow
+    failAgree = dropPoints > toleranceAgreementPoints tolerance
+    failCaught = fewer >= toleranceFewerCaught tolerance
+    why =
+      ["agreement per criterion dropped " <> points dropPoints <> " points, beyond the " <> points (toleranceAgreementPoints tolerance) <> " the gate fails beyond" | failAgree]
+        <> ["the bot catches " <> showText (abs fewer) <> " fewer sent-back milestones, which the gate fails at " <> showText (toleranceFewerCaught tolerance) | failCaught]
+    points d = showText (fromIntegral (round (d * 10) :: Int) / 10 :: Double)
 
 -- | The instruction folders: a change to one needs a fresh score.
 instructionDirs :: [Text]
@@ -169,13 +160,13 @@ agentDir = "src/Dfreview/Agent"
 -- file of the agent's code.
 scoreNeededPaths :: [Text] -> [Text]
 scoreNeededPaths paths =
-  [ p
-  | p <- paths
-  , any (\d -> p == d || (d <> "/") `T.isPrefixOf` p) instructionDirs
-      && p `notElem` notInstructions
-  ]
-    <> [p | p <- paths, (agentDir <> "/") `T.isPrefixOf` p]
+  [p | p <- paths, any (`underDir` p) instructionDirs, p `notElem` notInstructions]
+    <> [p | p <- paths, agentDir `underDir` p, p /= agentDir]
+  where
+    -- the folder itself, or a path inside it: not one that only begins
+    -- with its name
+    underDir d p = p == d || (d <> "/") `T.isPrefixOf` p
 
 -- | Whether a change needs a fresh score of the held-out 20.
 needsScore :: [Text] -> Bool
-needsScore paths = not (null (scoreNeededPaths paths))
+needsScore = not . null . scoreNeededPaths

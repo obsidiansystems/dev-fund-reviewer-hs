@@ -62,6 +62,42 @@ spec = describe "Dfreview.Eval.Gate" $ do
       toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2){summaryWeights = Weights 5 15}
         `shouldSatisfy` isRefuse
 
+    it "says why it refuses to compare" $ do
+      toleranceGate tolerance Nothing (summary 0.9 2 2)
+        `shouldBe` GateRefuse ["eval/baseline.json has no baseline yet; set it from the first graded run of the held-out 20"]
+      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2){summaryIssues = [1, 2]}
+        `shouldBe` GateRefuse ["this score is of other milestones than the baseline, so the two do not compare. Score all of eval/heldout.json"]
+      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2){summaryWeights = Weights 5 15}
+        `shouldBe` GateRefuse ["the strata are weighted 5 accepted to 15 sent back, the baseline 10 to 10, so the two do not compare. Rescore the baseline commit and update eval/baseline.json first"]
+
+    it "refuses a summary or a baseline without an overall agreement" $ do
+      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2){summaryOverall = Nothing}
+        `shouldBe` GateRefuse ["the summary has no overall agreement, so the two do not compare"]
+      toleranceGate tolerance ((\b -> b{baselineOverall = Nothing}) <$> baseline 0.9 2) (summary 0.9 2 2)
+        `shouldBe` GateRefuse ["the baseline has no overall agreement, so the two do not compare"]
+
+  describe "compareScores" $ do
+    it "says by how much agreement dropped beyond the tolerance" $
+      compareScores tolerance 0.9 0.849 2 2 `shouldBe` GateFail ["agreement per criterion dropped 5.1 points, beyond the 5.0 the gate fails beyond"]
+
+    it "says how many fewer sent-back milestones the bot catches" $
+      compareScores tolerance 0.9 0.9 2 0 `shouldBe` GateFail ["the bot catches 2 fewer sent-back milestones, which the gate fails at 2"]
+
+    it "gives both reasons when both fail" $
+      compareScores tolerance 0.9 0.8 2 0
+        `shouldBe` GateFail ["agreement per criterion dropped 10.0 points, beyond the 5.0 the gate fails beyond", "the bot catches 2 fewer sent-back milestones, which the gate fails at 2"]
+
+    it "passes a rise in agreement and more caught milestones" $
+      compareScores tolerance 0.8 0.9 1 2 `shouldBe` GatePass
+
+  describe "scoreNeededPaths" $ do
+    it "gives the instruction files, an instruction folder by itself included, then the agent's code" $
+      scoreNeededPaths ["src/Dfreview/Agent/Loop.hs", "prompts/review.md", "eval/heldout.json", "config/gates.yml", "prompts"]
+        `shouldBe` ["prompts/review.md", "prompts", "src/Dfreview/Agent/Loop.hs"]
+
+    it "takes no path that only begins with a folder's name" $
+      scoreNeededPaths ["promptsX/a.md", "configs/a.json", "src/Dfreview/AgentTools.hs"] `shouldBe` []
+
   describe "needsScore" $ do
     it "asks a score for a change in an instruction folder" $ do
       needsScore ["prompts/review.md"] `shouldBe` True

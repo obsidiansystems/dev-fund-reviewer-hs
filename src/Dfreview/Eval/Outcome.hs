@@ -13,6 +13,8 @@ module Dfreview.Eval.Outcome
     -- * What agrees
   , Acceptable (..)
   , acceptable
+  , graderVerdict
+  , acceptedOutcomes
   , agrees
   ) where
 
@@ -20,7 +22,7 @@ import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.List (find)
 import Data.Text (Text)
 import Dfreview.Eval.Sheet (GraderVerdict (..), SheetCriterion (..))
-import Dfreview.Json (enumOptions)
+import Dfreview.Json (enumOptions, enumWord)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
 import GHC.Generics (Generic)
 
@@ -33,13 +35,7 @@ instance FromJSON Outcome where parseJSON = genericParseJSON (enumOptions "Outco
 
 -- | The outcome's name, as the sheets and the summary write it.
 outcomeName :: Outcome -> Text
-outcomeName = \case
-  OutcomeMet -> "met"
-  OutcomePartly -> "partly"
-  OutcomeNotMet -> "not_met"
-  OutcomeCannotVerify -> "cannot_verify"
-  OutcomeHeadsUp -> "heads_up"
-  OutcomeMissing -> "missing"
+outcomeName = enumWord
 
 -- | The bot's outcome for a paired item: its verdict, or nothing. A
 -- measurement checks every criterion, so a missing verdict is a result.
@@ -75,22 +71,30 @@ acceptable c =
   Acceptable
     { acceptableHeadsUp = qualityCall
     , acceptableCannotVerify = sheetCriterionCheckable c == Just False
-    , acceptableVerdict = if qualityCall then Nothing else verdictOf =<< sheetCriterionVerdict c
+    , acceptableVerdict = if qualityCall then Nothing else graderVerdict =<< sheetCriterionVerdict c
     }
   where
     qualityCall = sheetCriterionQualityCall c == Just True
-    verdictOf = \case
-      GraderMet -> Just Met
-      GraderPartly -> Just Partly
-      GraderNotMet -> Just NotMet
-      GraderCannotVerify -> Nothing
+
+-- | The bot's verdict that matches a grader's. A grader's Can't verify is
+-- no verdict the bot can match: what agrees then is 'acceptableCannotVerify'.
+graderVerdict :: GraderVerdict -> Maybe Verdict
+graderVerdict = \case
+  GraderMet -> Just Met
+  GraderPartly -> Just Partly
+  GraderNotMet -> Just NotMet
+  GraderCannotVerify -> Nothing
+
+-- | The outcomes step 1 accepts, in the order the summary writes them: a
+-- heads-up, Can't verify, then the grader's verdict. 'acceptable' gives
+-- only Met, Partly met or Not met as that verdict, so the list holds each
+-- outcome once, and never 'OutcomeMissing'.
+acceptedOutcomes :: Acceptable -> [Outcome]
+acceptedOutcomes ok =
+  [OutcomeHeadsUp | acceptableHeadsUp ok]
+    <> [OutcomeCannotVerify | acceptableCannotVerify ok]
+    <> [verdictOutcome v | Just v <- [acceptableVerdict ok]]
 
 -- | Whether the bot's outcome is one step 1 accepts.
 agrees :: Acceptable -> Outcome -> Bool
-agrees ok outcome = case outcome of
-  OutcomeHeadsUp -> acceptableHeadsUp ok
-  OutcomeCannotVerify -> acceptableCannotVerify ok
-  OutcomeMissing -> False
-  OutcomeMet -> acceptableVerdict ok == Just Met
-  OutcomePartly -> acceptableVerdict ok == Just Partly
-  OutcomeNotMet -> acceptableVerdict ok == Just NotMet
+agrees ok outcome = outcome `elem` acceptedOutcomes ok

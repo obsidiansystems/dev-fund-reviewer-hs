@@ -11,12 +11,20 @@ module Dfreview.Eval.Commands
   , runScore
   , runGate
   , heldOutNumbers
+
+    -- * What the commands print, for the tests
+  , poolLines
+  , drawLines
+  , hitText
+  , reportLines
   ) where
 
 import Control.Monad (filterM, forM, forM_)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -34,7 +42,7 @@ import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
-import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, evalRecordIssue, readRecord)
+import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (M1Counts, m1Lines, m1Milestone, m1Totals, percent)
 import Dfreview.Eval.Sheet
@@ -43,6 +51,7 @@ import Dfreview.Eval.Sheet.Reveal
 import Dfreview.GitHub (Comment, GitHub (..), describeError, ghGet, newGitHub)
 import Dfreview.Http (newHttp)
 import Dfreview.Json (encodePretty, readJsonFile)
+import Dfreview.Text (showText)
 import Dfreview.Types.Artifacts (AssessArtifact (..))
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.Exit (ExitCode (..), exitWith)
@@ -56,40 +65,51 @@ readJson path = readJsonFile path >>= either (fail . T.unpack) pure
 writeJson :: ToJSON a => FilePath -> a -> IO ()
 writeJson path x = BS.writeFile path (encodePretty x)
 
-frameOf :: IO Frame
-frameOf = do
-  root <- findRoot
+frameOf :: Root -> IO Frame
+frameOf root =
   readFrame (rootFile root "eval/labels.json") >>= either (fail . T.unpack) pure
 
-ledgerOf :: IO Ledger
-ledgerOf = do
-  root <- findRoot
+ledgerOf :: Root -> IO Ledger
+ledgerOf root =
   readLedger (rootFile root "eval/exclusions.json") >>= either (fail . T.unpack) pure
 
 readRun :: FilePath -> IO EvalRecord
 readRun dir = readRecord dir >>= either (fail . T.unpack) pure
 
+-- | Where the draw is written.
+heldOutPath :: Root -> FilePath
+heldOutPath root = rootFile root "eval/heldout.json"
+
 numbers :: [Int] -> Text
-numbers = T.intercalate ", " . map (T.pack . show)
+numbers = T.intercalate ", " . map showText
+
+-- | @3 accepted, 2 sent back@
+sizesText :: Sizes -> Text
+sizesText z = showText (sizesAccepted z) <> " accepted, " <> showText (sizesSentBack z) <> " sent back"
 
 -- Pool ------------------------------------------------------------------
 
 -- | Print the eligible issues of each stratum and the sizes.
 runPool :: IO ()
 runPool = do
-  frame <- frameOf
-  ledger <- ledgerOf
-  let p = pool defaultPlan frame ledger
-  TIO.putStrLn ("accepted: " <> numbers (map frameIssueNumber (poolAccepted p)))
-  TIO.putStrLn ("sent-back: " <> numbers (map frameIssueNumber (poolSentBack p)))
-  case sizes defaultPlan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)} of
-    Right z -> TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted z)) <> " accepted, " <> T.pack (show (sizesSentBack z)) <> " sent back")
-    Left why -> TIO.putStrLn ("sizes: the draw stops: " <> why)
-  mapM_ (TIO.putStrLn . refusedLine) (poolRefused p)
+  root <- findRoot
+  frame <- frameOf root
+  ledger <- ledgerOf root
+  mapM_ TIO.putStrLn (poolLines (pool defaultPlan frame ledger))
+
+-- | What @eval pool@ prints: the eligible issues of each stratum, the
+-- sizes of the draw or why it stops, and each refused issue with why.
+poolLines :: Pool -> [Text]
+poolLines p =
+  [ "accepted: " <> numbers (map frameIssueNumber (poolAccepted p))
+  , "sent-back: " <> numbers (map frameIssueNumber (poolSentBack p))
+  , "sizes: " <> either ("the draw stops: " <>) sizesText (drawSizes defaultPlan (eligibleCounts p))
+  ]
+    <> map refusedLine (poolRefused p)
   where
     refusedLine r =
       "#"
-        <> T.pack (show (refusedNumber r))
+        <> showText (refusedNumber r)
         <> ": "
         <> refusalName (refusedReason r)
         <> maybe "" ((", " <>) . T.intercalate ", ") (refusedDetail r)
@@ -109,19 +129,27 @@ runDraw mseed mmerged out = case (mseed, mmerged) of
   _ -> fail "give --seed or --merged-at"
   where
     printDraw seed = do
-      frame <- frameOf
-      ledger <- ledgerOf
+      root <- findRoot
+      frame <- frameOf root
+      ledger <- ledgerOf root
       case draw seed frame ledger of
         Left why -> fail (T.unpack why)
         Right held -> do
-          TIO.putStrLn ("seed: " <> heldOutSeed held)
-          TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted (heldOutSizes held))) <> " accepted, " <> T.pack (show (sizesSentBack (heldOutSizes held))) <> " sent back")
-          TIO.putStrLn ("held out, accepted: " <> numbers (heldOutAccepted held))
-          TIO.putStrLn ("held out, sent-back: " <> numbers (heldOutSentBack held))
-          TIO.putStrLn ("guard: " <> numbers (heldOutGuard held))
-          TIO.putStrLn ("order, accepted: " <> numbers (heldOutOrderAccepted held))
-          TIO.putStrLn ("order, sent-back: " <> numbers (heldOutOrderSentBack held))
+          mapM_ TIO.putStrLn (drawLines held)
           forM_ out (`writeJson` held)
+
+-- | What @eval draw@ prints of a draw: its seed and sizes, the held-out
+-- issues of each stratum, the guard, and the order of each stratum.
+drawLines :: HeldOut -> [Text]
+drawLines held =
+  [ "seed: " <> heldOutSeed held
+  , "sizes: " <> sizesText (heldOutSizes held)
+  , "held out, accepted: " <> numbers (forAccepted (heldOutDrawn held))
+  , "held out, sent-back: " <> numbers (forSentBack (heldOutDrawn held))
+  , "guard: " <> numbers (heldOutGuard held)
+  , "order, accepted: " <> numbers (forAccepted (heldOutOrder held))
+  , "order, sent-back: " <> numbers (forSentBack (heldOutOrder held))
+  ]
 
 -- Guard -----------------------------------------------------------------
 
@@ -130,7 +158,7 @@ runDraw mseed mmerged out = case (mseed, mmerged) of
 runGuard :: Maybe FilePath -> Maybe FilePath -> IO ()
 runGuard given root = do
   base <- findRoot
-  let path = fromMaybe (rootFile base "eval/heldout.json") given
+  let path = fromMaybe (heldOutPath base) given
   exists <- doesFileExist path
   if not exists
     then TIO.putStrLn ("guard: there is no draw at " <> T.pack path <> " yet; nothing to guard")
@@ -140,11 +168,14 @@ runGuard given root = do
       case outcome of
         Left why -> TIO.putStrLn why >> exitWith (ExitFailure 2)
         Right [] -> TIO.putStrLn "guard: no held-out issue in the folders the bot learns from"
-        Right hits -> mapM_ (TIO.putStrLn . hitLine) hits >> exitWith (ExitFailure 1)
+        Right hits -> mapM_ (TIO.putStrLn . hitText) hits >> exitWith (ExitFailure 1)
   where
     rootPath (Root r) = r
-    hitLine h =
-      T.pack (hitFile h) <> ":" <> T.pack (show (hitLine h)) <> "  #" <> T.pack (show (hitNumber h)) <> "  (" <> hitMatch h <> ")"
+
+-- | One hit as the guard prints it: the file and line, the held-out
+-- number, and what matched.
+hitText :: Hit -> Text
+hitText h = T.pack (hitFile h) <> ":" <> showText (hitLine h) <> "  #" <> showText (hitNumber h) <> "  (" <> hitMatch h <> ")"
 
 -- Sheets ----------------------------------------------------------------
 
@@ -154,9 +185,9 @@ runBlind :: FilePath -> FilePath -> IO ()
 runBlind dir out = do
   rec <- readRun dir
   input <- either (fail . T.unpack) pure (blindInputOf rec)
-  frame <- frameOf
+  frame <- findRoot >>= frameOf
   salt <- newSalt
-  writeJson out (blindSheet salt input (stratumOfFrame frame (evalRecordIssue rec)) [])
+  writeJson out (blindSheet salt input (stratumOfFrame frame (recordIssue rec)) [])
 
 -- | Print the sha256 of a complete step 1 to publish. Given the comment
 -- that published it, the run folder and where step 2 goes, write step 2
@@ -198,16 +229,18 @@ stratumOfFrame frame n = case [i | i <- frameIssues frame, frameIssueNumber i ==
 -- and print the figures the teams read.
 runScore :: FilePath -> FilePath -> FilePath -> IO ()
 runScore runsDir sheetsDir out = do
-  frame <- frameOf
-  ledger <- ledgerOf
+  root <- findRoot
+  frame <- frameOf root
+  ledger <- ledgerOf root
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
+      keys = milestoneKeys frame ledger
   dirs <- subdirs runsDir
-  (scores, runs, revealed) <- unzip3 <$> forM dirs (scoreOne frame ledger sheetsDir)
+  (scores, runs, revealed) <- unzip3 <$> forM dirs (scoreOne frame keys sheetsDir)
   case sameIssueProblems runs of
     [] -> pure ()
     bad -> fail (T.unpack (T.intercalate "; " bad))
-  heldOut <- heldOutNumbers
+  heldOut <- heldOutNumbers root
   let lineCounts = catMaybes revealed
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
       made
@@ -216,13 +249,12 @@ runScore runsDir sheetsDir out = do
       m1 = m1Totals . (`countedLines` lineCounts) <$> made
       summary = (summarizeWithM1 m1 weights scores){summaryComposition = made}
   writeJson out summary
-  report summary
+  mapM_ TIO.putStrLn (reportLines summary)
 
 -- | The held-out issues with their twins, when the draw has been made.
-heldOutNumbers :: IO (Maybe (Set.Set Int))
-heldOutNumbers = do
-  root <- findRoot
-  let path = rootFile root "eval/heldout.json"
+heldOutNumbers :: Root -> IO (Maybe (Set.Set Int))
+heldOutNumbers root = do
+  let path = heldOutPath root
   exists <- doesFileExist path
   if exists
     then Just . Set.fromList . heldOutGuard <$> readJson path
@@ -244,13 +276,14 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
--- | Score one run folder against its sheets. Gives the score of its
+-- | Score one run folder against its sheets, given each issue's milestone
+-- key ('milestoneKeys'). Gives the score of its
 -- verdicts, what the measurement's composition reads of it, and, when it has
 -- a second sheet, that with the counts of its lines.
-scoreOne :: Frame -> Ledger -> FilePath -> FilePath -> IO (MilestoneScore, Measured, Maybe (Measured, M1Counts))
-scoreOne frame ledger sheetsDir dir = do
+scoreOne :: Frame -> Map Int Text -> FilePath -> FilePath -> IO (MilestoneScore, Measured, Maybe (Measured, M1Counts))
+scoreOne frame keys sheetsDir dir = do
   rec <- readRun dir
-  let issue = evalRecordIssue rec
+  let issue = recordIssue rec
       delivered = listToMaybe [deliveryAt d | i <- frameIssues frame, frameIssueNumber i == issue, Just d <- [frameIssueDelivery i]]
   step1 <- readSheet sheetsDir issue "step1" >>= maybe (fail ("no step1 sheet for issue " <> show issue)) pure
   forM_ (cutoffProblem delivered (step1Cutoff step1) rec) (fail . T.unpack)
@@ -262,7 +295,7 @@ scoreOne frame ledger sheetsDir dir = do
   let measured =
         Measured
           { measuredIssue = issue
-          , measuredMilestone = milestoneKey frame ledger issue
+          , measuredMilestone = Map.lookup issue keys
           , measuredRevealed = isJust counts
           , measuredLocalnet = localnet
           , measuredStarter = recordStarter rec
@@ -283,31 +316,31 @@ subdirs dir = do
   entries <- listDirectory dir
   fmap (map (dir </>) . sort) (filterM (doesDirectoryExist . (dir </>)) entries)
 
-report :: Summary -> IO ()
-report s = do
-  TIO.putStrLn ("agreement, accepted: " <> rateText (summaryAccepted s))
-  TIO.putStrLn ("agreement, sent-back: " <> rateText (summarySentBack s))
-  TIO.putStrLn ("agreement, overall: " <> maybe "not computable" percent (summaryOverall s))
-  let (k, n) = summaryCaught s
-  TIO.putStrLn ("caught " <> T.pack (show k) <> " of " <> T.pack (show n) <> " sent-back milestones")
-  mapM_ TIO.putStrLn (maybe ["Milestone 1: not scored (no step-2 sheets)"] m1Lines (summaryM1 s))
-  case summaryComposition s of
-    Nothing -> pure ()
-    Just made -> do
-      TIO.putStrLn
-        ( "measurement: own delivery "
-            <> T.pack (show (length (compositionOwn made)))
-            <> ", other grants "
-            <> T.pack (show (length (compositionOther made)))
-            <> ", of which with LocalNet steps the bot ran "
-            <> T.pack (show (length (compositionLocalnet made)))
-            <> ": "
-            <> (if meetsComposition made then "enough" else "not enough")
-            <> " for the Milestone 1 row"
-        )
-      mapM_ (TIO.putStrLn . ("  " <>)) (compositionProblems made)
+-- | What @eval score@ prints: the figures the teams read, one line each.
+reportLines :: Summary -> [Text]
+reportLines s =
+  [ "agreement, accepted: " <> rateText (summaryAccepted s)
+  , "agreement, sent-back: " <> rateText (summarySentBack s)
+  , "agreement, overall: " <> maybe "not computable" percent (summaryOverall s)
+  , "caught " <> showText caught <> " of " <> showText sentBack <> " sent-back milestones"
+  ]
+    <> maybe ["Milestone 1: not scored (no step-2 sheets)"] m1Lines (summaryM1 s)
+    <> foldMap compositionLines (summaryComposition s)
   where
-    rateText m = maybe "no criteria" (\r -> percent r <> " (" <> T.pack (show (metricsAgree m)) <> " of " <> T.pack (show (metricsCriteria m)) <> ")") (metricsRate m)
+    (caught, sentBack) = summaryCaught s
+    compositionLines made =
+      ( "measurement: own delivery "
+          <> showText (length (compositionOwn made))
+          <> ", other grants "
+          <> showText (length (compositionOther made))
+          <> ", of which with LocalNet steps the bot ran "
+          <> showText (length (compositionLocalnet made))
+          <> ": "
+          <> (if meetsComposition made then "enough" else "not enough")
+          <> " for the Milestone 1 row"
+      )
+        : map ("  " <>) (compositionProblems made)
+    rateText m = maybe "no criteria" (\r -> percent r <> " (" <> showText (metricsAgree m) <> " of " <> showText (metricsCriteria m) <> ")") (metricsRate m)
 
 -- Gate ------------------------------------------------------------------
 

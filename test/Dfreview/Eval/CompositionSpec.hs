@@ -2,6 +2,8 @@ module Dfreview.Eval.CompositionSpec (spec) where
 
 import Data.Set qualified as Set
 import Dfreview.Eval.Composition
+import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), Signed (..))
 import Test.Hspec
 
 -- | A scored milestone, with or without LocalNet steps, whose run the
@@ -138,3 +140,43 @@ spec = describe "Dfreview.Eval.Composition" $ do
   it "totals the lines of the milestones that count, and of no other run" $ do
     let runs = scored False 900 : scored True 700 : byStaff 11 : twin False 12 : twin True 13 : others
     countedLines (made runs) [(m, measuredIssue m) | m <- runs] `shouldBe` 900 : 13 : [1 .. 10]
+
+  describe "groupsOf and problemsOf" $ do
+    let groups = groupsOf (Set.fromList [900]) (Set.fromList [800, 900]) (Just (Set.fromList [700]))
+    it "puts in the twins a scored issue whose milestone another issue counts for" $
+      map measuredIssue (groupTwins (groups (scored True 900 : twin True 41 : twin False 42 : others))) `shouldBe` [42]
+
+    it "says there is no draw yet only when there is none" $ do
+      let enough = groups (scored True 900 : others)
+          noDraw = "There is no draw yet, so nothing shows that the scored milestones are outside the held-out 20."
+      problemsOf (Just (Set.fromList [700])) enough `shouldBe` []
+      problemsOf Nothing enough `shouldBe` [noDraw]
+
+  describe "showsLocalnet" $ do
+    it "takes a LocalNet run with a log that passed or failed" $
+      map (showsLocalnet . localnetRun) [Pass, Fail] `shouldBe` [True, True]
+
+    it "does not take a run that could show nothing, one without a log, or one on another network" $
+      map showsLocalnet [localnetRun Unverified, (localnetRun Pass){recordLog = Nothing}, (localnetRun Pass){recordNetwork = Offline}]
+        `shouldBe` [False, False, False]
+
+  describe "ranOnLocalnet" $
+    it "takes no LocalNet run from a payload that is not a test host's result" $
+      ranOnLocalnet Signed{signedPayload = "not a result", signedSignature = Nothing} `shouldBe` False
+
+-- | A run on the review's LocalNet, with its log, that ended so.
+localnetRun :: Status -> RunRecord
+localnetRun status =
+  RunRecord
+    { recordId = "r1"
+    , recordRepo = "acme/widget"
+    , recordSha = "a1b2c3"
+    , recordCommand = "make localnet-test"
+    , recordStatus = status
+    , recordDetail = "how it ended"
+    , recordExit = Nothing
+    , recordTimedOut = False
+    , recordNetwork = Localnet
+    , recordTests = Nothing
+    , recordLog = Just LogFile{logName = "r1.log", logBytes = 10, logSha256 = "00"}
+    }

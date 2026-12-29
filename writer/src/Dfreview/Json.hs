@@ -11,6 +11,10 @@ module Dfreview.Json
   , enumOptions
   , enumWord
 
+    -- * Enumerations named by a function
+  , enumToJSON
+  , enumParseJSON
+
     -- * Canonical form and digests
   , canonicalJson
   , sha256Hex
@@ -23,11 +27,12 @@ module Dfreview.Json
   ) where
 
 import Crypto.Hash (Digest, SHA1, SHA256, hash)
-import Data.Aeson (FromJSON, Key, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON)
+import Data.Aeson (FromJSON, Key, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON, withText)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Encode.Pretty qualified as Pretty
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Parser)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -35,7 +40,7 @@ import Data.ByteString.Builder (Builder)
 import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isUpper, toLower)
-import Data.List (intersperse, sortOn)
+import Data.List (find, intersperse, sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -67,6 +72,18 @@ enumOptions prefix separator =
     { constructorTagModifier = separateWords separator . drop (length prefix)
     , allNullaryToStringTag = True
     }
+
+-- | An enumeration written as the string a naming function gives it, for
+-- names that 'enumOptions' cannot derive (such as @"da-187-monthly"@). The
+-- naming function is then the only place a name is written.
+enumToJSON :: (a -> Text) -> a -> Value
+enumToJSON nameOf = String . nameOf
+
+-- | Read an enumeration back from the names 'enumToJSON' writes; @what@
+-- names the type in the error for an unknown string.
+enumParseJSON :: (Bounded a, Enum a) => String -> (a -> Text) -> Value -> Parser a
+enumParseJSON what nameOf = withText what $ \name ->
+  maybe (fail ("unknown " <> what <> " " <> T.unpack name)) pure (find ((== name) . nameOf) [minBound .. maxBound])
 
 -- | The word JSON writes for a value of an enumeration: @enumWord
 -- CannotVerify@ is @"cannot_verify"@. Any other value gives its JSON text.

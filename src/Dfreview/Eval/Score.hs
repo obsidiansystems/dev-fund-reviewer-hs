@@ -9,8 +9,11 @@ module Dfreview.Eval.Score
   , Metrics (..)
   , metricsOf
   , Weights (..)
+  , weightsPerStratum
   , overallRate
   , caughtBy
+  , verdictCatch
+  , criterionCatch
   , flaggedAny
   , Summary (..)
   , summarize
@@ -20,11 +23,13 @@ module Dfreview.Eval.Score
 import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Containers.ListUtils (nubOrd)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Foldable (toList)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Dfreview.Eval.Composition (Composition)
+import Dfreview.Eval.Draw.Plan (PerStratum (..))
 import Dfreview.Eval.Frame (Stratum (..))
-import Dfreview.Eval.Outcome (Acceptable (..), Outcome, acceptable, agrees, botOutcome, outcomeName, verdictFor, verdictOutcome)
+import Dfreview.Eval.Outcome (Outcome, acceptable, acceptedOutcomes, agrees, botOutcome, outcomeName, verdictFor)
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Score.M1 (M1Totals)
 import Dfreview.Eval.Sheet (Problem (..), SheetCriterion (..), Step1 (..))
@@ -92,10 +97,7 @@ scoreMilestone sheet rec =
               }
       | c <- step1Criteria sheet
       ]
-    expectedNames ok =
-      ["heads_up" | acceptableHeadsUp ok]
-        <> ["cannot_verify" | acceptableCannotVerify ok]
-        <> maybe [] (\v -> [outcomeName (verdictOutcome v)]) (acceptableVerdict ok)
+    expectedNames = map outcomeName . acceptedOutcomes
     caughtLines =
       nubOrd
         [ line
@@ -103,14 +105,43 @@ scoreMilestone sheet rec =
         , Just line <- [caughtBy p (map sheetCriterionId (step1Criteria sheet)) claims verdicts evidence]
         ]
 
--- | Whether a Can't verify verdict gives a reason that lies in the
--- delivery (a private repository, a login wall, nothing found) rather
--- than in the bot's own limits. The reason is that of a claim it cites,
--- since the verdict's own sentence is written for a reader.
+-- | The reasons of a Can't verify that lie in the delivery (a private
+-- repository, a login wall, nothing found) rather than in the bot's own
+-- limits.
+deliveryReasons :: [Reason]
+deliveryReasons = [PrivateRepository, LoginOrBotWall, NotFoundAfterSearch]
+
+-- | Whether a Can't verify verdict gives a reason in 'deliveryReasons'.
+-- The reason is that of a claim it cites, since the verdict's own sentence
+-- is written for a reader.
 blamesDelivery :: [VerifiedClaim] -> ItemVerdict -> Bool
-blamesDelivery claims v = verdictVerdict v == CannotVerify && any (`elem` reasons) [PrivateRepository, LoginOrBotWall, NotFoundAfterSearch]
+blamesDelivery claims v = verdictVerdict v == CannotVerify && any (`elem` reasons) deliveryReasons
   where
     reasons = [reason | claim <- claims, claimId claim `elem` verdictClaims v, Just reason <- [reasonOf claim]]
+
+-- | How a verdict goes against the delivery, in the words of a catch, or
+-- 'Nothing' when it does not: a Not met, a Partly met, or a Can't verify
+-- that 'blamesDelivery'. Both the catch rule and 'flaggedAny' use it.
+verdictCatch :: [VerifiedClaim] -> ItemVerdict -> Maybe Text
+verdictCatch claims v
+  | verdictVerdict v == NotMet = Just "Not met"
+  | verdictVerdict v == Partly = Just "Partly met"
+  | blamesDelivery claims v = Just "Can't verify"
+  | otherwise = Nothing
+
+-- | How the evidence check goes against a criterion, in the words of a
+-- catch, or 'Nothing' when it does not: no evidence, or not delivered.
+-- Both the catch rule and 'flaggedAny' use it.
+criterionCatch :: CriterionEvidence -> Maybe Text
+criterionCatch c = case criterionEvidenceState c of
+  NoEvidence -> Just ("the evidence check finds no evidence for " <> criterionEvidenceItem c)
+  NotDelivered -> Just ("the evidence check reads that " <> criterionEvidenceItem c <> " was not delivered")
+  _ -> Nothing
+
+-- | Whether the evidence check found a checklist item missing, whether or
+-- not it stops the review.
+missingItem :: CheckedItem -> Bool
+missingItem i = checkedState i == Missing
 
 -- | How the bot raised one problem of a sent-back milestone, or 'Nothing'
 -- when it did not: the catch rule of eval/METHOD.md section 7. The match
@@ -118,42 +149,30 @@ blamesDelivery claims v = verdictVerdict v == CannotVerify && any (`elem` reason
 -- not on the words.
 caughtBy :: Problem -> [Text] -> [VerifiedClaim] -> [ItemVerdict] -> Maybe EvidenceArtifact -> Maybe Text
 caughtBy p criterionIds claims verdicts evidence
-  | target `elem` criterionIds = verdictCatch <|> evidenceCriterionCatch
+  | target `elem` criterionIds = onTarget <|> evidenceCriterionCatch
   | otherwise = checklistCatch
   where
     target = problemTarget p
-    verdictCatch = case verdictFor verdicts target of
-      Just v
-        | verdictVerdict v == NotMet -> Just ("Not met on " <> target)
-        | verdictVerdict v == Partly -> Just ("Partly met on " <> target)
-        | blamesDelivery claims v -> Just ("Can't verify on " <> target)
-      _ -> Nothing
+    onTarget = (<> (" on " <> target)) <$> (verdictCatch claims =<< verdictFor verdicts target)
     completeness = evidenceCompleteness <$> evidence
+    -- the evidence check's first reading of the target decides
     evidenceCriterionCatch =
-      case [c | Just e <- [completeness], c <- completenessCriteria e, criterionEvidenceItem c == target] of
-        (c : _)
-          | criterionEvidenceState c == NoEvidence -> Just ("the evidence check finds no evidence for " <> target)
-          | criterionEvidenceState c == NotDelivered -> Just ("the evidence check reads that " <> target <> " was not delivered")
-        _ -> Nothing
+      criterionCatch =<< listToMaybe [c | Just e <- [completeness], c <- completenessCriteria e, criterionEvidenceItem c == target]
     checklistCatch
-      | any (\i -> checkedId i == target && checkedState i == Missing) (maybe [] completenessItems completeness) =
+      | any (\i -> checkedId i == target && missingItem i) (maybe [] completenessItems completeness) =
           Just ("the evidence check finds " <> target <> " missing")
       | otherwise = Nothing
 
--- | Whether the bot raised a problem on an accepted milestone anyway: any
--- verdict against the delivery, a criterion without evidence, or a
--- missing checklist item. A missing item counts whether or not it would
--- stop the review, as it does for a catch.
+-- | Whether the bot raised a problem on an accepted milestone anyway, by
+-- the same rule as a catch: any verdict against the delivery
+-- ('verdictCatch'), a criterion without evidence ('criterionCatch'), or a
+-- missing checklist item ('missingItem').
 flaggedAny :: [VerifiedClaim] -> [ItemVerdict] -> Maybe EvidenceArtifact -> Bool
 flaggedAny claims verdicts evidence =
-  any againstDelivery verdicts
+  any (isJust . verdictCatch claims) verdicts
     || case evidenceCompleteness <$> evidence of
       Nothing -> False
-      Just c ->
-        any (\e -> criterionEvidenceState e `elem` [NoEvidence, NotDelivered]) (completenessCriteria c)
-          || any (\i -> checkedState i == Missing) (completenessItems c)
-  where
-    againstDelivery v = verdictVerdict v == NotMet || verdictVerdict v == Partly || blamesDelivery claims v
+      Just c -> any (isJust . criterionCatch) (completenessCriteria c) || any missingItem (completenessItems c)
 
 -- | The figures of a stratum: its milestones, its criteria and how many
 -- agree, and the catch and flag counts.
@@ -180,12 +199,13 @@ metricsOf ms =
     , metricsCriteria = length criteria
     , metricsAgree = agree
     , metricsRate = if null criteria then Nothing else Just (fromIntegral agree / fromIntegral (length criteria))
-    , metricsSentBack = length [m | m <- ms, isJust (milestoneScoreCaught m)]
-    , metricsCaught = length [m | m <- ms, milestoneScoreCaught m == Just True]
-    , metricsAccepted = length [m | m <- ms, isJust (milestoneScoreFlagged m)]
-    , metricsFlagged = length [m | m <- ms, milestoneScoreFlagged m == Just True]
+    , metricsSentBack = count (isJust . milestoneScoreCaught)
+    , metricsCaught = count ((== Just True) . milestoneScoreCaught)
+    , metricsAccepted = count (isJust . milestoneScoreFlagged)
+    , metricsFlagged = count ((== Just True) . milestoneScoreFlagged)
     }
   where
+    count p = length (filter p ms)
     criteria = concatMap milestoneScoreCriteria ms
     agree = length [c | c <- criteria, criterionScoreAgree c]
 
@@ -200,17 +220,22 @@ data Weights = Weights
 instance ToJSON Weights where toJSON = genericToJSON (recordOptions "weights")
 instance FromJSON Weights where parseJSON = genericParseJSON (recordOptions "weights")
 
+-- | The weights, by stratum.
+weightsPerStratum :: Weights -> PerStratum Int
+weightsPerStratum w = PerStratum{forAccepted = weightsAccepted w, forSentBack = weightsSentBack w}
+
 -- | The overall rate: each stratum's rate weighted by its eligible issues
--- (METHOD section 7). Strata without weight or without criteria drop out;
--- with none left, the pooled rate.
-overallRate :: Weights -> Metrics -> Metrics -> Metrics -> Maybe Double
-overallRate weights pooled accepted sentBack
+-- (METHOD section 7), each weight paired with its own stratum's figures.
+-- Strata without weight or without criteria drop out; with none left, the
+-- pooled rate.
+overallRate :: Weights -> Metrics -> PerStratum Metrics -> Maybe Double
+overallRate weights pooled strata
   | null parts = metricsRate pooled
   | otherwise = Just (sum [w / totalW * r | (w, r) <- parts])
   where
     parts =
       [ (fromIntegral w, r)
-      | (w, Just r) <- [(weightsAccepted weights, metricsRate accepted), (weightsSentBack weights, metricsRate sentBack)]
+      | (w, Just r) <- toList ((,) <$> weightsPerStratum weights <*> fmap metricsRate strata)
       , w > 0
       ]
     totalW = sum (map fst parts)
@@ -248,12 +273,12 @@ summarizeWithM1 m1 weights ms =
     , summaryWeights = weights
     , summaryPooled = pooled
     , summaryAccepted = accepted
-    , summaryComposition = Nothing
     , summarySentBack = sentBack
-    , summaryOverall = overallRate weights pooled accepted sentBack
+    , summaryOverall = overallRate weights pooled PerStratum{forAccepted = accepted, forSentBack = sentBack}
     , summaryCaught = (metricsCaught sentBack, metricsSentBack sentBack)
     , summaryFlagged = (metricsFlagged accepted, metricsAccepted accepted)
     , summaryM1 = m1
+    , summaryComposition = Nothing
     }
   where
     pooled = metricsOf ms

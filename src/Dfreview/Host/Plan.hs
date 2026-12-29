@@ -6,7 +6,6 @@ module Dfreview.Host.Plan
     ArtifactText (..)
   , PlanBody (..)
   , parseBody
-  , isHex
 
     -- * The commit of the bot that made a plan
   , planCommit
@@ -22,6 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Json (sha256Hex)
+import Dfreview.Text (isHex)
 
 -- | One artifact of a plan: its text, byte for byte as its job wrote it,
 -- and the digest that job gave as its output.
@@ -59,8 +59,6 @@ checkArtifact name maxBytes artifact
   | otherwise = pure artifact
 
 -- | Whether a text is this many hex characters, in lower case.
-isHex :: Int -> Text -> Bool
-isHex count text = T.length text == count && T.all (`elem` ("0123456789abcdef" :: String)) text
 
 -- | The body of a plan, as the sandbox job sends it. The host stores and
 -- runs the three artifacts only once the token has passed, and each text

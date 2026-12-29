@@ -8,24 +8,32 @@ module Dfreview.Eval.Sheet.Reveal
   , BotLine (..)
   , JudgedLine (..)
   , Step2 (..)
+  , revealSheetName
+  , revealSheetVersion
   , revealSheet
+  , revealTime
   , botLines
+  , verdictLines
+  , evidenceLines
+  , gateLines
+  , checkLines
   , linesHash
   , revealHash
   , orderProblem
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
-import Data.List (nub, sort)
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Eval.Run (EvalRecord (..), evalRecordIssue)
+import Data.Time (UTCTime)
+import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet (Step1 (..), step1Gaps, step1Hash)
 import Dfreview.Eval.Sheet.Publication (Publication (..))
-import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
+import Dfreview.Json (digestOfJson, enumOptions, enumParseJSON, enumToJSON, recordOptions)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords)
@@ -33,8 +41,9 @@ import Dfreview.Post.Render.Criteria (verdictWords)
 import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, droppedTitle, droppedWords, itemWhy, undecidedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Text (isoSeconds, showText)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
-import Dfreview.Types.Check (findingId)
+import Dfreview.Types.Check (Check, findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, undecidedItems)
 import Dfreview.Types.Gate (GateResult (..))
@@ -53,20 +62,16 @@ instance FromJSON Judgment where parseJSON = genericParseJSON (enumOptions "Judg
 data LineKind = VerdictLine | EvidenceLine | GateLine | CheckLine
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
-instance ToJSON LineKind where
-  toJSON = \case
-    VerdictLine -> "verdict"
-    EvidenceLine -> "evidence"
-    GateLine -> "gate"
-    CheckLine -> "check"
+-- | The kind's name, as the sheet writes it.
+lineKindName :: LineKind -> Text
+lineKindName = \case
+  VerdictLine -> "verdict"
+  EvidenceLine -> "evidence"
+  GateLine -> "gate"
+  CheckLine -> "check"
 
-instance FromJSON LineKind where
-  parseJSON = withText "LineKind" $ \case
-    "verdict" -> pure VerdictLine
-    "evidence" -> pure EvidenceLine
-    "gate" -> pure GateLine
-    "check" -> pure CheckLine
-    other -> fail ("unknown line kind " <> T.unpack other)
+instance ToJSON LineKind where toJSON = enumToJSON lineKindName
+instance FromJSON LineKind where parseJSON = enumParseJSON "line kind" lineKindName
 
 -- | One line of the bot's output, with the id the comment posts it under.
 data BotLine = BotLine
@@ -115,6 +120,14 @@ data Step2 = Step2
 instance ToJSON Step2 where toJSON = genericToJSON (recordOptions "step2")
 instance FromJSON Step2 where parseJSON = genericParseJSON (recordOptions "step2")
 
+-- | The 'step2Sheet' of a reveal.
+revealSheetName :: Text
+revealSheetName = "reveal"
+
+-- | The 'step2Version' of a reveal.
+revealSheetVersion :: Int
+revealSheetVersion = 1
+
 -- | The hash of revealed lines, judgments left out.
 linesHash :: [BotLine] -> Text
 linesHash = digestOfJson
@@ -134,7 +147,7 @@ orderProblem s1 s2
   | step2Step1Sha256 s2 /= step1Hash s1 =
       Just
         ( "step 1 of "
-            <> T.pack (show (step1Issue s1))
+            <> showText (step1Issue s1)
             <> " is not the one step 2 was revealed from (sha256 "
             <> step1Hash s1
             <> ", step 2 names "
@@ -152,12 +165,12 @@ revealSheet s1 publication rec now flags
   | not (null gaps) =
       Left
         ( "step 1 of "
-            <> T.pack (show (step1Issue s1))
+            <> showText (step1Issue s1)
             <> " is not complete, so the bot's lines stay hidden:\n  "
             <> T.intercalate "\n  " gaps
         )
-  | step1Issue s1 /= evalRecordIssue rec =
-      Left ("step 1 is of " <> T.pack (show (step1Issue s1)) <> ", the result is of " <> T.pack (show (evalRecordIssue rec)))
+  | step1Issue s1 /= recordIssue rec =
+      Left ("step 1 is of " <> showText (step1Issue s1) <> ", the result is of " <> showText (recordIssue rec))
   | publicationAt publication >= now =
       Left ("the comment " <> publicationUrl publication <> " was posted or last edited at " <> T.pack (show (publicationAt publication)) <> ", not before this reveal")
   | otherwise = Right recorded{step2RevealSha256 = revealHash recorded}
@@ -166,14 +179,14 @@ revealSheet s1 publication rec now flags
     revealedLines = botLines rec
     recorded =
       Step2
-        { step2Sheet = "reveal"
-        , step2Version = 1
-        , step2Issue = evalRecordIssue rec
+        { step2Sheet = revealSheetName
+        , step2Version = revealSheetVersion
+        , step2Issue = recordIssue rec
         , step2Step1Sha256 = step1Hash s1
         , step2Publication = publication
         , step2LinesSha256 = linesHash revealedLines
-        , step2RevealedAt = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" now)
-        , step2Flags = sort (nub flags)
+        , step2RevealedAt = revealTime now
+        , step2Flags = sort (nubOrd flags)
         , step2RevealSha256 = ""
         , step2Lines =
             [ JudgedLine
@@ -188,80 +201,97 @@ revealSheet s1 publication rec now flags
             ]
         }
 
+-- | The time of a reveal as step 2 holds it: in whole seconds, with Z.
+-- Not 'Dfreview.Eval.Frame.formatInstant', which keeps a fraction of a
+-- second: a reveal recorded so would hash differently.
+revealTime :: UTCTime -> Text
+revealTime = isoSeconds
+
 -- | Every line of the bot's output a grader judges: verdicts and
 -- heads-ups, the evidence items the comment lists, with the criteria it
 -- names under EC-G2, the gates, and the code checks. Each text is one
 -- line, as the comment shows it.
 botLines :: EvalRecord -> [BotLine]
 botLines rec =
-  verdictLines
-    <> evidenceLines
-    <> gateLines
-    <> checkLines
+  verdictLines posted
+    <> evidenceLines posted (recordChecks rec) (recordEvidence rec)
+    <> gateLines (maybe [] checksGates (recordChecks rec))
+    <> checkLines (maybe [] checksChecks (recordChecks rec))
   where
     posted = postedOf (recordAssessment rec)
-    verdictLines =
-      [ BotLine
-          { botLineId = "verdict:" <> verdictItem v
-          , botLineKind = VerdictLine
-          , botLineItem = Just (verdictItem v)
-          , botLineText = verdictLabel (verdictVerdict v) <> ". " <> verdictWords posted v
-          }
-      | v <- recheckedVerdicts posted
-      ]
-    -- the items the comment's evidence check lists, in its order: those
-    -- missing that stop the review, under EC-G2 the criteria with no
-    -- evidence, then those it can't verify, then those of its folds, missing
-    -- and not stopping it, not decided or dropped; none where no report was
-    -- found
-    evidenceLines =
-      [ line
-      | Just evidence <- [recordEvidence rec]
-      , let completeness = evidenceCompleteness evidence
-      , not (completenessNoReport completeness)
-      , line <-
-          concatMap (missingLines completeness) (missingItems completeness)
-            <> [evidenceLine (checkedId item) (itemText item "can't verify") | item <- completenessItems completeness, checkedState item == CantVerify]
-            <> [inFold alsoAskedTitle item (askText item "missing; it does not stop the review") | item <- alsoAskedItems completeness]
-            <> [inFold undecidedTitle item (askText item "not decided") | item <- undecidedItems completeness]
-            <> [inFold droppedTitle item (itemText item "need not be added" <> " " <> droppedWords posted claims) | (item, claims) <- droppedAsks evidence]
-      ]
-    -- the words are escaped and cut as the comment shows them ('plain')
-    missingLines completeness item =
-      evidenceLine (checkedId item) (askText item "missing")
-        : [ evidenceLine
-              ("EC-G2|" <> criterionId criterion)
-              (criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy found))))
-          | checkedId item == "EC-G2"
-          , criterion <- maybe [] (specCriteria . contextSpec . checksContext) (recordChecks rec)
-          , found <- completenessCriteria completeness
-          , criterionEvidenceItem found == criterionId criterion
-          , criterionEvidenceState found == NoEvidence
-          ]
+
+-- | A line for each verdict and heads-up the verify job posted.
+verdictLines :: Rechecked -> [BotLine]
+verdictLines posted =
+  [ BotLine
+      { botLineId = "verdict:" <> verdictItem v
+      , botLineKind = VerdictLine
+      , botLineItem = Just (verdictItem v)
+      , botLineText = verdictLabel (verdictVerdict v) <> ". " <> verdictWords posted v
+      }
+  | v <- recheckedVerdicts posted
+  ]
+
+-- | The items the comment's evidence check lists, in its order: those
+-- missing that stop the review, under EC-G2 the criteria with no evidence
+-- (read from the checks), then those it can't verify, then those of its
+-- folds, missing and not stopping it, not decided or dropped; none where no
+-- report was found, or without an evidence check.
+evidenceLines :: Rechecked -> Maybe StaticAnalysisArtifact -> Maybe EvidenceArtifact -> [BotLine]
+evidenceLines posted checks = \case
+  Nothing -> []
+  Just evidence
+    | completenessNoReport completeness -> []
+    | otherwise ->
+        concatMap missingLines (missingItems completeness)
+          <> [evidenceLine (checkedId item) (itemText item "can't verify") | item <- completenessItems completeness, checkedState item == CantVerify]
+          <> [inFold alsoAskedTitle item (askText item "missing; it does not stop the review") | item <- alsoAskedItems completeness]
+          <> [inFold undecidedTitle item (askText item "not decided") | item <- undecidedItems completeness]
+          <> [inFold droppedTitle item (itemText item "need not be added" <> " " <> droppedWords posted claims) | (item, claims) <- droppedAsks evidence]
+    where
+      completeness = evidenceCompleteness evidence
+      -- the words are escaped and cut as the comment shows them ('plain')
+      missingLines item =
+        evidenceLine (checkedId item) (askText item "missing")
+          : [ evidenceLine
+                ("EC-G2|" <> criterionId criterion)
+                (criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy found))))
+            | checkedId item == "EC-G2"
+            , criterion <- maybe [] (specCriteria . contextSpec . checksContext) checks
+            , found <- completenessCriteria completeness
+            , criterionEvidenceItem found == criterionId criterion
+            , criterionEvidenceState found == NoEvidence
+            ]
+  where
     inFold title item text = evidenceLine (checkedId item) (title <> ". " <> text)
     askText item state = itemText item state <> " " <> askWords item
     itemText item state = T.stripEnd (plain 160 (checkedTitle item) <> ": " <> state <> ". " <> itemWhy item)
     evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
-    gateLines =
-      [ BotLine
-          { botLineId = "gate:" <> gateId g
-          , botLineKind = GateLine
-          , botLineItem = Just (gateId g)
-          , botLineText = gateWords g
-          }
-      | g <- maybe [] checksGates (recordChecks rec)
-      ]
-    -- a check after its group, which the comment gives in the headings
-    -- above its line
-    checkLines =
-      [ BotLine
-          { botLineId = "check:" <> findingId c
-          , botLineKind = CheckLine
-          , botLineItem = Nothing
-          , botLineText = checkGroup c <> ". " <> checkWords c
-          }
-      | c <- maybe [] checksChecks (recordChecks rec)
-      ]
+
+-- | A line for each gate.
+gateLines :: [GateResult] -> [BotLine]
+gateLines gates =
+  [ BotLine
+      { botLineId = "gate:" <> gateId g
+      , botLineKind = GateLine
+      , botLineItem = Just (gateId g)
+      , botLineText = gateWords g
+      }
+  | g <- gates
+  ]
+
+-- | A line for each code check, after its group, which the comment gives
+-- in the headings above its line.
+checkLines :: [Check] -> [BotLine]
+checkLines checks =
+  [ BotLine
+      { botLineId = "check:" <> findingId c
+      , botLineKind = CheckLine
+      , botLineItem = Nothing
+      , botLineText = checkGroup c <> ". " <> checkWords c
+      }
+  | c <- checks
+  ]
 
 -- | What the verify job posted, which the comment's lines are made from:
 -- the verdicts and the claims its second read confirmed. A line does not

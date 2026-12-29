@@ -9,15 +9,17 @@ module Dfreview.Eval.Draw
   , order
   , withTwins
   , milestoneKey
+  , milestoneKeys
   , HeldOut (..)
   , draw
   , drawWithPlan
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
+import Data.Foldable (fold)
 import Data.List (sort, sortOn)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -27,6 +29,7 @@ import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
 import Dfreview.Json (sha256Hex)
+import Dfreview.Text (isHex)
 
 -- | The salted hash that orders a stratum: @sha256("\<seed\>:\<n\>")@, as
 -- lower-case hex.
@@ -36,8 +39,7 @@ rank seed n = sha256Hex (TE.encodeUtf8 (seed <> ":" <> T.pack (show n)))
 -- | Issue numbers in draw order for a seed; ties, which do not happen in
 -- practice, go by issue number.
 order :: Text -> [Int] -> [Int]
-order seed numbers =
-  map fst (sortOn snd [(n, (rank seed n, n)) | n <- numbers])
+order seed = sortOn (\n -> (rank seed n, n))
 
 -- | The issues with every other issue of their milestones: frame issues
 -- with the same key, and twins outside the frame that ledger entries with
@@ -56,7 +58,12 @@ withTwins numbers frame ledger = Set.toAscList out
 -- else that of a ledger entry that names the issue, as 'withTwins' reads
 -- them. 'Nothing' when neither gives one.
 milestoneKey :: Frame -> Ledger -> Int -> Maybe Text
-milestoneKey frame ledger n = lookup n (keyedIssues frame ledger)
+milestoneKey frame ledger n = Map.lookup n (milestoneKeys frame ledger)
+
+-- | 'milestoneKey' of every issue that has one, built once: the frame's key
+-- wins over a ledger entry's.
+milestoneKeys :: Frame -> Ledger -> Map Int Text
+milestoneKeys frame ledger = Map.fromListWith (\_ first -> first) (keyedIssues frame ledger)
 
 -- | The issues that have a milestone key, each with its key: the frame's
 -- first, then every issue that a ledger entry with a key names.
@@ -64,9 +71,9 @@ keyedIssues :: Frame -> Ledger -> [(Int, Text)]
 keyedIssues frame ledger =
   frameKeys frame
     <> [ (n, k)
-       | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
+       | e <- ledgerEntries ledger
        , Just k <- [entryMilestone e]
-       , n <- maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e)
+       , n <- entryIssueNumbers e <> fold (entryVia e)
        ]
 
 -- | The draw, as @eval/heldout.json@ holds it.
@@ -78,13 +85,12 @@ data HeldOut = HeldOut
   , heldOutLedger :: Text
   -- ^ The ledger's @updated@ the draw was made from.
   , heldOutSizes :: Sizes
-  , heldOutAccepted :: [Int]
-  , heldOutSentBack :: [Int]
+  , heldOutDrawn :: PerStratum [Int]
+  -- ^ The held-out issues of each stratum, in number order.
   , heldOutGuard :: [Int]
   -- ^ The held-out issues and their twins: what the guard keeps out of the
   -- folders the bot learns from.
-  , heldOutOrderAccepted :: [Int]
-  , heldOutOrderSentBack :: [Int]
+  , heldOutOrder :: PerStratum [Int]
   -- ^ The whole hash order of each stratum; a drawn issue found unusable
   -- is replaced by the next one.
   , heldOutRefused :: [Refused]
@@ -99,41 +105,24 @@ instance ToJSON HeldOut where
       , "frame" .= heldOutFrame d
       , "ledger" .= heldOutLedger d
       , "sizes" .= heldOutSizes d
-      , "heldOut" .= object ["accepted" .= heldOutAccepted d, "sent-back" .= heldOutSentBack d]
+      , "heldOut" .= heldOutDrawn d
       , "guard" .= heldOutGuard d
-      , "order" .= object ["accepted" .= heldOutOrderAccepted d, "sent-back" .= heldOutOrderSentBack d]
+      , "order" .= heldOutOrder d
       , "refused" .= heldOutRefused d
       ]
 
 instance FromJSON HeldOut where
-  parseJSON = withObject "HeldOut" $ \o -> do
-    heldOut <- o .: "heldOut"
-    drawOrder <- o .: "order"
-    seed <- o .: "seed"
-    plan <- o .: "plan"
-    frame <- o .: "frame"
-    ledger <- o .: "ledger"
-    sizes' <- o .: "sizes"
-    accepted <- heldOut .: "accepted"
-    sentBack <- heldOut .: "sent-back"
-    guard' <- o .: "guard"
-    orderAccepted <- drawOrder .: "accepted"
-    orderSentBack <- drawOrder .: "sent-back"
-    refused <- o .: "refused"
-    pure
-      HeldOut
-        { heldOutSeed = seed
-        , heldOutPlan = plan
-        , heldOutFrame = frame
-        , heldOutLedger = ledger
-        , heldOutSizes = sizes'
-        , heldOutAccepted = accepted
-        , heldOutSentBack = sentBack
-        , heldOutGuard = guard'
-        , heldOutOrderAccepted = orderAccepted
-        , heldOutOrderSentBack = orderSentBack
-        , heldOutRefused = refused
-        }
+  parseJSON = withObject "HeldOut" $ \o ->
+    HeldOut
+      <$> o .: "seed"
+      <*> o .: "plan"
+      <*> o .: "frame"
+      <*> o .: "ledger"
+      <*> o .: "sizes"
+      <*> o .: "heldOut"
+      <*> o .: "guard"
+      <*> o .: "order"
+      <*> o .: "refused"
 
 -- | The draw for a seed under the default plan, or what the pool lacks.
 draw :: Text -> Frame -> Ledger -> Either Text HeldOut
@@ -146,11 +135,9 @@ drawWithPlan plan seed frame ledger
   | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 4)"
   | otherwise = do
       let p = pool plan frame ledger
-      z <- sizes plan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
-      let ordA = order seed (map frameIssueNumber (poolAccepted p))
-          ordS = order seed (map frameIssueNumber (poolSentBack p))
-          heldA = sort (take (sizesAccepted z) ordA)
-          heldS = sort (take (sizesSentBack z) ordS)
+      z <- drawSizes plan (eligibleCounts p)
+      let ordered = order seed . map frameIssueNumber <$> poolStrata p
+          drawn = (\k -> sort . take k) <$> sizesPerStratum z <*> ordered
       pure
         HeldOut
           { heldOutSeed = seed
@@ -158,16 +145,12 @@ drawWithPlan plan seed frame ledger
           , heldOutFrame = frameSnapshot frame
           , heldOutLedger = ledgerUpdated ledger
           , heldOutSizes = z
-          , heldOutAccepted = heldA
-          , heldOutSentBack = heldS
-          , heldOutGuard = withTwins (heldA <> heldS) frame ledger
-          , heldOutOrderAccepted = ordA
-          , heldOutOrderSentBack = ordS
+          , heldOutDrawn = drawn
+          , heldOutGuard = withTwins (fold drawn) frame ledger
+          , heldOutOrder = ordered
           , heldOutRefused = poolRefused p
           }
 
 -- | 64 lower-case hex digits, as the beacon's randomness is written.
 validSeed :: Text -> Bool
-validSeed seed =
-  T.length seed == 64
-    && T.all (\c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) seed
+validSeed = isHex 64

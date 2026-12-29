@@ -37,7 +37,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Text (code)
+import Dfreview.Text (code, showText)
 import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
 import Dfreview.Trigger.Status (reviewerOrChampion, unlinkedLine)
 import Dfreview.Types.People (Capacity (..))
@@ -168,7 +168,7 @@ startRequest who trigger by commentId named
           , requestForce = role == AsReviewer
           , requestCommentId = commentId
           , requestLink = linked
-          , requestReaction = if trigger == ByCommand then Just Eyes else Nothing
+          , requestReaction = Eyes <$ guard byCommand
           , requestMode = Review
           , requestReason = T.unwords (said <> linkNotes)
           }
@@ -179,15 +179,12 @@ startRequest who trigger by commentId named
     -- not linked. A listed reviewer or a grantee is neither, since a reviewer
     -- linked to the grant would no longer count as a reviewer.
     (linked, refused) = partition (whoPostedReport who) (nubOrd [T.toLower a | a <- named, role == AsReviewer, whoCapacity who a == AsOther])
-    said =
-      [ if trigger == ByCommand
-          then "`/verify` by `" <> by <> "`."
-          else "Start label added by `" <> by <> "`."
-      ]
+    said = [(if byCommand then "`/verify` by `" else "Start label added by `") <> by <> "`."]
     linkNotes =
       ["Linked to the grant: " <> codeList linked <> "." | not (null linked)]
         <> ["Not linked, as the review would read no delivery report of theirs on this issue: " <> codeList refused <> "." | not (null refused)]
-    via = if trigger == ByCommand then "`/verify`" else "The start label"
+    via = if byCommand then "`/verify`" else "The start label"
+    byCommand = trigger == ByCommand
 
 -- | A delivery report posted, or the grantee set's report edited, by this
 -- account. One from the grantee set starts a run on an open issue, which
@@ -273,7 +270,7 @@ admit who start
       refuse
         CodeQuota
         ( "Run limit reached: "
-            <> T.pack (show (whoRunsPerDay who))
+            <> showText (whoRunsPerDay who)
             <> " runs a day per milestone (UTC). The daily pass picks up later changes, and a "
             <> reviewerOrChampion
             <> " can run `/verify`."

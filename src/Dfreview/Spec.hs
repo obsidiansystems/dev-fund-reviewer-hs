@@ -23,6 +23,7 @@ import Dfreview.Spec.Proposal.File (championLines, organizationLine)
 import Dfreview.Spec.Reference (proposalPrs)
 import Dfreview.Spec.Sections (Layout, Section (..), layoutOf)
 import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
+import Dfreview.Text (showText)
 import Dfreview.Types.Milestone
   ( Criterion (..)
   , CriterionKind (..)
@@ -220,6 +221,3 @@ noSectionReason n reasons =
   case nubOrd [why | (_, why, _) <- reasons] of
     [] -> "no PR the issue names holds Milestone " <> n
     whys -> T.intercalate "; " whys
-
-showText :: Show a => a -> Text
-showText = T.pack . show

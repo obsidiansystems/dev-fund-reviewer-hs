@@ -43,19 +43,24 @@ sheetCommand =
         <> command "reveal" (info revealP (progDesc "Write step 2: the bot's lines, from a complete step 1 whose sha256 a comment on GitHub holds; without --published, print that sha256"))
     )
   where
-    blindP =
-      runBlind
-        <$> strOption (long "run" <> metavar "DIR" <> help "The run folder of one milestone")
-        <*> strOption (long "out" <> metavar "FILE" <> help "Where step 1 goes")
+    blindP = runBlind <$> runOption <*> outOption "Where step 1 goes"
     revealP =
       runReveal
         <$> strOption (long "step1" <> metavar "FILE" <> help "The completed step 1")
         <*> optional
           ( (,,)
               <$> strOption (long "published" <> metavar "URL" <> help "The comment on GitHub that holds step 1's sha256; without it, the sha256 is printed")
-              <*> strOption (long "run" <> metavar "DIR" <> help "The run folder of one milestone")
-              <*> strOption (long "out" <> metavar "FILE" <> help "Where step 2 goes")
+              <*> runOption
+              <*> outOption "Where step 2 goes"
           )
+
+-- | @--run@: the run folder of one milestone.
+runOption :: Parser FilePath
+runOption = strOption (long "run" <> metavar "DIR" <> help "The run folder of one milestone")
+
+-- | @--out@, with what goes there.
+outOption :: String -> Parser FilePath
+outOption what = strOption (long "out" <> metavar "FILE" <> help what)
 
 scoreCommand :: Parser (IO ())
 scoreCommand =

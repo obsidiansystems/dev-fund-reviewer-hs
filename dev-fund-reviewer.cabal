@@ -390,15 +390,24 @@ test-suite spec
     Dfreview.EnvironmentSpec
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
+    Dfreview.Eval.CommandsSpec
     Dfreview.Eval.CompositionSpec
     Dfreview.Eval.DrawSpec
     Dfreview.Eval.FrameSpec
     Dfreview.Eval.GateSpec
     Dfreview.Eval.GuardSpec
     Dfreview.Eval.LedgerSpec
+    Dfreview.Eval.PlanSpec
+    Dfreview.Eval.PoolSpec
+    Dfreview.Eval.OutcomeSpec
     Dfreview.Eval.RunSpec
+    Dfreview.Eval.Score.M1Spec
     Dfreview.Eval.ScoreSpec
+    Dfreview.Eval.Sheet.PublicationSpec
+    Dfreview.Eval.Sheet.RevealSpec
     Dfreview.Eval.SheetSpec
+    Dfreview.Eval.TestScore
+    Dfreview.Eval.TestSheet
     Dfreview.Evidence.ArtifactsSpec
     Dfreview.Evidence.ChecklistSpec
     Dfreview.Evidence.DecideSpec
@@ -431,11 +440,13 @@ test-suite spec
     Dfreview.HttpSpec
     Dfreview.Job.AssessSpec
     Dfreview.Job.ChecksSpec
+    Dfreview.Job.GatesSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
     Dfreview.Job.SandboxSpec
     Dfreview.Job.StartSpec
+    Dfreview.Job.VerifySpec
     Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
@@ -487,6 +498,7 @@ test-suite spec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
     Dfreview.Spec.ProposalFileSpec
+    Dfreview.Spec.ProposalSpec
     Dfreview.Spec.RealProposalsSpec
     Dfreview.Spec.ReferenceSpec
     Dfreview.Spec.ScopeSpec
