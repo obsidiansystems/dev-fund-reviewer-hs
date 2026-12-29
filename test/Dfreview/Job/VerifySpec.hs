@@ -71,7 +71,7 @@ spec = describe "Dfreview.Job.Verify" $ do
         `shouldBe` Assessment{assessmentVerdicts = confirmed, assessmentClaims = [claim], assessmentModel = "", assessmentStopped = Nothing}
 
     it "posts no claim the second read did not confirm" $
-      assessmentClaims (postedAssessment aReview Rechecked{recheckedVerdicts = [], recheckedClaims = Map.empty, recheckedDropped = []})
+      assessmentClaims (postedAssessment aReview Rechecked{recheckedVerdicts = [], recheckedClaims = Map.empty, recheckedDropped = [], recheckedChecks = []})
         `shouldBe` []
 
   describe "nextState" $ do

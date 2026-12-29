@@ -9,6 +9,7 @@ module Dfreview.Text
   , numberLines
   , numberLinesFrom
   , cut
+  , cutMiddle
   , firstWithin
   , plural
   , wasWere
@@ -93,6 +94,13 @@ cut :: Int -> Text -> Text
 cut n text
   | T.length text <= n = text
   | otherwise = T.take (n - 1) text <> "…"
+
+-- | Like 'cut', but the ellipsis takes the place of the middle, so that a text
+-- that was cut keeps its last @end@ characters too.
+cutMiddle :: Int -> Int -> Text -> Text
+cutMiddle n end text
+  | T.length text <= n = text
+  | otherwise = cut (n - end) text <> T.takeEnd end text
 
 -- | The first of these texts with at most @n@ characters, or the last
 -- argument where none is that short.

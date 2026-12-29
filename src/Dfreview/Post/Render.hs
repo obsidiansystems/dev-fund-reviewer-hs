@@ -15,6 +15,7 @@ module Dfreview.Post.Render
   , fits
   ) where
 
+import Data.List (dropWhileEnd)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -96,7 +97,7 @@ cutWith note whole
   where
     allLines = T.splitOn "\n" whole
     (prefix, suffix) = breakAtTail allLines
-    kept = takeWithin (budget note suffix) prefix
+    kept = withoutBareEnd (takeWithin (budget note suffix) prefix)
     closed = closeOpen kept
 
 -- | What the verify job keeps as @full.md@: a comment that 'fitComment'
@@ -136,6 +137,14 @@ takeWithin limit = go 0 []
     go used kept (line : rest)
       | used + T.length line + 1 > limit = reverse kept
       | otherwise = go (used + T.length line + 1) (line : kept) rest
+
+-- | The lines without a heading, the opening of a fold or the start of a list
+-- at their end, as the cut left nothing under it. The severity of findings is
+-- a heading in bold, and a line that starts a list ends with a colon.
+withoutBareEnd :: [Text] -> [Text]
+withoutBareEnd = dropWhileEnd (\line -> T.null line || opens line)
+  where
+    opens line = any (`T.isPrefixOf` line) ["#", "<details"] || any (`T.isSuffixOf` line) ["**", ":"]
 
 -- | The marks that close what the kept lines left open: a fenced code
 -- block first, then every @details@ fold.

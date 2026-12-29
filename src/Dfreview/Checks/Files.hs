@@ -2,7 +2,8 @@
 -- delivered commit. MS-LICENSE and MS-CI are reported together with it. A
 -- named document that no tree holds is asked for at the deployments the
 -- report links, and a name that may be no path is never missing. A path that
--- labels a link to it is left to the check of that link.
+-- labels a link to it is left to the check of that link. So is one that the
+-- report links and also names outside the link, unless it is missing.
 module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, askedNote, servedChecks) where
 
 import Control.Monad (forM)
@@ -18,18 +19,18 @@ import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
 import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, markGuess, reportText, targetUrl, unreadRepos)
 import Dfreview.Checks.License (licenseChecks)
-import Dfreview.Checks.Paths (candidatePaths, libraryName, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels)
-import Dfreview.Checks.Url (dropScheme)
+import Dfreview.Checks.Paths (candidatePaths, libraryName, linkedPlace, looseNames, mayBeBuilt, mayBeServed, pathInFiles, pathLabels)
+import Dfreview.Checks.Url (dropScheme, linksInto)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.GitHub (GitHub, TreeAnswer (..), getTree, logUnread)
 import Dfreview.Http (Response (..), escapedPart, httpGet, readAddress)
-import Dfreview.Markdown (codeSpans, ownText)
+import Dfreview.Markdown (codeSpans, linkUrl, links, ownText)
 import Dfreview.Page (Page (..), answeredPage)
 import Dfreview.Regex (Regex, firstMatch, matches, regex)
 import Dfreview.Text (day, isAre, mentioned, plural, sentenceList, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime)
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime, contextRepos)
 import Network.URI (URI (..), nullURI, relativeTo)
 
 -- | The file, license and CI checks of the delivery. While a named path is
@@ -41,9 +42,12 @@ fileChecks input = do
   listed <- whileMissing archives (named <> looseIn archives) (\target -> filesAt gh (targetRepo target) (targetSha target))
   let trees = archives <> listed
   later <- whileMissing trees named (laterFiles gh (contextReportTime context))
-  let (added, others) = partition (\path -> heldBy later path && not (heldBy trees path)) named
-      unread = unreadRepos later unresolved
+  let unread = unreadRepos later unresolved
       unheld = heldByNone unread trees
+      -- a linked path has its line in the check of the link, which may not have
+      -- got to look, so one that is missing has a line here all the same
+      hasLine path = not (isLinked path) || (unheld path && not (heldBy later path))
+      (added, others) = partition (\path -> heldBy later path && not (heldBy trees path)) (filter hasLine named)
       (served, paths) = partition (\path -> mayBeServed path && unheld path) others
       (nowhere, loose) = partition unheld (looseIn trees)
       (asked, total) = servedAt (reportText context) served
@@ -69,7 +73,11 @@ fileChecks input = do
     -- a library's name, such as Node.js, is a path only where an archive holds it
     named = [path | path <- candidatePaths spans, not (matches libraryName path) || heldBy archives path]
     -- the folders and patterns that start at a folder of one of these trees
-    looseIn trees = looseNames (heldFiles trees) spans
+    looseIn trees = filter (not . isLinked) (looseNames (heldFiles trees) spans)
+    -- whether a link of the report leads to this path in a delivered repository
+    isLinked path = any (\place -> ("/" <> path) `T.isSuffixOf` ("/" <> place)) linked
+    linked = concatMap (mapMaybe linkedPlace . (`linksInto` reportLinks)) (contextRepos context)
+    reportLinks = map linkUrl (links (reportText context))
     -- reads only while every tree was read and one of these names is in none
     whileMissing trees names list
       | allTreesRead trees unresolved && not (all (heldBy trees) names) =

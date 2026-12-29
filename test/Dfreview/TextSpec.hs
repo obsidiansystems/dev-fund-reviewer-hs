@@ -1,11 +1,11 @@
 -- | "Dfreview.Text": which lines a shell reads as one, a text without the
--- white space that lays it out, how a list counts the names it leaves out, and
--- the one line a failure is shown by.
+-- white space that lays it out or without its middle, how a list counts the
+-- names it leaves out, and the one line a failure is shown by.
 module Dfreview.TextSpec (spec) where
 
 import Control.Exception (toException)
 import Control.Monad (forM_)
-import Dfreview.Text (failureLine, isFence, joinedLines, more, squashedLines, upTo)
+import Dfreview.Text (cutMiddle, failureLine, isFence, joinedLines, more, squashedLines, upTo)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -25,6 +25,10 @@ spec = do
   describe "squashedLines" $
     it "makes one space of a run of white space, and leaves out a line that holds nothing else" $
       squashedLines " a \t b\n\n \xa0\nc\r\n" `shouldBe` "a b\nc"
+
+  describe "cutMiddle" $
+    it "puts an ellipsis in place of the middle of a text that is too long, and leaves any other whole" $
+      map (cutMiddle 6 2) ["abcdefgh", "abcdef"] `shouldBe` ["abc…gh", "abcdef"]
 
   describe "more" $
     it "counts the names that a list leaves out after its first two, and adds nothing when it leaves none out" $

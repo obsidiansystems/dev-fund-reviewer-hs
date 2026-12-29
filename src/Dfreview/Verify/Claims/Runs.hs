@@ -17,8 +17,8 @@ import Data.Text qualified as T
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Sandbox.Output.Counts (clean)
-import Dfreview.Text (cut)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), TestCounts (..), countedTests, findingId, statusWords)
+import Dfreview.Text (cutMiddle)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), TestCounts (..), checkWithId, countedTests, statusWords)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextRepos, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
@@ -58,12 +58,12 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
           quote = quoteText (clean sliced)
       pure (verified input Grantee Stated summary quote ["run " <> runId <> " log " <> linesAnchor from to])
 
--- | One code check, by the id the comment gives it. Its summary names
--- what the check is about after its rule and status and before what it
--- found, so that two checks of one rule read apart where a line names
--- both, and words cut to fit a link lose what it found first.
+-- | One code check, by the id the comment gives it. Its summary tells the
+-- model the rule and the status, then what the check is about, by which two
+-- checks of one rule read apart, and last what it found. A line of the
+-- comment names the check in other words ("Dfreview.Post.Render.Sources").
 verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
-verifyCodeCheck sources facts input ident = case find ((== ident) . findingId) (factsChecks facts) of
+verifyCodeCheck sources facts input ident = case checkWithId (factsChecks facts) ident of
   Nothing -> pure (Left ("no code check with id " <> ident))
   Just check -> do
     trust <- checkTrust sources facts check
@@ -79,14 +79,11 @@ verifyCodeCheck sources facts input ident = case find ((== ident) . findingId) (
           )
       )
 
--- | A check's subject in at most 44 characters, which is what the 80 of a
--- link's words leave after the longest rule and status. The addresses of
--- two files of one repository begin alike and end apart, so a longer
--- subject loses its middle.
+-- | A check's subject in at most 44 characters. The addresses of two files
+-- of one repository begin alike and end apart, so a longer subject loses its
+-- middle.
 shortSubject :: Text -> Text
-shortSubject subject
-  | T.length subject <= 44 = subject
-  | otherwise = cut 20 subject <> T.takeEnd 24 subject
+shortSubject = cutMiddle 44 24
 
 -- | The record of a run of this review, by its id.
 runOf :: Facts -> Text -> Maybe RunRecord

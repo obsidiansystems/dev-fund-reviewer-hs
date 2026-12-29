@@ -95,6 +95,10 @@ withDropped rec = rec{recordEvidence = dropping <$> recordEvidence rec}
         }
     docs = CheckedItem{checkedId = "EC-12", checkedTitle = "One hosted docs entry point", checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Give one docs URL."}
 
+-- | A code check that found the license.
+licensed :: Check
+licensed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT.", checkSeverity = Info, checkUrl = Just "https://github.com/acme/widget/blob/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/LICENSE", checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
+
 -- | A verdict of the bot that cites the one claim of 'shown'.
 botVerdict :: Text -> Verdict -> Text -> ItemVerdict
 botVerdict ident kind reason =
@@ -167,6 +171,13 @@ spec = describe "Dfreview.Eval.Sheet.Reveal" $ do
                    , "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."
                    ]
 
+    it "names a code check that a verdict cites by what the check found" $ do
+      rec <- fixtureRecord
+      let onCheck a = a{assessmentVerdicts = [botVerdict "A1" Met "The license is MIT."], assessmentClaims = [c{claimInput = CodeCheck (findingId licensed)} | c <- assessmentClaims a]}
+          citing = shown{recordAssessment = onCheck <$> recordAssessment shown, recordChecks = (\c -> c{checksChecks = [licensed]}) <$> recordChecks rec}
+      [botLineText l | l <- botLines citing, botLineKind l == VerdictLine]
+        `shouldBe` ["Met. The license is MIT. Sources: [LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT](<https://example.test/readme>)."]
+
     it "cuts a reason and what a heads-up checked where the comment cuts them, and ends a line with no confirmed source as the comment does" $ do
       let long = T.replicate 250 "a"
           cut = T.replicate 199 "a" <> "…."
@@ -230,12 +241,17 @@ spec = describe "Dfreview.Eval.Sheet.Reveal" $ do
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    ]
 
+    it "shows no check whose words a missing evidence item gives, as the comment has no line for it" $ do
+      rec <- fixtureRecord
+      let asked = licensed{checkRule = "MS-FILES", checkStatus = Unverified, checkDetail = "The report does not link the release"}
+          twice = shown{recordChecks = (\c -> c{checksChecks = [asked, licensed]}) <$> recordChecks rec}
+      [botLineId l | l <- botLines twice, botLineKind l == CheckLine] `shouldBe` ["check:" <> findingId licensed]
+
     it "writes for the tests' data the line of each kind that eval/GRADER.md shows" $ do
       page <- TIO.readFile "eval/GRADER.md"
       rec <- fixtureRecord
       let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
-          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6, and GitHub reads it as MIT.", checkSeverity = Info, checkUrl = Just "https://github.com/acme/widget/blob/a1b2c3d4e5f60718293a4b5c6d7e8f9012345678/LICENSE", checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
-          gated = shown{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
+          gated = shown{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [licensed]}) <$> recordChecks rec}
           -- the verdict, the heads-up and the first evidence item of 'shown',
           -- an item that code could not decide, one that the evidence check
           -- dropped, a gate and a code check; of a Can't verify the page gives
@@ -266,7 +282,7 @@ spec = describe "Dfreview.Eval.Sheet.Reveal" $ do
             , evidenceAiSkipped = Nothing
             , evidenceSpend = noSpend
             }
-        nothingPosted = Rechecked{recheckedVerdicts = [], recheckedClaims = mempty, recheckedDropped = []}
+        nothingPosted = Rechecked{recheckedVerdicts = [], recheckedClaims = mempty, recheckedDropped = [], recheckedChecks = []}
     it "gives no verdict line when nothing was posted" $
       verdictLines nothingPosted `shouldBe` []
 

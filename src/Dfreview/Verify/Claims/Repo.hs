@@ -90,7 +90,6 @@ verifyName sources facts input repo given present
         let good = wholeWordHits name hits
             where_ = atCommit target
             stopped = if length hits < searchCap then "" else ", where the search stopped at " <> T.pack (show searchCap) <> " lines"
-            -- the folders stand before the repository, since the comment cuts the words of a link at 80 characters
             searched = case nubOrd (concatMap skippedFolders files) of
               [] -> " in the text files at "
               folders -> " outside the " <> sentenceList (map T.pack folders) <> " folders of "

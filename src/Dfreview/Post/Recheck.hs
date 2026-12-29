@@ -32,9 +32,9 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.GitHub (GhError (..), failRead)
+import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Criterion, Target (..))
-import Dfreview.Types.Sandbox (RunRecord)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims (verifyClaim)
 import Dfreview.Verify.Claims.Common (targetOf)
@@ -55,6 +55,8 @@ data Rechecked = Rechecked
   , recheckedClaims :: Map Text VerifiedClaim
   -- ^ The confirmed claims, by id.
   , recheckedDropped :: [Dropped]
+  , recheckedChecks :: [Check]
+  -- ^ The code checks of the review, since a claim on one holds only its id.
   }
 
 -- | The reason of a verdict that lost a claim, and what the comment says of
@@ -81,7 +83,7 @@ recheck sources facts criteria assessment = do
   checked <- mapM reread (nubOrd (cited <> map claimId claims))
   let dropped = lefts checked
       confirmed = [(claimId claim, claim) | Right claim <- checked]
-  pure (applyRecheck criteria (factsRuns facts) assessment (Map.fromList confirmed) dropped)
+  pure (applyRecheck criteria facts assessment (Map.fromList confirmed) dropped)
   where
     cited = concatMap verdictClaims (assessmentVerdicts assessment)
     claims = assessmentClaims assessment
@@ -141,26 +143,27 @@ findClaim stored ident = case [claim | claim <- stored, claimId claim == ident] 
 -- so a test gives it the outcome of a second read and checks the verdicts.
 applyRecheck
   :: [Criterion]
-  -> [RunRecord]
-  -- ^ The runs of the review, with how each ended.
+  -> Facts
+  -- ^ What the review knew: its runs, with how each ended, and its code checks.
   -> Assessment
   -> Map Text VerifiedClaim
   -- ^ The claims that passed, by id.
   -> [Dropped]
   -- ^ The claims that did not, with why.
   -> Rechecked
-applyRecheck criteria runs assessment passed dropped =
+applyRecheck criteria facts assessment passed dropped =
   Rechecked
     { recheckedVerdicts = map verdict (assessmentVerdicts assessment)
     , recheckedClaims = passed
     , recheckedDropped = dropped
+    , recheckedChecks = factsChecks facts
     }
   where
     droppedIds = map droppedId dropped
     verdict v
       | Nothing <- verdictRefutation v = demoted v (if verdictReason v == notReached then notReached else notRefuted)
       | any (`elem` droppedIds) (verdictClaims v) = demoted v sourceChanged
-      | otherwise = case checkVerdict criteria runs (keptOf v) v of
+      | otherwise = case checkVerdict criteria (factsRuns facts) (keptOf v) v of
           Right () -> v
           Left why -> demoted v ("The verdict did not pass the final check by code: " <> why)
     keptOf v = Map.filterWithKey (\ident _ -> ident `elem` verdictClaims v) passed

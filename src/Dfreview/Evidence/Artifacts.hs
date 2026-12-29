@@ -45,7 +45,7 @@ import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI
 import Dfreview.Regex qualified as R
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Text (sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), countedTests, findingId)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), checkWithId, countedTests)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType, isReportText)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..), commentWithId, contextRepos)
@@ -565,19 +565,17 @@ judgeMapping context checks accepted mapping
     widest (from, to) (from', to') = (min from from', max to to')
     saysPrivateOrWalled claim = case claimInput claim of
       ReportText{} -> saysPrivate (citedWords claim)
-      CodeCheck ident -> case find ((== ident) . findingId) checks of
-        Just check -> checkRule check == "MS-EVIDENCE" && cannotOpen check
-        Nothing -> False
+      CodeCheck ident -> onCheck walled ident
       _ -> False
     holdsSomething claim = case claimInput claim of
       ReportText{} -> not (null (artifactsIn (citedWords claim)))
       UrlText{} -> True
       DeliveredPage{} -> True
-      CodeCheck ident -> case find ((== ident) . findingId) checks of
-        Just check ->
-          checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)
-        Nothing -> False
+      CodeCheck ident -> onCheck observed ident
       _ -> False
+    onCheck holds = maybe False holds . checkWithId checks
+    walled check = checkRule check == "MS-EVIDENCE" && cannotOpen check
+    observed check = checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)
 
 -- | The refusals, in the words the model is told.
 noneRefusal, statementEmptyRefusal, statementReportOnlyRefusal, statementPrivateRefusal, statementDeferredRefusal :: Text

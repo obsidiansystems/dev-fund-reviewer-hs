@@ -36,7 +36,7 @@ import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Json (digestOfJson, enumOptions, enumParseJSON, enumToJSON, recordOptions)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Post.Render.Checks (checkGroup, checkWords)
+import Dfreview.Post.Render.Checks (checkGroup, checkWords, listedChecks)
 import Dfreview.Post.Render.Criteria (verdictWords)
 import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, droppedTitle, droppedWords, itemWhy, undecidedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
@@ -216,9 +216,9 @@ botLines rec =
   verdictLines posted
     <> evidenceLines posted (recordChecks rec) (recordEvidence rec)
     <> gateLines (maybe [] checksGates (recordChecks rec))
-    <> checkLines (maybe [] checksChecks (recordChecks rec))
+    <> checkLines (listedChecks (recordEvidence rec) (recheckedChecks posted))
   where
-    posted = postedOf (recordAssessment rec)
+    posted = postedOf rec
 
 -- | A line for each verdict and heads-up the verify job posted.
 verdictLines :: Rechecked -> [BotLine]
@@ -294,12 +294,15 @@ checkLines checks =
   ]
 
 -- | What the verify job posted, which the comment's lines are made from:
--- the verdicts and the claims its second read confirmed. A line does not
--- use what that read dropped, which is not posted.
-postedOf :: Maybe Assessment -> Rechecked
-postedOf assessment =
+-- the verdicts, the claims its second read confirmed and the code checks. A
+-- line does not use what that read dropped, which is not posted.
+postedOf :: EvalRecord -> Rechecked
+postedOf rec =
   Rechecked
     { recheckedVerdicts = maybe [] assessmentVerdicts assessment
     , recheckedClaims = Map.fromList [(claimId c, c) | c <- maybe [] assessmentClaims assessment]
     , recheckedDropped = []
+    , recheckedChecks = maybe [] checksChecks (recordChecks rec)
     }
+  where
+    assessment = recordAssessment rec

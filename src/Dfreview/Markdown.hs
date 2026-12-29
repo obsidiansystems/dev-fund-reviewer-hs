@@ -2,13 +2,15 @@
 -- only Markdown reader of the project.
 --
 -- Several questions are asked of the same parsed tree: what a reader sees
--- ('plain', 'headings', 'links', 'tables', 'fields'), and what a reader
--- does not see but the source holds ('hidden', 'visible'). Every function
--- here is a small fold over the tree; none keeps state and none needs a
--- network. 'outline' answers several of these questions from one parse.
+-- ('plain', 'headings', 'links', 'images', 'tables', 'fields'), and what a
+-- reader does not see but the source holds ('hidden', 'visible'). Every
+-- function here is a small fold over the tree; none keeps state and none
+-- needs a network. 'outline' answers several of these questions from one
+-- parse.
 module Dfreview.Markdown
   ( Link (..)
   , links
+  , images
   , lineOfLink
   , withoutEndMarks
   , Heading (..)
@@ -68,19 +70,24 @@ import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Text (lineRange)
 import Text.HTML.TagSoup (Tag (..), canonicalizeTags, innerText, isTagCloseName, parseTags)
 
--- | A link a reader can follow: a Markdown link, an autolink or a bare
--- address. Images and addresses inside code are left out.
+-- | A link a reader can follow, which is a Markdown link, an autolink or a
+-- bare address ('links'), or an image that a text embeds ('images'). An
+-- address inside code is neither.
 data Link = Link {linkUrl :: Text, linkLabel :: Text, linkLine :: Int}
   deriving stock (Eq, Show)
 
 -- | Every followable link, in document order, with the line it starts on.
 links :: Text -> [Link]
-links text =
-  [ Link{linkUrl = url, linkLabel = label, linkLine = lineOf node}
-  | node <- followable (parse text)
-  , LINK url _ <- [typeOf node]
-  , let label = T.strip (inlineText (childrenOf node))
-  ]
+links text = [linkTo url node | node <- followable (parse text), LINK url _ <- [typeOf node]]
+
+-- | Every image in Markdown, in document order, with its alternative text as
+-- the label and the line it starts on. One in HTML is left out.
+images :: Text -> [Link]
+images text = [linkTo url node | node <- everyNode (parse text), IMAGE url _ <- [typeOf node]]
+
+-- | The link or the image that a node is, with this address.
+linkTo :: Text -> Node -> Link
+linkTo url node = Link{linkUrl = url, linkLabel = T.strip (inlineText (childrenOf node)), linkLine = lineOf node}
 
 -- | The line of a text on which one of its links starts.
 lineOfLink :: Text -> Link -> Text

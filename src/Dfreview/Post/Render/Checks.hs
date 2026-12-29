@@ -1,11 +1,20 @@
 -- | The @### Findings from the code checks@ section: the checks that did
 -- not pass, grouped by severity, each with its finding id; then the other
--- checks in folds of their own, so every check has a line and the
--- findings stay at the top.
-module Dfreview.Post.Render.Checks (findingsSection, failedChecks, notChecked, checkGroup, checkWords, checkSources) where
+-- checks in folds of their own, so the findings stay at the top. A fold
+-- leaves out a check whose words an ask of the evidence check gives.
+module Dfreview.Post.Render.Checks
+  ( findingsSection
+  , failedChecks
+  , guessedChecks
+  , listedChecks
+  , notChecked
+  , checkGroup
+  , checkWords
+  , checkSources
+  ) where
 
-import Data.List (partition)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Post.Escape (codeOf, oneLine, plain, prose)
 import Dfreview.Post.Input (ReviewData (..), reportRead)
@@ -14,8 +23,9 @@ import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (Source, sourcesEnd)
 import Dfreview.Regex (matches)
 import Dfreview.Text (cut)
-import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
 import Dfreview.Types.Milestone (contextTargets)
 
 -- | The severity of a finding, as the section names it.
@@ -26,25 +36,28 @@ severityWord = \case
   Minor -> "Minor"
   Info -> "Note"
 
--- | The section, as lines. With no failed check it says what was not checked
--- ('notChecked'), as a count of 0 would read as a clean result.
+-- | The section, as lines. What was not checked ('notChecked') stands before
+-- the findings, and with no failed check it stands in place of their count,
+-- as a count of 0 would read as a clean result.
 findingsSection :: ReviewData -> [Text]
-findingsSection review = ["### " <> title, ""] <> failedLines <> folds
+findingsSection review = ["### " <> title, ""] <> maybe [] (\why -> [why, ""]) gap <> failedLines <> folds
   where
     checks = checksChecks (reviewChecks review)
     failed = failedChecks review
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
+    gap = notChecked review
     counts = counted findingsTitle failed
-    (title, failedLines) = case (failed, notChecked review) of
-      ([], Just why) -> (findingsTitle, [why, ""])
+    (title, failedLines) = case (failed, gap) of
+      ([], Just _) -> (findingsTitle, [])
       ([], Nothing) -> (counts, [if null unverified then "No failed checks." else "No findings.", ""])
       _ -> (counts, concatMap group [Blocker, Major, Minor, Info])
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group' <> [""]
-    (guessed, undecided) = partition checkAtGuess unverified
-    folds = fold guessed <> fold undecided <> fold passed
+    listed = listedChecks (reviewEvidence review)
+    undecided = listed (filter (not . checkAtGuess) unverified)
+    folds = concatMap fold [guessedChecks review, undecided, listed passed]
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
@@ -52,6 +65,33 @@ findingsSection review = ["### " <> title, ""] <> failedLines <> folds
 -- | The checks that failed, which are the review's findings.
 failedChecks :: ReviewData -> [Check]
 failedChecks review = [c | c <- checksChecks (reviewChecks review), checkStatus c == Fail]
+
+-- | The listed checks that did not pass at a commit the bot guessed, which
+-- are no findings, as another commit may be the delivered one.
+guessedChecks :: ReviewData -> [Check]
+guessedChecks review =
+  listedChecks
+    (reviewEvidence review)
+    [c | c <- checksChecks (reviewChecks review), checkStatus c == Unverified, checkAtGuess c]
+
+-- | The checks that have a line of their own: every finding, and each other
+-- check but one that an ask of the evidence check gives in the same words. The
+-- grader's sheet shows the same checks ("Dfreview.Eval.Sheet.Reveal").
+listedChecks :: Maybe EvidenceArtifact -> [Check] -> [Check]
+listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (inAsk c `T.isInfixOf`) asks))
+  where
+    asks =
+      [ why
+      | Just found <- [evidence]
+      , item <- completenessItems (evidenceCompleteness found)
+      , checkedState item == Missing || checkedState item == CantVerify
+      , Just why <- [checkedWhy item]
+      ]
+    -- the words an ask takes over from a check, those of MS-FILES without
+    -- its subject, which only counts the paths
+    inAsk c
+      | checkRule c == "MS-FILES" = checkDetail c
+      | otherwise = checkSubject c <> ": " <> checkDetail c
 
 -- | What the code checks did not look at, and why: the delivery when no report
 -- was read, and what a repository holds when none was read.
