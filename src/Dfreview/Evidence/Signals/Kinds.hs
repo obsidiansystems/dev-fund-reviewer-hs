@@ -19,7 +19,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo, shortPulls)
 import Dfreview.Evidence.Artifacts (showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, publicOnNetwork, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
@@ -113,10 +113,10 @@ nodeWords :: Text
 nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
 -- | A public URL of the deployment: a link, or an address in code marks,
--- whose line calls it live, deployed, hosted or a demo, on a host that
--- can serve it. It is missing only where the criteria say the delivery is
--- live, deployed or hosted, and a milestone whose criteria put it on
--- LocalNet, and do not say it is live, needs none, though one it links
+-- whose line calls it live, deployed, hosted, a demo or a public deployment,
+-- on a host that can serve it. It is missing only where the criteria say the
+-- delivery is live, deployed or hosted, and a milestone whose criteria put
+-- it on LocalNet, and do not say it is live, needs none, though one it links
 -- counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
@@ -137,10 +137,10 @@ deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
 -- | Each link of the text, and each address in code marks, that its line
--- calls live, deployed, hosted or a demo, with that line. The delivery's
--- code, a registry, a local address, a video, docs and the Fund's and the
--- network's own sites deploy nothing of it, and neither does a link whose
--- label calls it docs or a guide.
+-- calls live, deployed, hosted, a demo or a public deployment, with that
+-- line. The delivery's code, a registry, a local address, a video, docs and
+-- the Fund's and the network's own sites deploy nothing of it, and neither
+-- does a link whose label calls it docs or a guide.
 deploymentLinks :: Text -> [(Text, Text)]
 deploymentLinks text =
   [ (line, url)
@@ -156,7 +156,7 @@ deploymentLinks text =
 
 -- | The words that call a link the deployment.
 deployedWordPattern :: Regex
-deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
+deployedWordPattern = regexI ("\\b(?:live|deployed|hosted|demo|public deployment|" <> publicOnNetwork <> ")\\b")
 
 -- | An address of the delivery's code, a registry, a Google document, or the
 -- Fund's and the network's own sites, as the Featured App board.

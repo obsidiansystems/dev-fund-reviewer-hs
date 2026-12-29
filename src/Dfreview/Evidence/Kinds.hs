@@ -14,6 +14,7 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , negationWords
   , sharedNetworks
+  , publicOnNetwork
   , goesLive
   , ledgerStep
   , docsWords
@@ -51,7 +52,9 @@ kindPattern = \case
     regexI
       ( liveWord
           <> "|\\b(deployed|deployment of|hosted|production|web ?apps?|dapps?|portal|dashboard"
-          <> "|explorer|front-?end|user interface|ui|website|public (?:url|endpoint|instance|site))\\b"
+          <> "|explorer|front-?end|user interface|ui|website|public (?:url|endpoint|instance|site)|"
+          <> publicOnNetwork
+          <> ")\\b"
       )
   Docs ->
     regexI
@@ -294,6 +297,16 @@ adoptionClause =
 -- the work can be looked up.
 sharedNetworks :: Text
 sharedNetworks = "(?:devnet|testnet|mainnet)"
+
+-- | A public deployment that names its network, as in "a public testnet
+-- deployment"; not "MainNet deployment" alone, which also says that a new
+-- version of the network, or an adopter's app, reaches it, and not one that
+-- the work is tested on or against.
+publicOnNetwork :: Text
+publicOnNetwork =
+  "(?<!against |against a |against the |tested on a |tested on the |pass on a |pass on the |tests run on a |tests run on the )public "
+    <> sharedNetworks
+    <> " (?:deployment|instance)"
 
 -- | Another clause after other teams' use, which says something of its
 -- own: a comma, "which", or "and" or "but" with a subject and a verb

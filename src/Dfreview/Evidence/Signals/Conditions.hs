@@ -369,8 +369,9 @@ securityPattern = regexI "\\b(secur\\w*|threat model\\w*|vulnerab\\w*|authori[sz
 
 -- | A count of people or apps that use the work, with what it counts as
 -- its group: the noun or nouns before a verb of using it ("7 external
--- projects/teams demonstrate a workflow"), or after "used by" and a
--- number ("used by three partner apps"). The delivery's own samples and
+-- projects/teams demonstrate a workflow", "two teams or ecosystem builders
+-- actively evaluating the testnet"), or after "used by" and a number
+-- ("used by three partner apps"). The delivery's own samples and
 -- examples are no adopters, and neither are its own validators that run
 -- the work on a network for tests ("2 validators run the bridge on
 -- TestNet").
@@ -383,7 +384,9 @@ countAdoptersPattern =
         <> ownValidators
         <> ")"
         <> counted
-        <> "\\s+(?:"
+        <> "(?:\\s+or\\s+(?:[\\w-]+\\s+){0,2}?(?:builders?|"
+        <> userNouns
+        <> "))?\\s+(?:(?:are\\s+)?actively\\s+)?(?:"
         <> verbsOfUse
         <> "|in production|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
         <> usedByCount

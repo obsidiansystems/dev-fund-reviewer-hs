@@ -778,8 +778,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       deploymentUrl "Deploy the explorer to DevNet; run its tests on LocalNet." "Live on DevNet: https://explorer.acme.io"
         `shouldBe` Yes "the deployment at https://explorer.acme.io"
 
+    it "finds the link that a report calls its public deployment, with the network named or without it" $
+      map (deploymentUrl "Public testnet deployment operated by the team") ["Public testnet deployment: https://dex.acme.io", "Our public TestNet instance is at https://dex.acme.io", "Public deployment: https://dex.acme.io"]
+        `shouldBe` replicate 3 (Yes "the deployment at https://dex.acme.io")
+
     it "asks the URL of a milestone that is deployed or live, also where its tests run on LocalNet" $
-      filter ((/= No "No public URL of the deployment is given.") . (`deploymentUrl` "")) ["The explorer is deployed to TestNet; its tests run on LocalNet.", "The explorer is deployed.", "The explorer goes live."]
+      filter ((/= No "No public URL of the deployment is given.") . (`deploymentUrl` "")) ["The explorer is deployed to TestNet; its tests run on LocalNet.", "The explorer is deployed.", "The explorer goes live.", "Public testnet deployment operated by the team"]
         `shouldBe` []
 
     it "asks no URL of an SDK whose criteria name a dApp only in passing, and asks it of one deployed to TestNet" $ do
@@ -806,7 +810,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for docs, a video, a workshop, an image, a release or a repository, and holds for a service, alone or beside them" $ do
       filter saysLive ["Documentation site is live", "Docs hosted at docs.acme.example", "The API docs are live", "Tutorial videos hosted on YouTube", "The demo video is hosted on YouTube", "Two workshops hosted on Zoom", "Publicly accessible docker image and helm chart", "every Canton release live at M3 acceptance", "The repository is publicly available", "The dashboard gets filters; its docs are live"]
         `shouldBe` []
-      filter (not . saysLive) ["The dashboard is live", "The explorer is hosted at explorer.acme.example", "Deployed to TestNet", "The dashboard and its docs are live", "The product is deployed at acme.example with its docs", "Open-source release and a reference instance live on MainNet", "The first release, and its public deployment", "The indexer is live on MainNet; its docs are published", "The indexer is live on MainNet. Its docs are published."]
+      filter (not . saysLive) ["The dashboard is live", "The explorer is hosted at explorer.acme.example", "Deployed to TestNet", "The dashboard and its docs are live", "The product is deployed at acme.example with its docs", "Open-source release and a reference instance live on MainNet", "The first release, and its public deployment", "The first release, and its public TestNet deployment", "The indexer is live on MainNet; its docs are published", "The indexer is live on MainNet. Its docs are published."]
         `shouldBe` []
 
     it "does not hold for code used in production, ready for it or tried in production-like scenarios" $
@@ -1073,8 +1077,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "Two partners gave feedback on the API.", "One external company uses the SDK."]
         `shouldBe` []
 
+    it "holds for users named with others after or, and for those that are actively using the work" $
+      filter (not . countsAdopters) ["Two external teams or ecosystem builders evaluate the testnet.", "Five companies or other ecosystem teams use the kit.", "Two teams actively evaluating the testnet", "5 external projects are actively using the kit."]
+        `shouldBe` []
+
     it "holds for a count in words after used by, and for adoption by someone" $
       filter (not . countsAdopters) ["The SDK is used by three teams.", "The SDK is used by over 3 teams.", "The SDK is used in production by more than 3 teams.", "The SDK is adopted by partner teams."] `shouldBe` []
+
+    it "does not hold where what stands after or are no users of the work" $
+      filter countsAdopters ["A proposal needs two validators or one admin to confirm it.", "The screen lists 10 users or groups that have a role.", "Two validators or participants run the bridge on TestNet."]
+        `shouldBe` []
 
     it "does not hold for the delivery's own samples and examples" $
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps.", "Deliver three apps built with the SDK."]
