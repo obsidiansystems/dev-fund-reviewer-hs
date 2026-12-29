@@ -123,6 +123,7 @@ spec = do
         onReadme line = Just (TextAtRef "acme/widget" "README.md" line line)
         cited template args line = citedStep (run template args) (onReadme line) (Just readme)
         notAWord missing = Left ("not a word of the cited line: " <> missing <> "; cite the line that tells a reader to run this, with each argument as it stands there")
+        refusedFor missing template args line = citedStep (run template args) (onReadme 1) (Just line) `shouldBe` notAWord missing
     it "takes a run whose every argument is a word of the line its step cites, in code or in typographic quotes" $ do
       cited CargoRun ["--example", "transfer", "--features", "demo"] 2 `shouldBe` Right (onReadme 2)
       cited GoTest ["./..."] 5 `shouldBe` Right (onReadme 5)
@@ -142,7 +143,6 @@ spec = do
       cited MakeTarget ["demo"] 9 `shouldBe` Left "line 9 is not in the text the step cites"
       citedStep (run MakeTarget ["demo"]) (onReadme 3) Nothing `shouldBe` Left "the step cites a text this review has not read"
     it "takes no line without a name of the template's tool, such as a target's own rule in the Makefile" $ do
-      let refusedFor tool template args line = citedStep (run template args) (onReadme 1) (Just line) `shouldBe` notAWord tool
       refusedFor "make" MakeTarget ["deploy"] "deploy: build"
       refusedFor "sbt" SbtTask ["deploy"] "lazy val deploy = taskKey[Unit](\"ship\")"
       refusedFor "npm or pnpm or yarn" NodeScript ["demo"] "\"demo\": \"node demo.js\","
@@ -153,8 +153,25 @@ spec = do
       refusedFor "pytest" Pytest ["tests"] "testpaths = [\"tests\"]"
       refusedFor "dpm or daml" DamlTest ["./main"] "  - ./main"
       refusedFor "dpm or daml" DamlBuild ["./interfaces"] "  - ./interfaces"
+      refusedFor "dpm or daml" DamlScript ["./demo"] "  - ./demo"
       refusedFor "mvn or ./mvnw" MavenTest ["deploy"] "<goal>deploy</goal>"
       refusedFor "gradle or ./gradlew" GradleTest ["deploy"] "tasks.register(\"deploy\") {"
+    it "reads a line with those that a backslash joins to it, whichever of them the step cites, and with no other" $ do
+      let demo = "Then run:\ncargo run \\\n  --example transfer \\\n  --features demo\nmake devnet"
+          citedAt line template args = citedStep (run template args) (onReadme line) (Just demo)
+      forM_ [2, 3, 4] $ \line ->
+        citedAt line CargoRun ["--example", "transfer", "--features", "demo"] `shouldBe` Right (onReadme line)
+      citedAt 1 CargoRun ["--example", "transfer"] `shouldBe` notAWord "cargo, --example, transfer"
+      citedAt 4 CargoRun ["--features", "devnet"] `shouldBe` notAWord "devnet"
+      citedAt 5 MakeTarget ["devnet"] `shouldBe` Right (onReadme 5)
+    it "takes a path in the folder of a Daml package, such as that of its archive, for the folder" $
+      forM_ [(DamlTest, "examples/swap/Test"), (DamlBuild, "./examples/swap/Test"), (DamlScript, "examples/swap/Test")] $ \(template, folder) ->
+        citedStep (run template [folder]) (onReadme 1) (Just "dpm script --dar ./examples/swap/Test/.daml/dist/swap-0.1.0.dar --all")
+          `shouldBe` Right (onReadme 1)
+    it "takes a path for no folder that only starts alike, for no name of the tool and for no argument of another template" $ do
+      refusedFor "examples/swap" DamlTest ["examples/swap"] "dpm test examples/swap-v2/Test"
+      refusedFor "dpm or daml" DamlTest ["daml"] "ls daml/Main.daml"
+      refusedFor "./ledger" GoTest ["./ledger"] "go vet ./ledger/api"
     it "takes a step that runs the tool by any of its names, such as pnpm for a Node script" $
       cited NodeScript ["demo"] 4 `shouldBe` Right (onReadme 4)
     it "takes a line that runs a shell script by its path, and needs no other name on it" $

@@ -20,6 +20,7 @@ spec =
         `shouldBe` [Just "test/codec.test.ts"]
       names ["  ● ledger › counts", "    expect(received).toBe(expected)"] `shouldBe` [Just "ledger › counts"]
       names ["=== FAILURES ===", "___ test_counts ___", "E       assert 2 == 3"] `shouldBe` [Just "test_counts"]
+      names ["Main:counts FAILURE (com.acme.ScriptError: Failure, expected 2 == 3)"] `shouldBe` [Just "Main:counts"]
 
     it "reads a go package's lines since those of the package before it, which passed from the cache, has no tests, failed or did not build, and not the package's own path" $ do
       let noDocker = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock"

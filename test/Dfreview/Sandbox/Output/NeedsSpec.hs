@@ -19,7 +19,8 @@ spec = do
     it "names each need from the words of what lacked it, the network after those that name what they lack, and any other service last" $ do
       let noDocker = "Cannot connect to the Docker daemon at unix:///run/user/1000/docker.sock. Is the docker daemon running?"
           noHost = "Error: getaddrinfo ENOTFOUND api.example.org"
-          inOrder = ["Error: the participant at ledger.example.com is unreachable", noDocker, "Run \"playwright install chrome\"", "npm error code E401", noHost, "Error: connect ECONNREFUSED 127.0.0.1:5432"]
+          takenParty = "Command AllocateParty failed: INVALID_ARGUMENT: Party already exists: party Alice::1220d42e4dc9... is already allocated on this node"
+          inOrder = ["Error: the participant at ledger.example.com is unreachable", takenParty, noDocker, "Run \"playwright install chrome\"", "npm error code E401", noHost, "Error: connect ECONNREFUSED 127.0.0.1:5432"]
       forM_ ["Canton", "LocalNet", "participant", "Ledger API", "JSON API", "Splice"] $ \name ->
         needed "a running Canton node" ("Error: " <> name <> " at localhost:3902 is not running")
       forM_ ["Canton", "LocalNet", "participant", "ledger", "JSON API", "Splice"] $ \name ->
@@ -35,6 +36,12 @@ spec = do
       needed "a running Canton node" "Error: getaddrinfo ENOTFOUND scan.localhost"
       needed "a running Canton node" "Error: connect ECONNREFUSED ::1:5012"
       needed "a running Canton node" "dial tcp [::1]:5012: connect: connection refused"
+      needed "a running Canton node" "Command Submit failed: UNAVAILABLE: io exception"
+      needed "a fresh ledger" takenParty
+      needed "a fresh ledger" "Error: User failure: UNHANDLED_EXCEPTION/Daml.Script.Internal.Questions.UserManagement.Stable.UserAlreadyExists:UserAlreadyExists (error category 9): User already exists: alice"
+      needed "a fresh ledger" "Error: User failure: UNHANDLED_EXCEPTION/Daml.Script.Internal.Questions.UserManagement:UserAlreadyExists (error category 9): User already exists: alice"
+      needed "a fresh ledger" "Error: 6 ALREADY_EXISTS: USER_ALREADY_EXISTS(10,12207a79): creating user failed, as user \"alice\" already exists"
+      needed "a fresh ledger" "Command SetTime failed: INVALID_ARGUMENT: INVALID_ARGUMENT(8,12207a79): The submitted request has invalid arguments: new_time [2024-01-01T00:00:00Z] is before current_time [2024-01-31T00:00:00Z]. Setting time backwards is not allowed."
       needed "Docker" noDocker
       needed "Docker" "dial unix /var/run/docker.sock: connect: no such file or directory"
       needed "Docker" "java.lang.IllegalStateException: Could not find a valid Docker environment. Please see logs and check configuration"
@@ -87,7 +94,7 @@ spec = do
       needed "a running service" "ConnectionRefusedError: [Errno 111] Connection refused"
       forM_ (zip inOrder (drop 1 inOrder)) $ \(first, next) ->
         logNeed Offline (next <> "\n" <> first) `shouldBe` logNeed Offline first
-      forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined"] $ \own ->
+      forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined", "Error: User already exists: alice", "AssertionError: expected 'INTERNAL' to be 'USER_ALREADY_EXISTS'"] $ \own ->
         logNeed Offline own `shouldBe` Nothing
 
     it "names the network where Go, or Python's requests or aiohttp, did not find a host that only has canton in its name" $ do

@@ -64,6 +64,7 @@ data RunTemplate
   | Pytest
   | DamlTest
   | DamlBuild
+  | DamlScript
   | MavenTest
   | GradleTest
   | SbtTask

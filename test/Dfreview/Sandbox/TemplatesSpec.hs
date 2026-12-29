@@ -3,6 +3,8 @@
 module Dfreview.Sandbox.TemplatesSpec (spec) where
 
 import Data.Text qualified as T
+import Dfreview.Json (enumWord)
+import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand)
 import Dfreview.Sandbox.Templates
 import Dfreview.Types.Sandbox (RunTemplate (..))
 import Test.Hspec
@@ -29,8 +31,9 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
   it "runs pytest with the verbosity the counters read" $
     templateCommand Pytest ["tests/"] `shouldBe` Right "python -m pytest -rs 'tests/' --verbosity=0"
 
-  it "names every template and its arguments" $
-    describeTemplates `shouldSatisfy` T.isInfixOf "cargo_test"
+  it "describes every template, each in a line that starts with its name" $ do
+    let described name = any (T.isPrefixOf (name <> ": ")) (T.lines describeTemplates)
+    filter (not . described) (map enumWord [minBound .. maxBound :: RunTemplate]) `shouldBe` []
 
   describe "the templates that run a program of the delivery" $ do
     it "runs an example of a crate" $
@@ -43,6 +46,11 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
 
     it "builds a Daml package without testing it" $
       templateCommand DamlBuild ["daml/app"] `shouldBe` Right "cd 'daml/app' && dpm build"
+
+    it "runs the scripts of one Daml package, in the root or in a folder" $ do
+      templateCommand DamlScript [] `shouldBe` Right scriptsCommand
+      templateCommand DamlScript ["daml/app"] `shouldBe` Right ("cd 'daml/app' && " <> scriptsCommand)
+      templateCommand DamlScript ["daml/app", "daml/lib"] `shouldSatisfy` isLeft
 
     it "runs sbt tasks and nothing that is not a task" $ do
       templateCommand SbtTask ["core/test", "run"] `shouldBe` Right "sbt -batch -no-colors 'core/test' 'run'"
@@ -64,6 +72,12 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
       templateCommand RepoScript ["scripts/../../x.sh"] `shouldSatisfy` isLeft
       templateCommand RepoScript ["-c"] `shouldSatisfy` isLeft
 
+  describe "inPackage" $
+    it "runs a command in the root, or in the folder of the one package that is named" $ do
+      inPackage [] "dpm build" `shouldBe` Right "dpm build"
+      inPackage ["daml/app"] "dpm build" `shouldBe` Right "cd 'daml/app' && dpm build"
+      inPackage ["daml/app", "daml/lib"] "dpm build" `shouldSatisfy` isLeft
+
   describe "scriptPath" $
     it "writes a path as the repository's file list does" $ do
       scriptPath "./scripts/demo.sh" `shouldBe` Just "scripts/demo.sh"
@@ -78,6 +92,11 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
       definesTarget makefile "VERSION" `shouldBe` False
       definesTarget makefile "cargo" `shouldBe` False
       definesTarget makefile "install" `shouldBe` False
+
+  describe "checkLocalnet" $
+    it "refuses the scripts of a Daml package on LocalNet, and nothing else" $ do
+      let refused localnet = [template | template <- [minBound .. maxBound], isLeft (checkLocalnet template localnet)]
+      map refused [True, False] `shouldBe` [[DamlScript], []]
 
   describe "localnetExports" $ do
     it "exports a variable with the value of a variable of localnet.env" $

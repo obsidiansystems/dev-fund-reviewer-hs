@@ -420,6 +420,10 @@ spec = do
       let localnetOf word = map queuedLocalnet . agentQueued <$> request [("template", "cargo_test"), ("localnet", word)]
       mapM localnetOf ["true", "True", "false", "", "yes"] `shouldReturn` [[True], [True], [False], [False], []]
 
+    it "queues the scripts of a Daml package under the name daml_script, and not on LocalNet" $ do
+      let templatesOf localnet = map queuedTemplate . agentQueued <$> request [("template", "daml_script"), ("localnet", localnet)]
+      mapM templatesOf ["false", "true"] `shouldReturn` [[DamlScript], []]
+
     it "queues a run with the line that its step cites, of a file, the report, a later comment or the proposal" $
       forM_ [("file", TextAtRef "Acme/Widget" "README.md" 1 1), ("report", ReportText 1 1 1), ("later", ReportText 2 1 1), ("proposal", SpecText ProposalText 1 1)] $ \(target, step) -> do
         state <- request [("template", "make_target"), ("args", target), ("step", said step)]
