@@ -1,4 +1,4 @@
--- | The docker command line of a run's two phases: the isolation flags, the
+-- | The docker command line of each phase of a run: the isolation flags, the
 -- limits, the labels, and the network each phase joins.
 module Dfreview.Sandbox.DockerSpec (spec) where
 
@@ -25,7 +25,7 @@ import Test.Hspec
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Docker" $ do
   let argsOf phase = containerArgs limits container{containerPhase = phase}
-      onLocalnet = containerArgs limits container{containerPhase = Test, containerNetwork = network{networkTest = "dfr-ln-session"}}
+      onLocalnet phase = containerArgs limits container{containerPhase = phase, containerNetwork = network{networkTest = "dfr-ln-session", networkHosts = [("canton", "10.233.4.11")]}}
 
   it "keeps the first bytes of a command's output and says where it was cut" $
     withSystemTempFile "log" $ \path out -> do
@@ -96,6 +96,13 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     args `shouldSatisfy` hasPair "--cpus" "4"
     args `shouldSatisfy` hasPair "--pids-limit" "4096"
 
+  it "tells every phase how many processors the container may use, for a tool that would count the machine's" $
+    map argsOf [Fetch, Packages, Test] `shouldSatisfy` all (hasPair "-e" "DFR_CPUS=4")
+
+  describe "phaseName" $
+    it "names the containers of a run" $
+      map phaseName [Fetch, Packages, Test] `shouldBe` ["fetch", "packages", "test"]
+
   it "puts the container in the slice that caps all runs" $
     argsOf Test `shouldSatisfy` hasPair "--cgroup-parent" "dfreview.slice"
 
@@ -111,19 +118,23 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
   it "tests with no network when the run has no LocalNet" $
     valueAfter (argsOf Test) "--network" `shouldBe` Just "none"
 
-  it "tests on the LocalNet network when the run has one" $
-    valueAfter onLocalnet "--network" `shouldBe` Just "dfr-ln-session"
+  it "tests on the LocalNet network when the run has one, with the names of its hosts, and builds the run's packages without either" $ do
+    valueAfter (onLocalnet Test) "--network" `shouldBe` Just "dfr-ln-session"
+    onLocalnet Test `shouldSatisfy` hasPair "--add-host" "canton:10.233.4.11"
+    valueAfter (onLocalnet Packages) "--network" `shouldBe` Just "none"
+    onLocalnet Packages `shouldSatisfy` notElem "--add-host"
 
   it "mounts the LocalNet folder read-only in phase 2 only, and names its env file" $ do
     let withDir phase = containerArgs limits container{containerPhase = phase, containerNetwork = network{networkTest = "dfr-sbx-session-ln", networkLocalnetDir = Just "/s/localnet/run"}}
     withDir Test `shouldSatisfy` hasPair "-v" "/s/localnet/run:/dfr/localnet:ro"
     withDir Test `shouldSatisfy` hasPair "-e" "LOCALNET_ENV_FILE=/dfr/localnet/localnet.env"
-    withDir Fetch `shouldSatisfy` notElem "/s/localnet/run:/dfr/localnet:ro"
+    map withDir [Fetch, Packages] `shouldSatisfy` all (notElem "/s/localnet/run:/dfr/localnet:ro")
 
-  it "points phase 1's tools at the session's proxy, and phase 2's at nothing" $ do
+  it "points phase 1's tools at the session's proxy, and tells those of the later phases that there is no network" $ do
     argsOf Fetch `shouldSatisfy` hasPair "-e" ("HTTPS_PROXY=" <> T.unpack proxyUrl)
     argsOf Fetch `shouldSatisfy` hasPair "-e" ("https_proxy=" <> T.unpack proxyUrl)
-    argsOf Test `shouldSatisfy` (not . any (T.isInfixOf "PROXY=http" . T.pack))
+    map argsOf [Packages, Test] `shouldSatisfy` all (hasPair "-e" "CARGO_NET_OFFLINE=true")
+    map argsOf [Packages, Test] `shouldSatisfy` all (not . any (T.isInfixOf "PROXY=http" . T.pack))
 
   it "tells Node's own fetch to use the proxy in phase 1, so that corepack can download pnpm" $ do
     argsOf Fetch `shouldSatisfy` hasPair "-e" "NODE_USE_ENV_PROXY=1"

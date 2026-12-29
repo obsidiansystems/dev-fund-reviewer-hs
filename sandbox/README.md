@@ -16,12 +16,14 @@ All runs of one review share a *session*. A session has:
 - **An internal network.** It has no route out, and the host has no address on it.
 - **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to the approved package sources in `egress/approved-hosts.json` and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
 
-Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
+Each run is two containers from the same image, with a third between them when its packages take long to build. All run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
 1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy. Git reads the ssh addresses of GitHub as https there, the only protocol the proxy lets through. The container holds no account, so it gets public packages only.
 2. The second container builds, tests and runs with no network at all. A run of a Daml package's scripts that the model asks for starts a Canton sandbox in this container, which ends with it. Any other run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
 
-The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt. It builds no Haskell, and so nothing of this repository.
+The container between the two has no network either. It builds the packages that the first one downloaded, so that they and the project's own build each get the time of a whole step. What it leaves undone, the second container builds.
+
+The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt and Cabal. The packages of a Haskell project are built in the container between the two. The image has one GHC and no Stack, so a Haskell project that does not allow this GHC is left unverified, and one that has only the files of Stack gets no run.
 
 The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`. A Daml package that the review leaves out, such as one under `vendor`, is built there first when a package of the delivery takes its DAR, and is not tested.
 
@@ -48,7 +50,7 @@ Every command except `check` and `keygen` must be run as root. None of them rest
 
 ## Setting up a host from scratch
 
-The machine must be x86-64, since the bot and its images build for nothing else. Step 3 installs gVisor with `apt`, so the machine must run Debian or Ubuntu, or have gVisor's `runsc` already. Run these steps as root. The setup needs about 40 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
+The machine must be x86-64, since the bot and its images build for nothing else. Step 3 installs gVisor with `apt`, so the machine must run Debian or Ubuntu, or have gVisor's `runsc` already. Run these steps as root. The setup needs about 50 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
 
 1. Install Docker 26 or newer. Do not use the snap package.
 2. Install Nix. A new installation has flakes switched off, so add the line `experimental-features = nix-command flakes` to `/etc/nix/nix.conf`. Then install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. Take the commit that the Fund's workflows name in `REVIEWER_SHA`, since the service refuses the plans of any other. This provides `dfreview-host`, together with the settings and pins of that commit. To install another commit later, first remove this one from the profile (`nix profile remove`), since Nix refuses a second package with the same files.
@@ -113,7 +115,7 @@ The bot was built there with Nix. After every session but the one that was kille
 | What was tried | What came of it |
 |---|---|
 | `dfreview-host setup units`, `reap` and `check`, with the images there already | `reap` found nothing to remove, and `check` ended with `ready`. |
-| One run in each language but Daml, on public projects that belong to no milestone | The tests of Go (1), Python (762), Node.js with Yarn 4 (128), Rust (1,165) and Java with Maven (2) passed. The commands of Kotlin with Gradle and Scala with sbt exited 0. |
+| One run in each language but Daml and Haskell, on public projects that belong to no milestone | The tests of Go (1), Python (762), Node.js with Yarn 4 (128), Rust (1,165) and Java with Maven (2) passed. The commands of Kotlin with Gradle and Scala with sbt exited 0. |
 | Dry runs of issues 313 and 478 with the model off, for Daml, npm and pnpm | Of issue 313, the 100 tests of the Daml packages passed, npm built the website, and the tests of two npm projects passed (87 and 234). Of issue 478, 1,407 tests run by pnpm passed, the record says which package did not compile, and npm built two templates. |
 | A test phase, seen from inside | It ran on gVisor's kernel as user 1000, with no capability, no network, no Docker socket and no secret. It could not write to `/etc`, `/usr` or `/opt`, change a file's owner or mount a file system. |
 | The same phase, seen from the host | Its container ran under `runsc` in the slice, with a read-only root, no capability, no new privileges, 8 GiB of memory, 4 CPUs and 4,096 processes. The session's proxy ran as an unprivileged user, with 512 MiB of memory. |

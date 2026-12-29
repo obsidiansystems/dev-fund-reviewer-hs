@@ -1,10 +1,12 @@
 -- | The plan of a review's runs.
 --
--- Each run is two shell commands for two containers. Phase 1 clones the
+-- Each run is a shell command for each of its containers. Phase 1 clones the
 -- delivered commit, or makes an empty project for the package versions the
 -- delivery report claims, and downloads dependencies through the session's
--- proxy. Phase 2 builds and tests with no network. This module writes both
--- commands, from three kinds of pieces:
+-- proxy. Phase 2 builds and tests with no network. A step between them, with no
+-- network either, builds the packages that phase 1 downloaded, where the
+-- language's planner asks for it. This module writes these commands, from three
+-- kinds of pieces:
 --
 -- * the clone, which is the same for every run of a repository;
 -- * a 'LangPlan' from the planner of the repository's language
@@ -40,6 +42,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
+import Dfreview.Sandbox.Plan.Cabal (cabalPlan)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), afterBuild, chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, packageFolders, withDaml)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsRun)
@@ -49,7 +52,7 @@ import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
+import Dfreview.Sandbox.Project (ProjectFiles (..), cabalInRoot, damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (checkLocalnet, definesTarget, inPackage, localnetExports, templateCommand)
 import Dfreview.Text (more, plural, upTo)
@@ -119,20 +122,22 @@ emptyFolder = chain ["exec 2>&1", "mkdir -p /w/src", "cd /w/src"]
 fetchCommand :: Text -> LangPlan -> Text
 fetchCommand start plan = chain ([start] <> exports (langEnv plan) <> langFetch plan)
 
--- | The whole command of phase 2: go to the repository or the empty
--- project, put the held configuration files back, set up the toolchain and
--- what phase 1 downloaded, and run the given commands.
+-- | The whole command of phase 2, or of the step before it that builds the
+-- packages: go to the repository or the empty project, put the held
+-- configuration files back, set up the toolchain and what phase 1 downloaded,
+-- and run the given commands.
 testCommand :: LangPlan -> [Text] -> Text
 testCommand plan own =
   chain (["cd /w/src", "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"] <> exports (langEnv plan) <> langSetup plan <> own)
 
 -- | Every build of a repository's root that the review runs, each with
 -- a label that tells its run apart: the first of Node, Rust, Python and Go
--- that the root has, then Daml, then one JVM build.
+-- that the root has, then Daml, then Cabal, then one JVM build.
 ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
 ownPlans imageSdks target files =
   take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
     <> [(" (Daml)", damlPlan imageSdks files) | damlInRoot files]
+    <> [(" (Cabal)", cabalPlan) | cabalInRoot files]
     <> take 1 (concat [gradle, maven, sbt])
   where
     hasAny = any (`hasFile` files)
@@ -187,12 +192,12 @@ unbuilt limits imageSdks planned target files
   | any ofTarget planned = if null leftOut then Nothing else Just (T.intercalate "; " leftOut)
   | not (null own) =
       Just ("the review's limit of " <> plural (testPlannedRuns limits) "run" <> " was reached before any run of the repository")
-  | unlisted = Just ("GitHub did not list the folders of the repository, and its root holds no " <> kinds)
+  | unlisted = Just ("GitHub did not list the folders of the repository, and nothing found in its root is a " <> kinds)
   | otherwise = Just ("neither the root nor the folders of the repository hold a " <> kinds)
   where
     -- a planned run is named by its repository and commit, a refused one by its repository alone
     ofTarget run = plannedSha run == targetSha target && subjectOf target `T.isPrefixOf` plannedRepo run
-    kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+    kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt or Cabal"
     own = planRepo imageSdks target files
     paths = projectPaths files
     unlisted = isNothing paths
@@ -214,9 +219,9 @@ cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
 notCloned :: Text
 notCloned = "the repository or its commit is not one the test environment clones"
 
--- | One run: the two commands for a language plan and the commands to run
--- as the test. A plan that says why it is not run gives a run that is
--- skipped with that reason. No test commands gives a run that only
+-- | One run: the commands of its containers, for a language plan and the
+-- commands to run as the test. A plan that says why it is not run gives a run
+-- that is skipped with that reason. No test commands gives a run that only
 -- downloads the dependencies.
 plannedRun :: Target -> Text -> LangPlan -> Text -> [Text] -> PlannedRun
 plannedRun target subject plan shown own =
@@ -226,12 +231,15 @@ plannedRun target subject plan shown own =
     , plannedSha = targetSha target
     , plannedCommand = shown
     , plannedFetch = fetchCommand (cloneCommand (targetRepo target) (targetSha target)) plan
-    , plannedTest = if null own then "" else testCommand plan own
+    , plannedPackages = offline (langPackages plan)
+    , plannedTest = offline own
     , plannedSources = "source" : langSources plan
     , plannedLocalnet = Nothing
     , plannedRerun = Nothing
     , plannedSkip = langSkip plan
     }
+  where
+    offline commands = if null commands then "" else testCommand plan commands
 
 -- | The language plan that a template's command needs, or why the review
 -- does not run that command in the repository.
@@ -253,6 +261,10 @@ planFor imageSdks target files template args = case template of
   MavenTest -> needs ["pom.xml"] (mavenPlan files)
   GradleTest -> needs ["build.gradle", "build.gradle.kts"] (gradlePlan files)
   SbtTask -> needs ["build.sbt"] sbtPlan
+  CabalTest
+    | cabalInRoot files -> Right cabalPlan
+    | otherwise ->
+        Left "the review read no cabal.project and no .cabal file in the root of the repository, and it runs this command only there"
   MakeTarget -> case (filesOf "Makefile" files, args) of
     (Nothing, _) -> missing "Makefile"
     (Just makefile, [name])
@@ -346,6 +358,7 @@ packageRuns claimed =
       , plannedSha = ""
       , plannedCommand = langCommand plan
       , plannedFetch = fetchCommand emptyFolder plan
+      , plannedPackages = ""
       , plannedTest = testCommand plan (langTest plan)
       , plannedSources = langSources plan
       , plannedLocalnet = Nothing
@@ -390,6 +403,7 @@ planAll limits versions imageSdks filesAt plan =
             , plannedSha = maybe "" targetSha delivered
             , plannedCommand = fromRight "" (templateCommand (queuedTemplate run) (queuedArgs run))
             , plannedFetch = ""
+            , plannedPackages = ""
             , plannedTest = ""
             , plannedSources = []
             , plannedLocalnet = Nothing

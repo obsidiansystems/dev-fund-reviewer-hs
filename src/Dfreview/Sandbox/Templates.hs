@@ -25,6 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Sandbox.Localnet.Provision (localnetVariables)
+import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand)
 import Dfreview.Sandbox.Shell (argOk, shellQuote)
 import Dfreview.Types.Sandbox (RunTemplate (..))
@@ -58,6 +59,7 @@ templateCommand template args
       MavenTest -> maven
       GradleTest -> gradle
       SbtTask -> sbt
+      CabalTest -> cabal
       MakeTarget -> make
       RepoScript -> repoScript
   where
@@ -101,6 +103,12 @@ templateCommand template args
     sbt
       | not (null args) && all (matches sbtTask) args = Right ("sbt -batch -no-colors " <> T.unwords (map shellQuote args))
       | otherwise = Left "give one or more sbt tasks, such as run or core/test"
+    -- cabal: all packages of the project, or the targets that are named.
+    cabal = case args of
+      [] -> Right (targetsCommand "all")
+      _
+        | all (matches cabalTarget) args -> Right (targetsCommand (T.unwords (map shellQuote args)))
+        | otherwise -> Left "give packages or test suites of the project, such as ledger or ledger:spec, and no options"
     -- make: one target of the Makefile in the repository's root.
     make = case args of
       [target] | targetName target -> Right ("make " <> shellQuote target)
@@ -123,6 +131,12 @@ inPackage args command = case args of
 
 sbtTask :: Regex
 sbtTask = regex "^[A-Za-z][A-Za-z0-9_-]*(?:/[A-Za-z][A-Za-z0-9_-]*){0,2}$"
+
+-- | A target of Cabal: a package, by its name or its folder, a test suite, or
+-- both with a colon between them. No option matches, since one such as
+-- @--dry-run@ would leave the tests out and still succeed.
+cabalTarget :: Regex
+cabalTarget = regex "^[A-Za-z0-9.][A-Za-z0-9._/:-]*$"
 
 -- | Whether a word can be a make target the review runs: letters, digits,
 -- @_@, @.@ and @-@, not starting like an option.
@@ -199,6 +213,7 @@ describeTemplates =
     , "maven_test: `mvn -B -ntp -o <goals>`; phases or goals of the build."
     , "gradle_test: `gradle --offline --no-daemon --console=plain <tasks>`; tasks of the build."
     , "sbt_task: `sbt -batch -no-colors <tasks>`; tasks such as test, run or core/test."
+    , "cabal_test: `cabal test <targets>` after a build of the same targets; targets are packages or test suites of the project, or none for all."
     , "make_target: `make <target>`; one target that the Makefile in the repository's root defines, run after the build of a Node or a Daml project in the root."
     , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments, run after the same build."
     , "cargo_run, daml_script, sbt_task, make_target and repo_script are for the other build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."

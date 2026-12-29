@@ -72,6 +72,7 @@ data RunTemplate
   | MavenTest
   | GradleTest
   | SbtTask
+  | CabalTest
   | MakeTarget
   | RepoScript
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
@@ -143,7 +144,7 @@ data Rerun
 instance ToJSON Rerun
 instance FromJSON Rerun
 
--- | One run as the host planned it: two shell commands for two containers.
+-- | One run as the host planned it: a shell command for each of its containers.
 data PlannedRun = PlannedRun
   { plannedId :: Text
   , plannedRepo :: Text
@@ -153,6 +154,9 @@ data PlannedRun = PlannedRun
   , plannedFetch :: Text
   -- ^ Phase 1, through the proxy: clone at the commit, or make an empty
   -- project, and download dependencies without running their scripts.
+  , plannedPackages :: Text
+  -- ^ Between the phases, with no route out and in a step of its own: build
+  -- the packages that phase 1 downloaded. Empty when phase 2 does that.
   , plannedTest :: Text
   -- ^ Phase 2, with no route out: build and test.
   , plannedSources :: [Text]

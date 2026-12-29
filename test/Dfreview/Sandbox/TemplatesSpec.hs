@@ -4,6 +4,7 @@ module Dfreview.Sandbox.TemplatesSpec (spec) where
 
 import Data.Text qualified as T
 import Dfreview.Json (enumWord)
+import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand)
 import Dfreview.Sandbox.Templates
 import Dfreview.Types.Sandbox (RunTemplate (..))
@@ -30,6 +31,12 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
 
   it "runs pytest with the verbosity the counters read" $
     templateCommand Pytest ["tests/"] `shouldBe` Right "python -m pytest -rs 'tests/' --verbosity=0"
+
+  it "tests all packages of a Cabal project, or the named packages and suites, and takes neither an option nor a word that the shell reads" $ do
+    templateCommand CabalTest [] `shouldBe` Right (targetsCommand "all")
+    templateCommand CabalTest ["ledger", "./core", "api:spec"] `shouldBe` Right (targetsCommand "'ledger' './core' 'api:spec'")
+    templateCommand CabalTest ["ledger", "--dry-run"] `shouldSatisfy` isLeft
+    templateCommand CabalTest ["$(id)"] `shouldSatisfy` isLeft
 
   it "describes every template, each in a line that starts with its name" $ do
     let described name = any (T.isPrefixOf (name <> ": ")) (T.lines describeTemplates)

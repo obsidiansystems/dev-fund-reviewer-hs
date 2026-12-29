@@ -33,7 +33,7 @@ import Dfreview.Sandbox.Shell (shellQuote)
 -- the delivery report claims on its registry.
 data LangPlan = LangPlan
   { langEnv :: [(Text, Text)]
-  -- ^ Variables exported in both phases. A value is written into the shell
+  -- ^ Variables exported in every phase. A value is written into the shell
   -- command as it stands, so it may refer to @$PATH@; planners put only
   -- fixed text and checked names here.
   , langSources :: [Text]
@@ -42,9 +42,13 @@ data LangPlan = LangPlan
   , langFetch :: [Text]
   -- ^ Phase 1, in the cloned repository or the empty project, and through
   -- the proxy: the commands that download dependencies.
+  , langPackages :: [Text]
+  -- ^ Between the phases, offline and in a step of its own: the build of what
+  -- phase 1 downloaded, when it can take most of the time that a step has.
+  -- Phase 2 goes on from what it leaves, also when it failed.
   , langSetup :: [Text]
-  -- ^ Phase 2, offline, before the project's own commands: for example the
-  -- install of what phase 1 downloaded.
+  -- ^ The start of phase 2, and of the step that builds the packages, offline:
+  -- for example the install of what phase 1 downloaded.
   , langBuild :: Text
   -- ^ The project's own build, which a script of the repository may need to
   -- find done. Empty when the project has none, or when its tools build what
@@ -62,7 +66,18 @@ data LangPlan = LangPlan
 
 -- | A plan that does nothing, to be filled in field by field.
 emptyPlan :: LangPlan
-emptyPlan = LangPlan{langEnv = [], langSources = [], langFetch = [], langSetup = [], langBuild = "", langTest = [], langCommand = "", langSkip = Nothing}
+emptyPlan =
+  LangPlan
+    { langEnv = []
+    , langSources = []
+    , langFetch = []
+    , langPackages = []
+    , langSetup = []
+    , langBuild = ""
+    , langTest = []
+    , langCommand = ""
+    , langSkip = Nothing
+    }
 
 -- | Join commands so that each runs only if the one before it succeeded.
 chain :: [Text] -> Text

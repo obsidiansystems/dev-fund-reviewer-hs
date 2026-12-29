@@ -4,7 +4,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 
 ## Changes in behaviour
 
-- **A delivery that does not compile now fails its run** (`Sandbox.Output.classify`). Compiler errors are recognised by pattern for Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python. A project that needs a newer toolchain than the image has stays "unverified". A Node build step's exit code is read from a marker line, because the tests run after a failed build. Check the patterns against real logs.
+- **A delivery that does not compile now fails its run** (`Sandbox.Output.classify`). Compiler errors are recognised by pattern for Rust, TypeScript, Java, Kotlin, Scala, Go, Daml, Haskell and Python. A project that needs a newer toolchain than the image has, or a C library that it lacks, stays "unverified". The exit code of a Node or Cabal build step is read from a marker line, because the tests run after a failed build. Check the patterns against real logs.
 - **The champion gate's order of rules** (`Gates.Champion.decide`). A comment by the champion after the report is now considered before a board move by someone else raises a flag, as the module's documentation always said. The move that gets credit is the one that began the milestone's current stay in the endorsed columns (`entryMove`).
 - **The vote gate's extra conditions** (`Gates.Vote.conditionHolds`). `opened_before_delivery_report` and `open_on_proposal_pr` were listed in `config/gates.yml` but never evaluated; they now are. An unknown condition name makes the gate "unknown" instead of being ignored.
 - **Delivered repositories** (`Checks.Repos.deliveredRepos`). Only links into code count now, and never the Fund's own repository. Before, a link to some other project's issue made that project a delivered repository. When none of these is the delivery, a link to a site on GitHub Pages stands for the repository that publishes it, if its owner or the issue's title ties that repository to the grant.
@@ -30,7 +30,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 
 ## The sandbox planner rewrite
 
-`Sandbox.Plan` and every planner in `Sandbox/Plan/` were rewritten. Planners now return a `LangPlan` of command lists, and `Sandbox.Plan` assembles the two shell commands in one place. Things to check:
+`Sandbox.Plan` and every planner in `Sandbox/Plan/` were rewritten. Planners now return a `LangPlan` of command lists, and `Sandbox.Plan` assembles the shell commands of a run in one place. Things to check:
 
 - **Bugs the old code had**, each now fixed: phase 2 never `cd`'d into `/w/src`; the configuration files listed in `heldFiles` were restored in phase 2 but never moved aside in phase 1; the Daml plan never set `DPM_HOME` or the SDK's `PATH`, and never ran `dpm install` for another SDK; Gradle's fetch-only run would fail because no init script allowed an empty test filter; Gradle and sbt were never told about the proxy; Yarn and corepack shims were put on the `PATH` before they existed; a queued run took the first language's fetch even when its template was for another language; the comment showed a mangled command; the Python plan pip-installed every declared dependency at the top level; and a Rust toolchain pin's components and targets were read and then ignored.
 - **TOML is now parsed with `toml-parser`** (`Dfreview.Toml`), and `multi-package.yaml` with `yaml`, instead of with hand-written readers. `toolchainPin` refuses any `[toolchain]` key other than channel, components, targets and profile, so `path` is still refused.
@@ -38,7 +38,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **The Daml SDK list** now comes from `sandbox/images.json` (`pinnedDamlSdks`) instead of being assumed.
 - **A plan can now skip a run with a reason** (`plannedSkip`), for example Daml SDK 2. A run with no test command stops after phase 1 and passes if the download worked; its line in the comment says that nothing was built or tested, and why.
 
-The commands are tested as text. Plans for every language have also run in containers on a test machine and on Obsidian's test host.
+The commands are tested as text. Plans for every language have also run in containers on a test machine, and for every one but Haskell on Obsidian's test host.
 
 ## The host commands
 

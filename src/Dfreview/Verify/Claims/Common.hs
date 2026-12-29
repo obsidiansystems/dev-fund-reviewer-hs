@@ -174,8 +174,10 @@ hasLog :: RunRecord -> Bool
 hasLog = isJust . recordLog
 
 -- | Whether a command is one whose exit 0 alone shows that the code builds.
+-- The review's own run of a Cabal project goes on to the tests whatever the
+-- build did, but it does not pass when the build failed.
 buildCommand :: Text -> Bool
-buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "dpm build"] || plain `elem` nodeBuilds
+buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "dpm build", "cabal build"] || plain `elem` nodeBuilds
   where
     afterExport = case T.stripPrefix "export " command of
       Just rest -> case T.breakOn " && " rest of

@@ -6,9 +6,9 @@
 -- delivered code itself is at fault: its tests failed, or it did not
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
--- limit, a full disk or @\/tmp@, a tool or a toolchain version the image
--- lacks, a DAR the repository does not hold, a Canton sandbox of the run's
--- own that did not start or stopped answering, or a node, a fresh ledger,
+-- limit, a full disk or @\/tmp@, a tool, a toolchain version or a C library
+-- the image lacks, a DAR the repository does not hold, a Canton sandbox of the
+-- run's own that did not start or stopped answering, or a node, a fresh ledger,
 -- Docker, a browser, credentials, the network or another service that the
 -- run or each of its failed tests needed ("Dfreview.Sandbox.Output.Needs").
 -- So is a run that ended well when Cargo left a published crate out of its
@@ -29,6 +29,7 @@ module Dfreview.Sandbox.Output
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Char (isSpace)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text (Text)
@@ -68,7 +69,8 @@ data PhaseOutcome = PhaseOutcome
   deriving stock (Eq, Show)
 
 -- | The lines a run's harness printed, docker's hint to its help, npm's
--- pointer to its own log and those of 'mavenPointer', which never count as a
+-- pointer to its own log, those of 'mavenPointer', and Cabal's heading with
+-- the number of the error that stands below it, which never count as a
 -- failure.
 noise :: Text -> Bool
 noise line =
@@ -76,6 +78,7 @@ noise line =
     || T.isPrefixOf "SHA=" line
     || T.isInfixOf "'docker run --help'" line
     || T.isPrefixOf "npm error A complete log of this run" line
+    || T.isPrefixOf "Error: [Cabal-" line
     || matches mavenPointer line
     || T.all isSpace line
 
@@ -123,18 +126,21 @@ summaryLine =
     \|BUILD FAILED in |\\[error\\] Total time: |➤ YN0000: (?:┌|└|· Failed with errors) )"
 
 -- | The first line where a compiler rejects the project's own source:
--- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python. It names the
--- crate, or the package of a workspace, that the line is about, when the log
--- does. A Daml error is a block of fields, so its words are those after
--- @Message:@, up to the next block or to damlc's own line. Of a crate it
--- also names the target, such as a test, when that is not the library.
+-- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml, Haskell and Python. It
+-- names the crate, or the package of a workspace, that the line is about,
+-- when the log does. A Daml error is a block of fields, so its words are those
+-- after @Message:@, up to the next block or to damlc's own line. Of a crate it
+-- also names the target, such as a test, when that is not the library. The logs
+-- of dependencies that did not build, which Cabal prints last, are not read.
 compileError :: Text -> Maybe Text
-compileError logText = case fromError (damlError : jvmErrors <> patterns) (filter (not . noise) (linesOf logText)) of
+compileError logText = case fromError (damlError : ghcError : jvmErrors <> patterns) (filter (not . noise) ownLines) of
   line : rest
     | matches damlError line -> Just (messageOf rest)
+    | matches ghcError line -> Just (ghcMessage logText line rest)
     | otherwise -> Just (inPackage line rest)
   [] -> Nothing
   where
+    ownLines = takeWhile (not . T.isPrefixOf "Build log (") (linesOf logText)
     messageOf = T.strip . snd . T.breakOnEnd "Message:" . T.unwords . map T.strip . takeWhile (not . afterMessage)
     afterMessage line = any (`T.isPrefixOf` line) ["File: ", "damlc: "]
     -- the first package named after the line; a line that pnpm printed with
@@ -161,6 +167,27 @@ jvmErrors =
   [ regex "\\.(?:java|kt|scala):\\[\\d+,\\d+\\] (?!\\([a-z]+\\) )"
   , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )(?!.* \\[\\w+\\]$)"
   ]
+
+-- | GHC's line with the place and the code of an error.
+ghcError :: Regex
+ghcError = regex "^\\S+: error: \\[GHC-\\d+\\]"
+
+-- | An error of GHC, given the whole log, the error's line and those after it.
+-- A line that ends with the code has the error's words below it. Cabal names the
+-- packages that it did not build at its end, after the errors of them all and
+-- the logs of dependencies, so the error's package is known, and named, only
+-- when it is the only one in the whole log.
+ghcMessage :: Text -> Text -> [Text] -> Text
+ghcMessage logText line rest = package <> T.unwords (line : [T.strip below | "]" `T.isSuffixOf` line, below <- take 1 rest])
+  where
+    package = case nubOrd (concat (allCaptures notBuiltPackage logText)) of
+      [name] -> "in " <> name <> ", "
+      _ -> ""
+
+-- | The package that Cabal says it did not build, or not in one of its parts,
+-- as in @Failed to build test:spec from ledger-0.1.0.0.@
+notBuiltPackage :: Regex
+notBuiltPackage = regex "^Failed to build (?:\\S+ from )?(\\S*[^\\s.])"
 
 -- | The package that did not compile: the crate, which cargo names after the
 -- compiler's errors, or the package of a workspace whose script failed, which
@@ -193,6 +220,24 @@ damlError = regex "^\\s*Severity:\\s+DsError\\b"
 -- as well as newer.
 sdkMissing :: Text -> Maybe Text
 sdkMissing = firstError [regex "SDK_NOT_INSTALLED", regexI "sdk version \\S+ is not installed"] . linesOf
+
+-- | A line that says a Haskell project needs another GHC than the image's:
+-- the project names one, it or a dependency does not allow the version of
+-- @base@ that comes with this one, and Cabal installs no other, or its code
+-- turns on an extension that this one does not know.
+otherGhc :: Text -> Maybe Text
+otherGhc = firstError patterns . linesOf
+  where
+    patterns =
+      [ regex "^Cannot find the program 'ghc'"
+      , regex "rejecting: .*\\bbase(?:-|==)[\\d.]+/installed-"
+      , regex "^\\s*Unsupported extension: [A-Z]"
+      ]
+
+-- | A line that says a C library of a Haskell package is not in the image:
+-- one that Cabal looks for itself, or by @pkg-config@.
+cLibraryMissing :: Text -> Maybe Text
+cLibraryMissing = firstError [regex "^\\* Missing \\(or bad\\) C librar", regex "\\(conflict: pkg-config package "] . linesOf
 
 -- | The DAR a Daml package is built against that is not there. A project
 -- often fetches such files with a step of its own, which the review does
@@ -262,8 +307,8 @@ warning = matches (regexI "^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
 
 -- | What a project's build step printed, when it did not exit 0: the lines
 -- up to the one with its exit code, which the planned command prints between
--- the build and the tests (see "Dfreview.Sandbox.Plan.Node"). The tests run
--- whatever the build did, so the command's own exit code does not show a
+-- the build and the tests ('Dfreview.Sandbox.Plan.Common.buildThen'). The tests
+-- run whatever the build did, so the command's own exit code does not show a
 -- failed build, and a later line with a 0, which the tests can print, takes
 -- nothing back. The log is read as the container wrote it: 'clean' would
 -- take the words' first bracket for the end of a colour code that the build
@@ -514,12 +559,13 @@ noSpaceInTmp line = "no space left on device" `T.isInfixOf` T.toLower line && ma
 tmpPath :: Regex
 tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
--- | The result of a phase that failed for its memory, for a Daml SDK or a
--- newer toolchain that the image does not have, for a DAR that the
--- repository does not hold, or for delivered code that does not compile, by
--- the line of the compiler's error that the given function finds in the log.
--- Docker's word on the memory comes first and a tool's own comes last: a log
--- can say anything, so its words on memory excuse no compiler's error.
+-- | The result of a phase that failed for its memory, for a Daml SDK, a newer
+-- toolchain, another GHC or a C library that the image does not have, for a
+-- DAR that the repository does not hold, or for delivered code that does not
+-- compile, by the line of the compiler's error that the given function finds
+-- in the log. Docker's word on the memory comes first and a tool's own comes
+-- last: a log can say anything, so its words on memory excuse no compiler's
+-- error.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
@@ -528,6 +574,10 @@ memoryOrCompiler phase compilerError outcome
       Just (Unverified, "the test environment does not have a Daml SDK that the project pins: " <> quoted line)
   | Just line <- toolchainTooOld logText =
       Just (Unverified, "the project needs a newer toolchain than the test environment has: " <> quoted line)
+  | Just line <- otherGhc logText =
+      Just (Unverified, "the project needs another version of the Haskell compiler than the test environment has: " <> quoted line)
+  | Just line <- cLibraryMissing logText =
+      Just (Unverified, "the project needs a C library that the test environment does not have: " <> quoted line)
   | Just dar <- missingDar logText =
       Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository" <> mayFetch dar)
   | Just line <- compilerError logText =

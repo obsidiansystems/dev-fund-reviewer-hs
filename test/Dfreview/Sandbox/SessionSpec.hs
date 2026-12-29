@@ -13,7 +13,7 @@ import Control.Monad (forM_, when)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
-import Data.List (isPrefixOf, isSuffixOf, (\\))
+import Data.List (isPrefixOf, isSuffixOf, tails, (\\))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -33,7 +33,7 @@ import Dfreview.Sandbox.PlanSpec (limits)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession, sessionEnd)
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.Environment (getEnv)
 import System.FilePath (takeDirectory, (</>))
@@ -66,6 +66,33 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     map recordNetwork records `shouldBe` [PackageSources, Offline]
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
+
+  it "builds the packages of a run in a step between its phases, with no network, keeps its output in the log, and runs phase 2 whatever became of it" $ \dir -> do
+    let withPackages = (planned "a1" Nothing){plannedPackages = "cabal build all --only-dependencies"}
+        networksOf calls = [network | "docker" : "run" : rest <- calls, "--network" : network : _ <- tails rest]
+    (records, calls) <- session dir [container "-a1-packages" (answer 1 "• Failed to build lens-5.3")] [withPackages]
+    map recordStatus records `shouldBe` [Pass]
+    started calls `shouldBe` ["a1-fetch", "a1-packages", "a1-test"]
+    drop 1 (networksOf calls) `shouldBe` ["none", "none"]
+    started (filter (elem "cabal build all --only-dependencies") calls) `shouldBe` ["a1-packages"]
+    logged <- BS.readFile (dir </> "logs" </> "a1.log")
+    TE.decodeUtf8 logged `shouldSatisfy` T.isInfixOf "\n• Failed to build lens-5.3\n"
+    map (fmap logBytes . recordLog) records `shouldBe` [Just (BS.length logged)]
+    leftOver calls `shouldBe` []
+    (fetchFailed, callsAfter) <- session dir [container "-a1-fetch" (answer 101 cargoFetchFailed)] [withPackages]
+    started callsAfter `shouldBe` ["a1-fetch"]
+    map recordExit fetchFailed `shouldBe` [Just 101]
+
+  it "says in a run's log that the build of its packages reached its time limit, or why it did not start" $ \dir -> do
+    let withPackages ident = (planned ident Nothing){plannedPackages = "cabal build all --only-dependencies"}
+        refused = "docker: Error response from daemon: no space left on device"
+        logOf run = TE.decodeUtf8 <$> BS.readFile (dir </> "logs" </> run <> ".log")
+    (records, _) <- session dir [container "-a1-packages" (answer 124 "Building lens-5.3"), container "-a2-packages" (answer 125 refused), inspected "-a2-packages" (answer 1 "")] [withPackages "a1", withPackages "a2"]
+    map recordStatus records `shouldBe` [Pass, Pass]
+    stopped <- logOf "a1"
+    stopped `shouldSatisfy` T.isInfixOf "\nBuilding lens-5.3\n[dfreview] the build of the packages reached its time limit\n"
+    unbuilt <- logOf "a2"
+    unbuilt `shouldSatisfy` T.isInfixOf ("\n[dfreview] the packages were not built in a step of their own: docker could not start its container: " <> refused <> "\n")
 
   it "starts no phase 2 of a run with no test command, and passes it with the network of its fetch" $ \dir -> do
     (records, calls) <- session dir [] [(planned "a1" Nothing){plannedTest = ""}]
@@ -554,6 +581,7 @@ planned ident localnet =
     , plannedSha = "0123456789abcdef0123456789abcdef01234567"
     , plannedCommand = "cargo test"
     , plannedFetch = "cargo fetch"
+    , plannedPackages = ""
     , plannedTest = "cargo test --offline --workspace -- --show-output"
     , plannedSources = ["source", "rust"]
     , plannedLocalnet = localnet

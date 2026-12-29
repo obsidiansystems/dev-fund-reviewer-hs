@@ -135,6 +135,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine "Missing optional dependency 'tables'.\nTraceback (most recent call last):\n  File \"pay.py\", line 3, in <module>\nKeyError: 'amount'"
       `shouldBe` "KeyError: 'amount'"
 
+  it "quotes the words of Cabal's error, not the heading with its number" $
+    failLine "Error: [Cabal-7107]\nCould not resolve dependencies:\n[__0] next goal: ledger (user goal)\nAfter searching the rest of the dependency tree exhaustively, these were the goals I've had most trouble fulfilling: ledger"
+      `shouldBe` "After searching the rest of the dependency tree exhaustively, these were the goals I've had most trouble fulfilling: ledger"
+
   it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
     let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
         surefire version = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:" <> version <> ":test (default-test) on project b: There are test failures."
@@ -231,6 +235,23 @@ spec = describe "Dfreview.Sandbox.Output" $ do
           ]
     fetchFailed (refusedJdk "[21,22)") "[ERROR] Detected JDK is version 17.0.20-1 which is not in the allowed range [21,22)."
     forM_ quotedWhole $ \line -> fetchFailed line line
+
+  it "says that a Haskell project needs another compiler or a C library than the test environment has, also when only the build finds that out" $ do
+    let otherGhc = "the project needs another version of the Haskell compiler than the test environment has: "
+        cLibrary = "the project needs a C library that the test environment does not have: "
+        missing = "* Missing (or bad) C libraries: sodium, secp256k1"
+    forM_
+      [ (otherGhc, "[__1] rejecting: base-4.20.2.0/installed-4b98 (conflict: ledger => base<4.19)")
+      , (otherGhc, "[__2] rejecting: codec-1.2.0 (conflict: base==4.20.2.0/installed-4b98, codec => base<4.19)")
+      , (otherGhc, "Cannot find the program 'ghc'. User-specified path 'ghc-9.6.7' does not refer to an executable and the program is not on the system path.")
+      , (cLibrary, "[__0] rejecting: ledger-0.1.0.0 (conflict: pkg-config package libsodium-any, not found in the pkg-config database)")
+      ]
+      $ \(why, line) ->
+        classify Offline (phase 1 ("Resolving dependencies...\nError: [Cabal-7107]\n" <> line)) Nothing `shouldBe` (Unverified, why <> line)
+    classify Offline (phase 0 "ok") (Just (phase 0 ("Error: [Cabal-4345]\nMissing dependencies on foreign libraries:\n" <> missing <> "\n[dfreview] build exited 1\nNo tests to run for all the packages in the project")))
+      `shouldBe` (Unverified, cLibrary <> missing)
+    classify Offline (phase 0 "ok") (Just (phase 1 "src/Lib.hs:1:14: error: [GHC-46537]\n    Unsupported extension: MultilineStrings"))
+      `shouldBe` (Unverified, otherGhc <> "Unsupported extension: MultilineStrings")
 
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
     let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
@@ -388,6 +409,24 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       -- npm goes on with the other packages after one that failed
       ended 1 "npm error workspace acme-docs@1.0.3\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\nnpm error workspace acme-sdk@1.0.3"
         `shouldBe` (Fail, "the delivered code did not compile: in acme-sdk@1.0.3, src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
+
+    it "quotes GHC's error with the words below its line, if they stand there, and names the package when it is the only one that Cabal did not build" $ do
+      let place = "src/Lib.hs:4:12: error: [GHC-83865]"
+          mismatch = "• Couldn't match expected type ‘Int’ with actual type ‘[Char]’"
+          rejected notBuilt = ended 1 (T.unlines ([place, "    " <> mismatch, "    • In the expression: \"two\" ++ x", "", "Error: [Cabal-7125]"] <> notBuilt))
+          failing package = (Fail, "the delivered code did not compile: " <> package <> place <> " " <> mismatch)
+      rejected ["Failed to build ledger-0.1.0.0 (which is required by test:spec from ledger-0.1.0.0)."] `shouldBe` failing "in ledger-0.1.0.0, "
+      rejected ["Failed to build test:spec from ledger-0.1.0.0.", "Failed to build exe:node from ledger-0.1.0.0."] `shouldBe` failing "in ledger-0.1.0.0, "
+      rejected ["Failed to build ledger-0.1.0.0.", "Failed to build codec-0.1.0.0."] `shouldBe` failing ""
+      -- a dependency did not build either, and Cabal prints its log before it names the package of the error
+      ended 1 (T.unlines [place, "    " <> mismatch, "", "Failed to build codec-1.2.0.", "Build log (", "/w/home/.cabal/logs/ghc-9.10.3/codec-1.2.0-4b98.log", "):", "src/Codec.hs:9:1: error: [GHC-88464] Variable not in scope: tripel", "Error: [Cabal-7125]", "Failed to build codec-1.2.0 (which is required by api-0.1.0.0). See the build log above for details.", "Failed to build ledger-0.1.0.0."])
+        `shouldBe` failing ""
+      ended 1 "app/Main.hs:3:8: error: [GHC-88464] Variable not in scope: tripel\n  |\n3 | main = tripel"
+        `shouldBe` (Fail, "the delivered code did not compile: app/Main.hs:3:8: error: [GHC-88464] Variable not in scope: tripel")
+
+    it "does not take GHC's error in the log of a dependency that Cabal did not build for the delivered code's" $
+      ended 1 "Failed to build codec-1.2.0.\nBuild log (\n/w/home/.cabal/logs/ghc-9.10.3/codec-1.2.0-4b98.log\n):\nsrc/Codec.hs:4:12: error: [GHC-88464] Variable not in scope: tripel\n\nError: [Cabal-7125]\nFailed to build codec-1.2.0 (which is required by ledger-0.1.0.0). See the build log above for details."
+        `shouldBe` (Unverified, "the run's command did not end cleanly: Failed to build codec-1.2.0 (which is required by ledger-0.1.0.0). See the build log above for details.")
 
     it "does not blame the delivery for a toolchain the image lacks" $ do
       let (status, why) = ended 101 "error: package `demo v0.1.0` cannot be built because it requires rustc 1.99 or newer\nerror[E0658]: use of unstable library feature"

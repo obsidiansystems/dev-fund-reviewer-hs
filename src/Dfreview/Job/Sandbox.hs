@@ -62,11 +62,11 @@ planOf start checks queued =
 -- of its root and those in its folders that GitHub's list of its paths
 -- shows ('Dfreview.Sandbox.Project.folderFiles'), then the ones its Daml
 -- packages keep in their own folders. No file is asked for that the list
--- does not show. When GitHub gives no whole list, only the root's files and
--- those of the packages its @multi-package.yaml@ lists are read. A file
--- GitHub does not have is simply absent; any other failed read is an error
--- the target's record names. Last come, step by step, the packages whose DARs
--- the others take ('neededPackages').
+-- does not show. When GitHub gives no whole list, only the root's
+-- 'wantedFiles' and those of the packages its @multi-package.yaml@ lists are
+-- read. A file GitHub does not have is simply absent; any other failed read is
+-- an error the target's record names. Last come, step by step, the packages
+-- whose DARs the others take ('neededPackages').
 filesAt :: GitHub -> Target -> IO (Either Text ProjectFiles)
 filesAt gh target = do
   answer <- getTree gh (targetRepo target) (targetSha target)

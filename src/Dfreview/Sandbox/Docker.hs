@@ -1,7 +1,8 @@
 -- | The docker command line of one run, and the networks a session makes.
--- Both phases of a run are unprivileged containers under the gVisor
--- runtime. Phase 1 reaches the internet only through the session's proxy.
--- Phase 2 has no network at all, unless it runs on the review's LocalNet.
+-- Each phase of a run is an unprivileged container under the gVisor runtime.
+-- Phase 1 reaches the internet only through the session's proxy. The build of
+-- the packages, where a run has one, has no network at all, and phase 2 has
+-- none either, unless it runs on the review's LocalNet.
 module Dfreview.Sandbox.Docker
   ( Phase (..)
   , phaseName
@@ -54,14 +55,16 @@ import System.Posix.Signals (sigKILL, signalProcess)
 import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
--- | The two containers of one run.
-data Phase = Fetch | Test
+-- | The containers of one run: phase 1, then for some plans the build of the
+-- packages that it downloaded, then phase 2.
+data Phase = Fetch | Packages | Test
   deriving stock (Eq, Show)
 
 -- | The phase as container names and labels spell it.
 phaseName :: Phase -> Text
 phaseName = \case
   Fetch -> "fetch"
+  Packages -> "packages"
   Test -> "test"
 
 -- | The networks one run uses. Phase 1 fetches on the session's network,
@@ -108,9 +111,10 @@ tmpFree = "printf '\\n[dfreview] /tmp has %s free\\n' \"$(/bin/stat -f -c '%a of
 phaseCommand :: Text -> Phase -> Text
 phaseCommand command phase = case phase of
   Fetch -> command
+  Packages -> command
   Test -> command <> "; dfr_exit=$?; " <> tmpFree <> "; exit $dfr_exit"
 
--- | The environment variables that are the same in both phases.
+-- | The environment variables that are the same in every phase.
 commonEnv :: [(Text, Text)]
 commonEnv =
   [ ("HOME", "/w/home")
@@ -132,7 +136,7 @@ commonEnv =
 -- at the session's proxy; a tool that ignores them fails to connect, since
 -- the network has no other route out. The proxy lets only https through, so
 -- git reads GitHub's ssh addresses, by which a project may name a public
--- package, as https. In phase 2 they tell the tools that there is no
+-- package, as https. After phase 1 they tell the tools that there is no
 -- network.
 envOf :: Text -> Phase -> [(Text, Text)]
 envOf proxyUrl phase = commonEnv <> proxyVars
@@ -158,7 +162,7 @@ envOf proxyUrl phase = commonEnv <> proxyVars
         , -- cargo's own git library reads none of the five variables above, so cargo fetches with git
           ("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
         ]
-      Test -> [("COREPACK_ENABLE_NETWORK", "0"), ("CARGO_NET_OFFLINE", "true"), ("npm_config_offline", "true")]
+      _ -> [("COREPACK_ENABLE_NETWORK", "0"), ("CARGO_NET_OFFLINE", "true"), ("npm_config_offline", "true")]
 
 -- | One phase's container.
 data Container = Container
@@ -196,7 +200,9 @@ containerArgs limits container =
     , ["--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=" <> show (containerTmpGiB limits) <> "g,mode=1777"]
     , ["--memory", show (containerMemoryGiB limits) <> "g"]
     , ["--memory-swap", show (containerMemoryGiB limits) <> "g"]
-    , ["--cpus", show (containerCpus limits)]
+    , ["--cpus", cpus]
+    , -- for a tool that would start as many jobs as the machine has processors
+      ["-e", "DFR_CPUS=" <> cpus]
     , ["--pids-limit", show (containerPids limits)]
     , ["-v", containerDir container <> ":/w", "-w", "/w"]
     , concat [["-v", dir <> ":/dfr/localnet:ro", "-e", "LOCALNET_ENV_FILE=/dfr/localnet/localnet.env"] | Just dir <- [localnetDir]]
@@ -204,19 +210,18 @@ containerArgs limits container =
     , [T.unpack (containerImage container), "sh", "-c", T.unpack (containerCommand container)]
     ]
   where
+    cpus = show (containerCpus limits)
     phase = containerPhase container
     network = containerNetwork container
     networkArg = case phase of
       Fetch -> T.unpack (networkFetch network)
-      Test
-        | T.null (networkTest network) -> "none"
-        | otherwise -> T.unpack (networkTest network)
-    hosts = case phase of
-      Fetch -> []
-      Test -> networkHosts network
-    localnetDir = case phase of
-      Fetch -> Nothing
-      Test -> networkLocalnetDir network
+      Packages -> "none"
+      Test -> if T.null localnet then "none" else T.unpack localnet
+    localnet = networkTest network
+    -- only phase 2 reaches a LocalNet
+    (hosts, localnetDir)
+      | phase == Test = (networkHosts network, networkLocalnetDir network)
+      | otherwise = ([], Nothing)
 
 -- | One internal network of a session.
 data InternalNetwork = InternalNetwork

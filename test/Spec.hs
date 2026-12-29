@@ -122,6 +122,7 @@ import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
 import Dfreview.Sandbox.LocalnetSpec qualified
 import Dfreview.Sandbox.NamesSpec qualified
+import Dfreview.Sandbox.Output.Counts.CabalSpec qualified
 import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.Output.NeedsSpec qualified
 import Dfreview.Sandbox.Output.Reports.CommonSpec qualified
@@ -131,6 +132,7 @@ import Dfreview.Sandbox.Output.Reports.JvmSpec qualified
 import Dfreview.Sandbox.Output.Reports.NodeTestSpec qualified
 import Dfreview.Sandbox.Output.ReportsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
+import Dfreview.Sandbox.Plan.CabalSpec qualified
 import Dfreview.Sandbox.Plan.DamlNeededSpec qualified
 import Dfreview.Sandbox.Plan.DamlScriptSpec qualified
 import Dfreview.Sandbox.Plan.DamlShimSpec qualified
@@ -304,6 +306,7 @@ main = hspec $ do
   Dfreview.Sandbox.Localnet.ProvisionSpec.spec
   Dfreview.Sandbox.Localnet.TreeSpec.spec
   Dfreview.Sandbox.NamesSpec.spec
+  Dfreview.Sandbox.Output.Counts.CabalSpec.spec
   Dfreview.Sandbox.Output.CountsSpec.spec
   Dfreview.Sandbox.Output.NeedsSpec.spec
   Dfreview.Sandbox.Output.Reports.CommonSpec.spec
@@ -313,6 +316,7 @@ main = hspec $ do
   Dfreview.Sandbox.Output.Reports.NodeTestSpec.spec
   Dfreview.Sandbox.Output.ReportsSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
+  Dfreview.Sandbox.Plan.CabalSpec.spec
   Dfreview.Sandbox.Plan.DamlNeededSpec.spec
   Dfreview.Sandbox.Plan.DamlScriptSpec.spec
   Dfreview.Sandbox.Plan.DamlShimSpec.spec
