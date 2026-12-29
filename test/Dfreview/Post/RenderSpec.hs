@@ -637,6 +637,16 @@ spec = do
       linkedBody (T.unwords others)
         `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
+    it "counts the linked pull requests of repositories that are neither delivered nor linked as code, each once, and names the repositories" $ do
+      let linkedBody said = delivering [report said] [target] []
+      linkedBody "Delivered in https://github.com/other/wallet/pull/7."
+        `shouldSatisfy` T.isInfixOf " · Also linked: 1 pull request of `other/wallet`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/other/wallet/pull/7 https://github.com/Other/wallet/pull/7/files https://github.com/other/wallet/pull/8 https://github.com/other/node/pull/7"
+        `shouldSatisfy` T.isInfixOf " · Also linked: 3 pull requests of `other/wallet` and `other/node`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/other/toolkit https://github.com/other/toolkit/pull/1 https://github.com/other/node/pull/7"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Also linked: 1 pull request of `other/node`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/acme/sdk/pull/1 https://github.com/canton-foundation/canton-dev-fund/pull/2" `shouldSatisfy` (not . T.isInfixOf "Also linked")
+
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
       let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" (Just "main") True True at))
           guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)

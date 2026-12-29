@@ -1,20 +1,24 @@
 -- | The header of the bot's comment: what the review is of, whose report
 -- it read when a @/verify@ linked its author to the grant, or left unread
 -- when its author is not linked to it, what was delivered and why the code
--- of a delivered repository could not be read, the other linked
--- repositories, which were not checked as delivered code, who started it, and
--- the fixed disclaimer with the model and the bot's commit.
+-- of a delivered repository could not be read, the other repositories that
+-- the report links or whose pull requests it links, which were not checked as
+-- delivered code, who started it, and the fixed disclaimer with the model and
+-- the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
+import Data.Bifunctor (first)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
 import Dfreview.Checks.Repos (codeRepos, sameRepo)
-import Dfreview.Config (disclaimer)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Config (disclaimer, fundRepo)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf, evidenceReader, reportRead, unjudged)
-import Dfreview.Text (code, cut, more, sentenceList, upTo)
+import Dfreview.Text (code, cut, more, plural, sentenceList, upTo)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..), UnreadRepo (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
@@ -91,17 +95,31 @@ deliveredLine review = "Delivered: " <> listed
         <> ")"
     notRead unread = "; the code checks could not read its code: " <> plain 200 (unreadWhy unread)
 
--- | The repositories the report links as code that the review did not check
--- as delivered code: not taken as delivered, past the limit, or with no
--- commit read. At most five are named.
+-- | The repositories the report links that the review did not check as
+-- delivered code, at most five of each kind: those it links as code (not
+-- taken as delivered, past the limit, or with no commit read), then the
+-- others whose pull requests it links, with the number of these. A linked
+-- pull request does not make its repository the delivery.
 alsoLinkedLine :: ReviewData -> [Text]
-alsoLinkedLine review = case [repo | repo <- codeRepos reportLinks, not (any (sameRepo repo . targetRepo) targets)] of
-  [] -> []
-  repos -> ["Also linked, not checked as delivered code: " <> upTo 5 more (map (codeOf . cut 140) repos)]
+alsoLinkedLine review =
+  ["Also linked, not checked as delivered code: " <> named linked | not (null linked)]
+    <> [ "Also linked: " <> plural (length pulls) "pull request" <> " of " <> named (map fst pulls) <> ", whose code was not checked as delivered"
+       | not (null pulls)
+       ]
   where
     context = checksContext (reviewChecks review)
-    targets = contextTargets context
+    targets = map targetRepo (contextTargets context)
     reportLinks = concatMap linksOfReport (contextDelivery context)
+    linked = filter (notIn targets) (codeRepos reportLinks)
+    pulls =
+      nubOrdOn
+        (first T.toLower)
+        [ (repo, number)
+        | LinkPull repo number <- map classifyLink reportLinks
+        , notIn (fundRepo : targets <> linked) repo
+        ]
+    notIn repos repo = not (any (sameRepo repo) repos)
+    named = upTo 5 more . map (codeOf . cut 140) . nubOrdOn T.toLower
 
 -- | Who started the run, in the comment's words: the starter's login in
 -- backticks, or the trigger alone for a run nobody started.
