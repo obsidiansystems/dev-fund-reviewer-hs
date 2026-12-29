@@ -34,16 +34,15 @@ import Dfreview.Agent.Tools.Changes (listChangesTool)
 import Dfreview.Agent.Tools.Common (block, intField, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Checks.Report (othersCap)
-import Dfreview.Checks.Url (afterHost, decodeSegment, hasDotPart, pathParts, repoOf)
+import Dfreview.Checks.Url (afterHost, decodeSegment, hasDotPart, pathParts, repoOf, shortPullOf, shortPulls)
 import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Page (Page (..))
-import Dfreview.Regex (allMatches, captures, regex)
+import Dfreview.Regex (Regex, allMatches, regex)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common (shownSource, targetOf)
-import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
+import Dfreview.Verify.Sources (Facts (..), otherFundPage, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Dfreview.Workspace (searchCap, skipFolders)
-import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
 readTools :: [Tool AgentState]
@@ -183,7 +182,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    ("Read any page of a delivered repository on GitHub, such as that of a commit or a pull request, or a web page whose https address appears whole in " <> addressPlaces <> ", and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. With the first part, links lists the first " <> T.pack (show linkCap) <> " https addresses to which the page links, which can be read next. Of a page on GitHub it leaves out those to github.com. The page of a pull request starts with the files that it changes, and that of a comparison of two versions with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
+    ("Read any page of a delivered repository on GitHub, such as that of a commit or a pull request, any page of a pull request or an issue on GitHub that is named, also as owner/repo#7, in " <> addressPlaces <> ", or another web page whose https address appears whole there. It opens no page that can show another issue, pull request or discussion of the Fund, such as a list of them, and of GitHub's API only an address that names another repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. With the first part, links lists the first " <> T.pack (show linkCap) <> " https addresses to which the page links, which can be read next. Of a page on GitHub it leaves out those to github.com. The page of a pull request starts with the files that it changes, and its address with .diff after it gives the changes themselves. The page of a comparison of two versions starts with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
     ["url", "part"]
     False
     ( \state input -> do
@@ -209,23 +208,25 @@ withOwnLinks page = page{pageLinks = filter isOwn (pageLinks page)}
 -- | Why the model may not open an address, or 'Nothing' when it may. The
 -- address must be https. It must be that of a page of a delivered repository
 -- on GitHub, so that the model can go from a commit to its pull request, or
+-- of a pull request or an issue that is named in one of the places below, so
+-- that it can read the changes that a team made in another project, or
 -- appear whole in what a reader of the milestone sees (the issue, the
 -- proposal, the delivery report, the grantee's later comments and those of
 -- other accounts before the report), in a delivered file already read, or in
--- the text or the links of a page already read. Another issue, pull request
--- or discussion of the Fund's repository is never opened: it is another
--- milestone or proposal, and in a measurement it could show how that
+-- the text or the links of a page already read. A page that can show another
+-- issue, pull request or discussion of the Fund is never opened: that is
+-- another milestone or proposal, and in a measurement it could show how that
 -- milestone was judged.
 pageRefusal :: Facts -> Set Text -> Text -> Maybe Text
 pageRefusal facts seen url
   | not ("https://" `T.isPrefixOf` url) = Just "it opens https addresses only"
-  | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
-  | not (delivered || Set.member url seen || url `elem` concatMap addressesIn milestoneTexts) =
-      Just ("it is no page of a delivered repository on GitHub, or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole in " <> addressPlaces)
+  | Just why <- otherFundPage facts url = Just why
+  | not (ownPage || Set.member url given) =
+      Just ("it is no page of a delivered repository on GitHub, nor of a pull request or an issue named in " <> addressPlaces <> ", or its address holds a step up or an unescaped bracket, quotation mark or blank, and the address does not appear whole there")
   | otherwise = Nothing
   where
     context = factsContext facts
-    own = issueRefNumber (contextIssue context)
+    given = seen <> Set.fromList (concatMap addressesIn milestoneTexts)
     milestoneTexts =
       issueRefBody (contextIssue context)
         : maybe [] (\p -> [proposalText p]) (specProposal (contextSpec context))
@@ -233,13 +234,11 @@ pageRefusal facts seen url
     -- the bot's comment prints the address of a page that a claim quotes, so
     -- one that the model makes up is an address and nothing more; a step up
     -- the path, also an escaped one, could lead out of the repository
-    delivered =
-      isJust (targetOf facts =<< repoOf url)
+    ownPage =
+      (isJust (targetOf facts =<< repoOf url) || maybe False named (shortPullOf url))
         && wholeAddress url
         && not (hasDotPart (pathParts (T.replace "%2e" "." (decodeSegment (T.toLower url)))))
-    otherFundThread = case captures fundThread url of
-      Just [number] -> readMaybe (T.unpack number) /= Just own
-      _ -> "api.github.com/repos/canton-foundation/canton-dev-fund/" `T.isInfixOf` T.toLower url
+    named pull = any ((== Just pull) . shortPullOf) given
 
 -- | The places where 'pageRefusal' looks for an address, as the description of
 -- @read_page@ and the refusal name them.
@@ -248,11 +247,19 @@ addressPlaces = "the issue, the proposal, the delivery report, another account's
 
 -- | The https addresses a text holds, each whole: up to white space or a
 -- character that cannot end an address, without a closing full stop,
--- comma or mark of emphasis that belongs to the sentence.
+-- comma or mark of emphasis that belongs to the sentence. A pull request or
+-- an issue written short, as @acme/widget#7@, counts with the address to
+-- which GitHub links it.
 addressesIn :: Text -> [Text]
-addressesIn = map withoutEndMarks . allMatches addressPattern . visible
+addressesIn text =
+  map withoutEndMarks (allMatches addressPattern shown)
+    <> map (("https://github.com/" <>) . T.replace "#" "/issues/") (shortPulls shown)
   where
-    addressPattern = regex "https://[^\\s<>\"'`()\\[\\]{}|\\\\^]+"
+    shown = visible text
+
+-- | An https address, up to white space or a character that cannot end one.
+addressPattern :: Regex
+addressPattern = regex "https://[^\\s<>\"'`()\\[\\]{}|\\\\^]+"
 
 -- | Whether a text is one address and nothing more. It may end in a mark that
 -- could end a sentence, as the address of a folder @__tests__@ does.

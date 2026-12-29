@@ -22,6 +22,7 @@ module Dfreview.Checks.Url
   , dropScheme
   , afterHost
   , repoOf
+  , stripGit
   , pagesRepo
   , sameRepo
   , linksInto
@@ -29,6 +30,8 @@ module Dfreview.Checks.Url
 
     -- * An address in a text
   , bareUrlPattern
+  , shortPulls
+  , shortPullOf
   ) where
 
 import Data.Char (isHexDigit)
@@ -37,13 +40,35 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Regex (Regex, allMatches, matches, regex, regexI)
 import Network.HTTP.Types.URI (urlDecode)
 import Text.Read (readMaybe)
 
 -- | A web address as it stands in a text, up to the next blank.
 bareUrlPattern :: Regex
 bareUrlPattern = regexI "https?://\\S+"
+
+-- | The pull requests and the issues that a text names in GitHub's short
+-- form, such as @acme/widget#7@.
+shortPulls :: Text -> [Text]
+shortPulls = allMatches shortPullPattern
+
+-- | A pull request or an issue in GitHub's short form that does not end a
+-- longer path or address.
+shortPullPattern :: Regex
+shortPullPattern = regex "(?<![\\w/.@-])[\\w.-]+/[\\w.-]+#\\d+\\b"
+
+-- | The short form, in lower case, of the pull request or the issue on GitHub
+-- whose page an address opens, or whose changes when it ends in @.diff@;
+-- 'Nothing' for any other address.
+shortPullOf :: Text -> Maybe Text
+shortPullOf url = case classifyLink (fromMaybe page (T.stripSuffix ".diff" page)) of
+  LinkPull repo number -> Just (short repo number)
+  LinkIssue repo number -> Just (short repo number)
+  _ -> Nothing
+  where
+    page = withoutSection url
+    short repo number = T.toLower repo <> "#" <> T.pack (show number)
 
 -- | The kinds of address a delivery report cites, with the parts a check
 -- reads from them.

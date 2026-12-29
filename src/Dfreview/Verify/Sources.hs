@@ -13,38 +13,43 @@ module Dfreview.Verify.Sources
   , keptLogs
   , sourcesAsOf
   , publishedReleases
-  , fundThread
+  , otherFundPage
   , isScanPath
   ) where
 
 import Control.Exception (IOException, try)
-import Control.Monad (filterM, mfilter)
+import Control.Monad (filterM, guard, mfilter)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BSC
+import Data.Foldable (asum)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
-import Data.List (find)
+import Data.List (dropWhileEnd, find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (isJust, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.AsOf (itemsAt)
-import Dfreview.Config (ThirdParties)
+import Dfreview.Checks.Url (pathParts, sameRepo, stripGit, stripWww)
+import Dfreview.Config (ThirdParties, fundRepo)
 import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
-import Dfreview.Http (Http, Response (..), httpGet)
+import Dfreview.Http (Http, Response (..), httpGet, plainAddress)
 import Dfreview.Json (sha256Hex)
-import Dfreview.Page (Page, readPage)
+import Dfreview.Page (Page (..), readPage)
 import Dfreview.Page.Pull (withChangedFiles)
-import Dfreview.Regex (Regex, matches, regex, regexI)
+import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
-import Dfreview.Types.Milestone (Context, contextTargets)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch, workspaceUnread)
+import Network.HTTP.Types.URI (parseQueryText)
+import Network.URI (URI (..), URIAuth (..), unEscapeString)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
 
@@ -117,26 +122,69 @@ liveSources gh http runFolder facts = do
       , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
 
--- | The sources of a review with this cutoff, if it has one. Under a
--- cutoff no thread of the Fund's is read: its page shows what came later.
+-- | The sources of a review with this cutoff, if it has one. A page of the
+-- Fund's repository is known by the address that answered, since a link
+-- elsewhere can lead there. One that 'otherFundPage' names is not read, and
+-- under a cutoff no thread of the Fund's is: its page shows what came later.
 -- Neither is a package version or a release that was published after it. A
 -- tag stays, as GitHub's list of tags gives no time.
-sourcesAsOf :: Maybe UTCTime -> Sources -> Sources
-sourcesAsOf cutoff sources =
+sourcesAsOf :: Facts -> Maybe UTCTime -> Sources -> Sources
+sourcesAsOf facts cutoff sources =
   sources
-    { sourcePage = page
+    { sourcePage = fmap (>>= shown) . sourcePage sources
     , sourceVersions = \ecosystem name -> fmap (itemsAt cutoff (Just . publishedAt)) <$> sourceVersions sources ecosystem name
     , sourceReleases = fmap (fmap (itemsAt cutoff releaseAt)) . sourceReleases sources
     }
   where
-    page url
-      | isJust cutoff && matches fundThread url = pure (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
-      | otherwise = sourcePage sources url
+    shown page
+      | isJust cutoff && isJust (fundPage address) = Left "it can show what was written in the Fund's repository after the cutoff"
+      | otherwise = maybe (Right page) Left (otherFundPage facts address)
+      where
+        address = pageAddress page
 
--- | The page of an issue, a pull request or a discussion of the Fund's
--- repository, with its number.
-fundThread :: Regex
-fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-dev-fund/(?:issues|pull|discussions)/(\\d+)"
+-- | Why a review does not read the page at an address when it can show another
+-- milestone or proposal of the Fund; 'Nothing' for the thread of the review's
+-- own issue, for the files of the Fund's repository and for every other address.
+otherFundPage :: Facts -> Text -> Maybe Text
+otherFundPage facts url = do
+  page <- fundPage url
+  guard (take 2 page /= ["issues", T.pack (show (issueRefNumber (contextIssue (factsContext facts))))])
+  pure "it can show another issue, pull request or discussion of the Fund, which this review does not read, or it is an address of GitHub's API that names no other repository"
+
+-- | What stands after the Fund's repository in an address whose page can show
+-- how a milestone was judged, such as @issues@ and @7@: any page there but the
+-- first and those of 'openKinds'. Of GitHub's API every address counts that
+-- names no other repository, with nothing after it, since a search or a
+-- repository's number leads to a thread too. So does GitHub's own search,
+-- which also answers the search page of any repository. A site that copies
+-- pages, such as an archive of the web, holds the address of the copied page
+-- in its own path or query, so both are read to their end. A file elsewhere in
+-- a folder named @api.github.com@ counts with them.
+fundPage :: Text -> Maybe [Text]
+fundPage url = do
+  address <- plainAddress url
+  host <- uriRegName <$> uriAuthority address
+  let path = T.pack (unEscapeString (dropWhileEnd (== '.') host <> uriPath address))
+      query = concat [name : maybeToList value | (name, value) <- parseQueryText (BSC.pack (uriQuery address))]
+  asum (map (threadPage . parts) (path : query))
+  where
+    -- the port, the query and the section of a copied address are no part of its path
+    parts = map (stripWww . T.takeWhile (`notElem` (":?#" :: String))) . pathParts
+    threadPage = \case
+      "raw.githubusercontent.com" : _ -> Nothing
+      "api.github.com" : "repos" : owner : repo : _ | not (isFund owner repo) -> Nothing
+      "api.github.com" : _ -> Just []
+      "github.com" : page@("search" : _) -> Just page
+      owner : repo : page@(kind : _) | isFund owner repo, kind `notElem` openKinds -> Just page
+      _ : rest -> threadPage rest
+      [] -> Nothing
+    -- the board of the milestones is a page of the organization
+    isFund owner repo = any (sameRepo (owner <> "/" <> stripGit repo)) [fundRepo, "orgs/" <> T.takeWhile (/= '/') fundRepo]
+
+-- | What GitHub calls, in an address, the files and folders of a repository, a
+-- commit and the runs of its workflows, which show no issue.
+openKinds :: [Text]
+openKinds = ["blob", "tree", "raw", "blame", "commit", "actions"]
 
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
 -- own types. A key is what the answer depends on.
