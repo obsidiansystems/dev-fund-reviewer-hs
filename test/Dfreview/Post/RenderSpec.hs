@@ -1147,6 +1147,14 @@ spec = do
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
 
+    it "leaves out a heading, a severity in bold, the opening of a fold and the start of a list under which the cut left nothing" $ do
+      let ending = fitComment (startRun start) . T.intercalate "\n" . ("Intro" :) . (<> ["", T.replicate 70_000 "x"])
+          cutAt = ("Intro\n" <>) . (<> "\n_Cut to fit a comment.")
+      ending ["", "### Runs", "", "<details><summary>What the sources say</summary>"] `shouldSatisfy` T.isPrefixOf (cutAt "")
+      ending ["", "### Findings from the code checks (1)", "", "**Minor**"] `shouldSatisfy` T.isPrefixOf (cutAt "")
+      ending ["", "### Criteria", "", "- One.", "", "These are not judged here:"] `shouldSatisfy` T.isPrefixOf (cutAt "\n### Criteria\n\n- One.\n")
+      ending ["", "### Runs", "", "One run."] `shouldSatisfy` T.isPrefixOf (cutAt "\n### Runs\n\nOne run.\n")
+
     it "fits the whole comment, its marker and a long state line included, so that the writer accepts it" $ do
       let state = (emptyState 12){stateRuns = [RunEntry{entryRun = run, entryAt = at, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False} | run <- [1 .. 20]]}
           passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
