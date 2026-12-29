@@ -65,6 +65,12 @@ spec = do
         forM_ cases $ \c ->
           it (T.unpack (caseName c)) $
             testCounts (caseLog c) `shouldBe` fmap testCountsOf (caseCounts c)
+
+    it "counts the suites that Cabal ran after the build, also in colours, and no line of another tool that reads as the summary of one" $ do
+      let suite printed = ["Test suite spec: RUNNING...", printed, "Test suite spec: PASS"]
+      testsPassed <$> testCounts (T.unlines (suite "9 examples, 0 failures" <> ["[dfreview] build exited 0"] <> suite "\ESC[32m2 examples, 0 failures\ESC[0m")) `shouldBe` Just 2
+      testCounts "12 examples, 0 failures" `shouldBe` Nothing
+
   describe "packagesFailedWhole" $
     it "names in their order the go packages that failed with no failed test, which count as one each" $ do
       let failed package = "FAIL\texample.com/x/" <> package <> "\t0.039s"

@@ -5,8 +5,9 @@
 -- sibling modules: cargo in "Dfreview.Sandbox.Output.Counts.Cargo", pytest,
 -- node:test, jest, vitest and mocha in
 -- "Dfreview.Sandbox.Output.Counts.Summary", go test in
--- "Dfreview.Sandbox.Output.Counts.Go", and the JVM tools in
--- "Dfreview.Sandbox.Output.Counts.Jvm".
+-- "Dfreview.Sandbox.Output.Counts.Go", the JVM tools in
+-- "Dfreview.Sandbox.Output.Counts.Jvm", and Cabal's test suites in
+-- "Dfreview.Sandbox.Output.Counts.Cabal".
 --
 -- It reads these lines, among others:
 --
@@ -47,6 +48,7 @@ import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, replaceAll)
+import Dfreview.Sandbox.Output.Counts.Cabal (Cabal (cabalCounts), cabalLine, cabalStart)
 import Dfreview.Sandbox.Output.Counts.Cargo
 import Dfreview.Sandbox.Output.Counts.Go (Go, goFailedWhole, goFinish, goLine, goStart)
 import Dfreview.Sandbox.Output.Counts.Jvm (Jvm, jvmCounts, jvmLine, jvmStart)
@@ -76,6 +78,7 @@ data Counting = Counting
   , countingMocha :: Tally
   , countingGo :: Go
   , countingJvm :: Jvm
+  , countingCabal :: Cabal
   , countingDpm :: TestCounts
   }
 
@@ -93,6 +96,7 @@ start =
     , countingMocha = tallyStart
     , countingGo = goStart
     , countingJvm = jvmStart
+    , countingCabal = cabalStart
     , countingDpm = emptyCounts
     }
 
@@ -132,6 +136,7 @@ fresh c =
     , countingMocha = tallyStart
     , countingGo = goStart
     , countingJvm = jvmStart
+    , countingCabal = cabalStart
     , countingDpm = emptyCounts
     }
 
@@ -148,6 +153,7 @@ feed c raw =
     , countingMocha = mochaLine (countingMocha c) l
     , countingGo = goLine (countingGo c) l
     , countingJvm = jvmLine (countingJvm c) l
+    , countingCabal = cabalLine (countingCabal c) l
     , countingDpm = dpmLine (countingDpm c) l
     }
   where
@@ -174,6 +180,7 @@ countsOf c
         , if tallySeen (countingJest c) then Just (tallyCounts (countingJest c)) else Nothing
         , if tallySeen (countingMocha c) then Just (tallyCounts (countingMocha c)) else Nothing
         , jvmCounts (countingJvm c)
+        , cabalCounts (countingCabal c)
         , goPart
         , if testsPassed dpm + testsFailed dpm > 0 then Just dpm else Nothing
         ]

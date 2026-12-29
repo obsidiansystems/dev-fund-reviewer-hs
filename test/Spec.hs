@@ -122,6 +122,7 @@ import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
 import Dfreview.Sandbox.LocalnetSpec qualified
 import Dfreview.Sandbox.NamesSpec qualified
+import Dfreview.Sandbox.Output.Counts.CabalSpec qualified
 import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.Output.NeedsSpec qualified
 import Dfreview.Sandbox.Output.Reports.CommonSpec qualified
@@ -305,6 +306,7 @@ main = hspec $ do
   Dfreview.Sandbox.Localnet.ProvisionSpec.spec
   Dfreview.Sandbox.Localnet.TreeSpec.spec
   Dfreview.Sandbox.NamesSpec.spec
+  Dfreview.Sandbox.Output.Counts.CabalSpec.spec
   Dfreview.Sandbox.Output.CountsSpec.spec
   Dfreview.Sandbox.Output.NeedsSpec.spec
   Dfreview.Sandbox.Output.Reports.CommonSpec.spec

@@ -231,6 +231,7 @@ library
     Dfreview.Sandbox.Names
     Dfreview.Sandbox.Output
     Dfreview.Sandbox.Output.Counts
+    Dfreview.Sandbox.Output.Counts.Cabal
     Dfreview.Sandbox.Output.Counts.Cargo
     Dfreview.Sandbox.Output.Counts.Go
     Dfreview.Sandbox.Output.Counts.Jvm
@@ -482,6 +483,7 @@ test-suite spec
     Dfreview.Sandbox.Localnet.ProvisionSpec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
+    Dfreview.Sandbox.Output.Counts.CabalSpec
     Dfreview.Sandbox.Output.CountsSpec
     Dfreview.Sandbox.Output.NeedsSpec
     Dfreview.Sandbox.Output.Reports.CommonSpec
