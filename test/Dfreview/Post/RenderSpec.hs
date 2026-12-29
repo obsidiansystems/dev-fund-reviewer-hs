@@ -21,6 +21,7 @@ import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Checks (checkSources, checkWords, listedChecks)
+import Dfreview.Post.Render.Criteria (namedCriterion)
 import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
@@ -609,13 +610,14 @@ spec = do
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
 
-    it "shows a criterion of 200 characters whole and cuts a longer one at 300, whether it is judged here or not" $ do
+    it "shows a criterion of 200 characters whole and cuts a longer one at 300, whether it is judged here or not, and at 60 in the table on top" $ do
       let whole = T.replicate 200 "a"
           longer = T.replicate 301 "b"
           longSpec = specification{specCriteria = [criterion "A1" whole, criterion "A2" longer], specNotJudged = [longer]}
-          longBody = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = longSpec}}} (rechecked [])
+          longBody = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = longSpec}}} (rechecked [verdict "A2" Partly "Checked."])
       longBody `shouldSatisfy` T.isInfixOf ("**A1** " <> whole <> ": **No verdict**")
-      longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **Partly met**")
+      longBody `shouldSatisfy` T.isInfixOf ("| **A2** " <> T.replicate 59 "b" <> "… |\n")
       longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
 
     it "shows each further line of a criterion that is not judged here as a point under it, cut by itself" $ do
@@ -758,15 +760,15 @@ spec = do
       commented ["outsider"] `shouldSatisfy` T.isInfixOf (linking <> "\n")
       checkPublish 12 [] (withState (emptyState 12) (commented ["listed", "champ-one"])) Nothing `shouldBe` []
 
-    it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
+    it "starts with each verdict and its criteria, those that need a look first and with their first words, one on each line, then the evidence check and the count of findings" $ do
       let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
       failed
         `shouldSatisfy` T.isInfixOf
-          "\n| Verdict | Criteria |\n|---|---|\n| Heads-up | A2 |\n| Met | A1 |\n\nEvidence check: incomplete · 1 finding from the code checks\n\n### Gates\n"
-      let judged = [verdict ident kind "Checked." | (ident, kind) <- [("A1", Met), ("A2", CannotVerify), ("A3", Met), ("A4", HeadsUp), ("A5", Partly), ("A6", NotMet)]]
+          "\n| Verdict | Criteria |\n|---|---|\n| Heads-up | **A2** Errors are explained |\n| Met | A1 |\n\nEvidence check: incomplete · 1 finding from the code checks\n\n### Gates\n"
+      let judged = [verdict ident kind "Checked." | (ident, kind) <- [("A1", Met), ("A2", CannotVerify), ("A3", Met), ("A4", HeadsUp), ("A5", Partly), ("A6", NotMet), ("A7", Partly)]]
           listed = specification{specCriteria = [criterion (verdictItem v) "The tool runs." | v <- judged]}
       renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = listed}}} (rechecked judged)
-        `shouldSatisfy` T.isInfixOf "\n|---|---|\n| Not met | A6 |\n| Partly met | A5 |\n| Can't verify | A2 |\n| Heads-up | A4 |\n| Met | A1, A3 |\n\nEvidence check: incomplete\n\n### Gates\n"
+        `shouldSatisfy` T.isInfixOf "\n|---|---|\n| Not met | **A6** The tool runs |\n| Partly met | **A5** The tool runs<br>**A7** The tool runs |\n| Can't verify | **A2** The tool runs |\n| Heads-up | **A4** The tool runs |\n| Met | A1, A3 |\n\nEvidence check: incomplete\n\n### Gates\n"
 
     it "starts with no table when no criterion got a verdict, with the count of findings alone when there was no evidence check, and with no line when there was nothing to check either" $ do
       let none = (review Open []){reviewEvidence = Nothing}
@@ -850,6 +852,11 @@ spec = do
         `shouldBe` ["The AI review did not run (no model credentials), so no criterion has a verdict.", untested, again]
       noticesIn (review Open []){reviewSandboxNote = Just "it was made for another review"}
         `shouldBe` ["The test host's result was not used: it was made for another review.", again]
+
+  describe "namedCriterion" $
+    it "gives a criterion's id and its text without the marks that end it, shown as text and at most as long as asked" $
+      map (namedCriterion 20) [criterion "A1" "Use a | b of <img>;", criterion "A2" (T.replicate 21 "a")]
+        `shouldBe` ["**A1** Use a \\| b of &lt;img&gt;", "**A2** " <> T.replicate 19 "a" <> "…"]
 
   describe "listedChecks" $ do
     let guide = check Map.empty "MS-EVIDENCE" Unverified "https://github.com/acme/sdk/blob/main/guide.md" "The delivery report names this path, which is not in acme/sdk at 0123456789ab."

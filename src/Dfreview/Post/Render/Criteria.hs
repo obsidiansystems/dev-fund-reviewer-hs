@@ -5,7 +5,7 @@
 -- criteria are the whole grant's, what the proposal says of the milestone
 -- outside its lists, and the criteria of the proposal that this milestone
 -- is not judged by, each with its points on lines of their own.
-module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
+module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, namedCriterion, verdictWords) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -78,22 +78,26 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
     head' =
       "- `"
         <> lineId issue (kindOf verdict) (criterionId criterion)
-        <> "` **"
-        <> criterionId criterion
-        <> "** "
-        <> criterionWords (withoutEndMarks (criterionText criterion))
+        <> "` "
+        <> namedCriterion criterionLength criterion
     kindOf (Just v) = if verdictVerdict v == HeadsUp then "heads-up" else "verdict"
     kindOf Nothing = "verdict"
 
 -- | A criterion that is not judged here, as an item of a list with each of
 -- its further lines nested under it, every one cut by itself.
 notJudgedLines :: Text -> [Text]
-notJudgedLines other = zipWith (<>) ("- " : repeat "  - ") (map criterionWords (T.lines other))
+notJudgedLines other = zipWith (<>) ("- " : repeat "  - ") (map (plain criterionLength) (T.lines other))
 
--- | A criterion's words as its line shows them, whether it is judged here
--- or not. A condition often stands at the end, so a long one is cut late.
-criterionWords :: Text -> Text
-criterionWords = plain 300
+-- | A criterion by its id and at most @n@ characters of its text, as its line
+-- and the table on top of the comment ("Dfreview.Post.Render.Summary") name it.
+namedCriterion :: Int -> Criterion -> Text
+namedCriterion n criterion = "**" <> criterionId criterion <> "** " <> plain n (withoutEndMarks (criterionText criterion))
+
+-- | The most characters of a criterion that its line shows, whether it is
+-- judged here or not. A condition often stands at the end, so a long one is
+-- cut late.
+criterionLength :: Int
+criterionLength = 300
 
 -- | A verdict's words after its label, as its line shows them: what a
 -- heads-up checked, the reason, and the sources its claims name, when
