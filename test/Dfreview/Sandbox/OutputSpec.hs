@@ -11,7 +11,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Sandbox.Docker (Phase (..), phaseCommand)
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
-import Dfreview.Sandbox.Plan.DamlPackages (fetchWords)
+import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
@@ -449,6 +449,32 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 unresolved `shouldBe` (Unverified, why)
       forM_ [lacking, unresolved] $ \logText ->
         classify Offline (phase 1 logText){phaseRefused = ["github.com"]} Nothing `shouldBe` (Unverified, why <> "; the proxy refused github.com")
+
+    it "does not blame the delivery for a DAR from outside its repository that a build lacks" $ do
+      let dar = "git:github.com/example/tokens#v2?path=dars/token.dar"
+      ended 1 ("damlc: \"Couldn't resolve package /w/src/app:\\nDAR_NOT_INSTALLED: " <> dar <> " is not installed. Run 'dpm install package' or 'dpm update'\\n\"\nSeverity: DsError\nMessage: \nFailed to build package at /w/src/app.")
+        `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords)
+
+    it "names the DAR from outside the delivered repository at which a fetch ended, dpm's error and the host that the proxy refused, and no DAR when the fetch had them all" $ do
+      let fetchEnded refused logText = classify Offline (phase 1 (T.unlines logText)){phaseRefused = refused} Nothing
+          held = "installing git dar \"git:github.com/example/tokens#v2?path=dars/metadata.dar\"..."
+          dar = "git:github.com/example/tokens#v2?path=dars/holding.dar"
+          notFound = "Error: dar file \"dars/holding.dar\" not found at commit 0123456789abcdef0123456789abcdef01234567 in https://github.com/example/tokens; ensure the repository contains a pre-built .dar at that path"
+          registry = "oci://ghcr.io/example/token:1.0.0"
+          denied = "Error: HEAD \"https://ghcr.io/v2/example/token/manifests/1.0.0\": Forbidden"
+          other = "Error: yaml: line 4: did not find expected key"
+      fetchEnded [] [held, "installing git dar \"" <> dar <> "\"...", notFound]
+        `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords <> ": " <> notFound)
+      fetchEnded ["ghcr.io"] ["installing dar \"" <> registry <> "\"...", denied]
+        `shouldBe` (Unverified, "the build needs " <> registry <> remoteWords <> ": " <> denied <> "; the proxy refused ghcr.io")
+      fetchEnded [] [held, "No opt-in components to install", other]
+        `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> other)
+
+    it "names an asset of a release that a fetch did not find, and of dpm's long error the start and the cause" $ do
+      let dar = "git:github.com/example/registry?asset=token-v1-1.0.0.dar&release=token-v1-1.0.0"
+          cause = "asset \"token-v1-1.0.0.dar\" not found in example/registry release \"token-v1-1.0.0\": check that the release tag and the asset name both exist"
+      classify Offline (phase 1 ("Error: git release asset \"" <> dar <> "\": failed to download release asset \"token-v1-1.0.0.dar\" (release \"token-v1-1.0.0\"): " <> cause)) Nothing
+        `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords <> ": Error: git release asset \"git:github.com/example/registry?asset=token-v1-1.0.0.…r\" (release \"token-v1-1.0.0\"): " <> cause)
 
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"

@@ -82,6 +82,10 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
       map fetchWords ["deps/token.dar", "../k/.daml/dist/k-1.0.0.dar"]
         `shouldBe` ["; the project may fetch it in a step that the review does not run, so the review neither built nor tested the code that needs it", ""]
 
+  describe "remoteWords" $
+    it "says that the review has no copy of a DAR from elsewhere, and what follows from that" $
+      remoteWords `shouldBe` ", which comes from outside the delivered repository and was not downloaded, so the review neither built nor tested the code that needs it"
+
   describe "remoteDars" $ do
     it "gives each DAR that these packages take from another git repository or from a registry, with the folder of its package, and no file of the delivered repository" $ do
       let asset = "git:github.com/example/registry?asset=registry-0.1.0.dar&release=registry-0.1.0"

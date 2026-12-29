@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Plan.DamlPackages
   , darBuilds
   , darNotHeld
   , fetchWords
+  , remoteWords
   , sourceNotHeld
   , remoteDars
   , resolve
@@ -145,9 +146,16 @@ darNotHeld files packages = notHeld <$> find (not . held) dars
 fetchWords :: Text -> Text
 fetchWords dar
   | ".daml/dist/" `T.isInfixOf` dar = ""
-  | otherwise =
-      "; the project may fetch it in a step that the review does not run, "
-        <> "so the review neither built nor tested the code that needs it"
+  | otherwise = "; the project may fetch it in a step that the review does not run" <> untested
+
+-- | What a reason adds once it has named one of 'remoteDars' that the review
+-- does not have.
+remoteWords :: Text
+remoteWords = ", which comes from outside the delivered repository and was not downloaded" <> untested
+
+-- | What follows from a DAR that the review does not have.
+untested :: Text
+untested = ", so the review neither built nor tested the code that needs it"
 
 -- | Whether the package in a folder builds the DAR at a path. A package
 -- writes its DAR to its folder's @.daml\/dist@.
