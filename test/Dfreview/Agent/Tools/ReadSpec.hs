@@ -49,10 +49,11 @@ spec = do
       pageRefusal (reporting "See [the guide](https://docs.acme.dev/guide).") Set.empty "https://docs.acme.dev/guide" `shouldBe` Nothing
       pageRefusal (reporting "See <https://docs.acme.dev/guide>.") Set.empty "https://docs.acme.dev/guide" `shouldBe` Nothing
 
-    it "opens an address the issue, the proposal or a later comment gives" $ do
+    it "opens an address the issue, the proposal, a later comment or another account's comment gives" $ do
       pageRefusal facts{factsContext = milestone{contextIssue = (contextIssue milestone){issueRefBody = "See https://docs.acme.dev/issue"}}} Set.empty "https://docs.acme.dev/issue" `shouldBe` Nothing
       pageRefusal (factsWithProposal (Just proposal{proposalText = "See https://docs.acme.dev/proposal"})) Set.empty "https://docs.acme.dev/proposal" `shouldBe` Nothing
       pageRefusal facts{factsContext = milestone{contextLater = [report "See https://docs.acme.dev/later"]}} Set.empty "https://docs.acme.dev/later" `shouldBe` Nothing
+      pageRefusal facts{factsContext = milestone{contextOthers = [(report "See https://docs.beta.dev/ours"){reportAuthor = "beta"}]}} Set.empty "https://docs.beta.dev/ours" `shouldBe` Nothing
 
     it "refuses a longer address that only starts with one the report gives" $
       pageRefusal facts Set.empty "https://docs.acme.dev/guide/../secret" `shouldNotBe` Nothing
@@ -107,13 +108,14 @@ spec = do
         `shouldReturn` milestoneWith Null
 
   describe "read_report" $
-    it "numbers by line the report's comments and the grantee's later comments" $
+    it "numbers by line the report's comments and the grantee's later comments, and gives no others when no other account commented" $
       call readReportTool []
         `shouldReturn` object
           [ "comments"
               .= [ object ["id" .= Number 1, "body" .= String "<data origin=\"team\">\n    1| The guide is at https://docs.acme.dev/guide. See also https://github.com/canton-foundation/canton-dev-fund/issues/7.\n</data>"]
                  , object ["id" .= Number 2, "body" .= String "<data origin=\"team\">\n    1| The guide now covers the command line.\n</data>"]
                  ]
+          , "others" .= ([] :: [Value])
           ]
 
   describe "get_code_checks" $ do
@@ -207,7 +209,7 @@ spec = do
           page = "https://docs.acme.example/x"
           unread = refusal "the page could not be read"
       quoted [] page
-        `shouldReturn` refusal "a URL_TEXT claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
+        `shouldReturn` refusal "a URL_TEXT claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read"
       quoted [page] page `shouldReturn` unread
       quoted [] "https://docs.acme.dev/guide" `shouldReturn` refusal "the quote is not on the page https://docs.acme.dev/guide"
 
@@ -304,7 +306,7 @@ spec = do
 
     it "does not open an address the milestone does not give" $
       call readPageTool [("url", "https://attacker.example/collect")]
-        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: the address does not appear whole in the issue, the proposal, the delivery report or a page already read"]
+        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read"]
 
     it "answers the error that reading the page gives" $
       readGuide (Left "the page answered 404")

@@ -17,7 +17,6 @@ module Dfreview.Types.Milestone
     -- * The issue
   , IssueState (..)
   , IssueRef (..)
-  , OtherComment (..)
 
     -- * Everything the code checks read
   , Context (..)
@@ -27,8 +26,10 @@ module Dfreview.Types.Milestone
   , commentName
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), genericParseJSON, genericToJSON)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
+import Data.Foldable (toList)
 import Data.List (find, findIndex)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -132,7 +133,8 @@ data Spec = Spec
 instance ToJSON Spec where toJSON = genericToJSON (recordOptions "spec")
 instance FromJSON Spec where parseJSON = genericParseJSON (recordOptions "spec")
 
--- | A comment that is part of the delivery report. Id 0 is the issue body.
+-- | A comment of the delivery report, a later one of the grantee's, or one
+-- that another account posted before the report. Id 0 is the issue body.
 data ReportComment = ReportComment
   { reportId :: Int
   , reportAuthor :: Text
@@ -210,17 +212,6 @@ data IssueRef = IssueRef
 instance ToJSON IssueRef where toJSON = genericToJSON (recordOptions "issueRef")
 instance FromJSON IssueRef where parseJSON = genericParseJSON (recordOptions "issueRef")
 
--- | A comment another account posted on the issue: who posted it, and
--- where. Its text is not kept.
-data OtherComment = OtherComment
-  { otherAuthor :: Text
-  , otherUrl :: Text
-  }
-  deriving stock (Eq, Show, Generic)
-
-instance ToJSON OtherComment where toJSON = genericToJSON (recordOptions "other")
-instance FromJSON OtherComment where parseJSON = genericParseJSON (recordOptions "other")
-
 -- | What the checks job read. The model passes and the verify job work from
 -- this record, so every job judges the same inputs.
 data Context = Context
@@ -230,10 +221,11 @@ data Context = Context
   -- ^ The delivery report, or the grantee's comments read in its place, oldest first.
   , contextLater :: [ReportComment]
   -- ^ The grantee's comments after the report.
-  , contextOthers :: [OtherComment]
+  , contextOthers :: [ReportComment]
   -- ^ The comments posted on the issue before the report by accounts other
   -- than a bot, a grantee, the champion or a listed reviewer, where an
-  -- adopter may have confirmed.
+  -- adopter may have confirmed. What their texts hide is taken out, and
+  -- they are cut where they are too long together.
   , contextTargets :: [Target]
   }
   deriving stock (Eq, Show, Generic)
@@ -241,8 +233,19 @@ data Context = Context
 instance ToJSON Context where toJSON = genericToJSON (recordOptions "context")
 
 -- | A context written by an older build, which the eval may read from a
--- past run folder, has no @others@; it reads as one with none.
-instance FromJSON Context where parseJSON = genericParseJSON (recordOptions "context") . emptyWhenMissing "others"
+-- past run folder, has no @others@, or only the author and the address of
+-- each; it reads as one with none.
+instance FromJSON Context where
+  parseJSON = genericParseJSON (recordOptions "context") . emptyWhenMissing "others" . withoutBareOthers
+
+-- | A context's JSON without its @others@ when these have no text.
+withoutBareOthers :: Value -> Value
+withoutBareOthers = \case
+  Object context
+    | Just (Array others) <- KeyMap.lookup "others" context
+    , or [not (KeyMap.member "body" comment) | Object comment <- toList others] ->
+        Object (KeyMap.delete "others" context)
+  other -> other
 
 -- | When the report was posted or last edited: the time delivered work is
 -- held to. 'Nothing' when there is no report.

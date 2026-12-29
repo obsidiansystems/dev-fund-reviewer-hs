@@ -144,7 +144,7 @@ Modules are under `src/Dfreview/`, and those that the writer imports under `writ
 
 - `Observed`: a fact the bot read or ran itself, from a source that the team could not have changed after the report.
 - `Failed`: the source shows a failure, such as a failing test or a version published after the report.
-- `Stated`: somebody's word, such as a sentence in the delivery report.
+- `Stated`: somebody's word, such as a sentence in the delivery report or in a comment by another account (`COMMENT_TEXT`).
 - `Unverifiable`: the model's explanation of why something could not be checked.
 
 The verdict rules look at standing, at whether a run could show anything of the delivery and, for a few rules, at the kind of a claim and the reason it gives. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.

@@ -24,8 +24,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
+import Dfreview.Checks.Report (cutOthers)
 import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Registry (Published (..), newestFirst)
+import Dfreview.Text (day, numberLines)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
@@ -54,13 +56,29 @@ milestoneAnswer facts =
     context = factsContext facts
     criterionOf item = object ["id" .= criterionId item, "text" .= block "team" (criterionText item), "line" .= criterionLine item]
 
--- | The report comments, each numbered by line.
+-- | The report comments, and those that other accounts posted before the
+-- report, each numbered by line. The latter have the day of their last edit,
+-- which can be after the report. With the numbers they can pass the limit of
+-- 'cutOthers' again.
 reportAnswer :: Facts -> Value
 reportAnswer facts =
-  object ["comments" .= map commentOf (contextDelivery context <> contextLater context)]
+  object
+    [ "comments" .= map commentOf (contextDelivery context <> contextLater context)
+    , "others" .= map otherOf (cutOthers (map numbered (contextOthers context)))
+    ]
   where
     context = factsContext facts
     commentOf comment = object ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
+    numbered comment = comment{reportBody = numberLines (reportBody comment)}
+    otherOf comment =
+      object
+        [ "id" .= reportId comment
+        , "account" .= theirs (reportAuthor comment)
+        , "posted" .= day (reportCreatedAt comment)
+        , "edited" .= fmap day (reportEditedAt comment)
+        , "body" .= theirs (reportBody comment)
+        ]
+    theirs = block "another account"
 
 -- | The code checks, each with the finding id a claim cites. A subject and
 -- a detail can quote the delivery, so each is in a data block.

@@ -177,7 +177,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 ## What stays open
 
 - **Steps on a node without a log.** The evidence check asks for a log or a CI run when the report describes such steps, and stops the review without one. Issues 538, 539 and 555 were accepted without it. Question 9 to the committee covers this.
-- **Who uses a product.** The review does not judge whether an account belongs to an outside team, so an item on use by others stays `Can't verify`.
+- **Who uses a product.** The review does not judge whether an account belongs to an outside team, so an item on use by others stays `Can't verify`. Since the last round the model also reads the comments that other accounts posted before the report, and can cite them as those accounts' words.
 - **Live services, devices and scripts of a page.** They stay with the reviewer. The comment names what is missing to check them.
 - **Pages of the team.** A page that the team controls is the team's word, and that alone supports no `Met`. On 221 the reviewers opened two such pages and accepted the milestone, while no item that rests on such a page could read `Met` in the comment.
 - **Files that the report names.** The bot looks whether each of them is there and does not read them all. On 388 it did not read the one in which a reviewer found why the mint failed, and does not say so.

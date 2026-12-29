@@ -5,7 +5,7 @@
 module Dfreview.Agent.Tools.DecideSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), eitherDecodeStrict', object, (.=))
+import Data.Aeson (ToJSON (..), Value (..), eitherDecodeStrict', object, (.=))
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
@@ -32,6 +32,7 @@ spec = do
       typesOf claimForms
         `shouldBe` Right
           [ "CODE_CHECK"
+          , "COMMENT_TEXT"
           , "FILE_AT_REF"
           , "NAME_AT_REF"
           , "NOT_VERIFIABLE"
@@ -46,9 +47,13 @@ spec = do
           , "URL_TEXT"
           ]
 
+    it "shows the fields that code writes for each claim, which a later job reads back" $
+      forM_ claimForms $ \form ->
+        (toJSON <$> claimOf form) `shouldBe` eitherDecodeStrict' (encodeUtf8 (snd form))
+
     it "says in the form of every claim on lines, and in no other, how many it may cite" $
       typesOf (filter (T.isInfixOf "At most 60 lines" . fst) claimForms)
-        `shouldBe` Right ["REPORT_TEXT", "RUN_LINES", "SPEC_TEXT", "TEXT_AT_REF"]
+        `shouldBe` Right ["COMMENT_TEXT", "REPORT_TEXT", "RUN_LINES", "SPEC_TEXT", "TEXT_AT_REF"]
 
     it "names every reason that code reads in the form for an item that cannot be verified, and in no other" $
       forM_ [minBound .. maxBound] $ \reason ->
@@ -137,7 +142,7 @@ spec = do
           citeOne = "give as step the one line that tells a reader to run this: a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim on a file of this repository, with start_line and end_line the same"
       forM_ [TextAtRef "acme/widget" "README.md" 2 2, TextAtRef "Acme/Widget" "README.md" 2 2, ReportText 0 2 2, SpecText ProposalText 2 2] $ \step ->
         followed (Just step) `shouldBe` Right (Just step)
-      forM_ [Nothing, Just (ReportText 0 1 2), Just (SpecText IssueBody 2 2), Just (TextAtRef "acme/other" "README.md" 2 2)] $ \step ->
+      forM_ [Nothing, Just (ReportText 0 1 2), Just (CommentText 0 2 2), Just (SpecText IssueBody 2 2), Just (TextAtRef "acme/other" "README.md" 2 2)] $ \step ->
         followed step `shouldBe` Left citeOne
     it "says when the step cites a line that the text does not have, or a text that this review has not read" $ do
       cited MakeTarget ["demo"] 9 `shouldBe` Left "line 9 is not in the text the step cites"

@@ -1,7 +1,7 @@
 -- | The delivery report of a milestone issue: whether a text reads as one,
 -- which of the issue's texts are it, what the grantee said after it, and
--- who else commented before it. Everything here is decided on the text
--- alone; the caller reads GitHub.
+-- what other accounts said before it. Everything here is decided on the
+-- text alone; the caller reads GitHub.
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
@@ -16,6 +16,8 @@ module Dfreview.Checks.Report
   , unlinkedWords
   , laterComments
   , othersBefore
+  , cutOthers
+  , othersCap
   , toReport
   , linksOfReport
   , ownWords
@@ -29,10 +31,10 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.Checks.Url (isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
-import Dfreview.Markdown (linkUrl, links, ownText)
+import Dfreview.Markdown (linkUrl, links, ownText, visible)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Text (code, sentenceList)
-import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..), reportAuthors)
+import Dfreview.Text (code, cut, sentenceList)
+import Dfreview.Types.Milestone (ReportComment (..), reportAuthors)
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
 isBotAuthor :: Text -> Bool
@@ -222,15 +224,33 @@ laterComments reports comments = case reverse reports of
         && not (isBotAuthor commentAuthor)
 
 -- | The comments posted before the report by accounts other than a bot or
--- one that takes part in the delivery or its review, each by its author and
--- address: an adopter may have confirmed there.
-othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [OtherComment]
+-- one that takes part in the delivery or its review: an adopter may have
+-- confirmed there. What a text hides is taken out before 'cutOthers', since
+-- a cut inside an HTML comment would show it.
+othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [ReportComment]
 othersBefore takesPart reports comments = case reports of
   [] -> []
   (ReportComment{reportCreatedAt} : _) ->
-    [ OtherComment{otherAuthor = commentAuthor, otherUrl = commentUrl}
-    | Comment{commentAuthor, commentCreatedAt, commentUrl} <- comments
-    , commentCreatedAt < reportCreatedAt
-    , not (isBotAuthor commentAuthor)
-    , not (takesPart (T.toLower commentAuthor))
-    ]
+    cutOthers
+      [ (toReport comment){reportBody = visible commentBody}
+      | comment@Comment{commentAuthor, commentBody, commentCreatedAt} <- comments
+      , commentCreatedAt < reportCreatedAt
+      , not (isBotAuthor commentAuthor)
+      , not (takesPart (T.toLower commentAuthor))
+      ]
+
+-- | The comments of other accounts as they are while their texts have at
+-- most 'othersCap' characters together, and else each cut at an equal share.
+cutOthers :: [ReportComment] -> [ReportComment]
+cutOthers others
+  | sum (map (T.length . reportBody) others) <= othersCap = others
+  | otherwise = [other{reportBody = cut share (reportBody other)} | other <- others]
+  where
+    share = othersCap `div` length others
+
+-- | The most characters that the comments of other accounts have together,
+-- since any account can post them: in @checks.json@, which the test host
+-- takes up to a size, and in the model's view of the report, which is cut at
+-- 200,000.
+othersCap :: Int
+othersCap = 120_000

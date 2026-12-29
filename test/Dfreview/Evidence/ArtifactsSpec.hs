@@ -297,10 +297,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       judgeMapping theContext [] Map.empty (Mapping "A1" MapEvidence ["zzz999"])
         `shouldSatisfy` refusedWith "not accepted claims"
 
-    it "refuses evidence that cites a claim of a kind the pass does not use" $ do
-      let accepted = Map.singleton "abc123" (aClaim "abc123" (TextAtRef "acme/sdk" "src/Main.hs" 1 5))
-      judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
-        `shouldSatisfy` refusedWith "claims are not used here"
+    it "refuses evidence that cites a claim of a kind the pass does not use, also one on another account's comment" $
+      forM_ [TextAtRef "acme/sdk" "src/Main.hs" 1 5, CommentText 3 1 1] $ \input -> do
+        let accepted = Map.singleton "abc123" (aClaim "abc123" input)
+        judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
+          `shouldSatisfy` refusedWith "claims are not used here"
 
   describe "judgeDrop" $
     it "takes accepted claims on the report, a page, a code check or the milestone's own words, and at least one" $ do

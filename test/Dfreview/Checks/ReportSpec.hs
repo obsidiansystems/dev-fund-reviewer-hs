@@ -1,6 +1,6 @@
 -- | What a consumer notices of 'Dfreview.Checks.Report': which texts read
 -- as a delivery report, which comments are the report, what a grantee
--- said after it, and who else commented before it.
+-- said after it, and what other accounts said before it.
 module Dfreview.Checks.ReportSpec (spec) where
 
 import Data.Maybe (fromMaybe)
@@ -8,9 +8,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, cutOthers, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
 import Dfreview.GitHub (Comment (..), Issue (..))
-import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
+import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 at :: Text -> UTCTime
@@ -250,9 +250,20 @@ spec = do
   describe "othersBefore" $ do
     let report = ReportComment 11 "acme" (at "2026-01-05T10:00:00Z") Nothing "" sampleReport
 
-    it "holds the comments another account posted before the report, by author and address" $ do
-      let before = comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."
-      othersBefore (== "acme") [report] [before] `shouldBe` [OtherComment{otherAuthor = "bob", otherUrl = commentUrl before}]
+    it "holds the comments that other accounts posted before the report, each whole" $ do
+      let first = comment 9 "Bob" "2026-01-03T10:00:00Z" "We run the SDK in our wallet."
+          second = comment 10 "eve" "2026-01-04T10:00:00Z" "So do we."
+      othersBefore (== "acme") [report] [first, second]
+        `shouldBe` [ ReportComment 9 "bob" (at "2026-01-03T10:00:00Z") Nothing (commentUrl first) "We run the SDK in our wallet."
+                   , ReportComment 10 "eve" (at "2026-01-04T10:00:00Z") Nothing (commentUrl second) "So do we."
+                   ]
+
+    it "keeps at most 120,000 characters of them together, an equal share of each" $ do
+      let long ident = comment ident "eve" "2026-01-04T10:00:00Z" (T.replicate 60_001 "a")
+      map reportBody (othersBefore (== "acme") [report] [long 9, long 10]) `shouldBe` replicate 2 (T.replicate 59_999 "a" <> "…")
+
+    it "keeps no text that one of them hides in an HTML comment, also in one that is too long to keep whole" $
+      map reportBody (othersBefore (== "acme") [report] [comment 9 "bob" "2026-01-03T10:00:00Z" ("We run it.<!--" <> T.replicate 120_000 "a" <> "-->")]) `shouldBe` ["We run it."]
 
     it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
       let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."
@@ -263,6 +274,13 @@ spec = do
 
     it "holds none when there is no report" $
       othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
+
+  describe "cutOthers" $
+    it "leaves comments with at most 120,000 characters together as they are, and else cuts each at an equal share" $ do
+      let long size = T.replicate size "a"
+          cutTexts = map reportBody . cutOthers . map (ReportComment 9 "eve" (at "2026-01-04T10:00:00Z") Nothing "")
+      map cutTexts [[], [long 119_999, long 1], [long 60_000, long 60_001], [long 120_001]]
+        `shouldBe` [[], [long 119_999, long 1], [long 60_000, long 59_999 <> "…"], [long 119_999 <> "…"]]
 
   describe "ownWords" $
     it "joins what the comments say, with an empty line for each line they quote from someone else" $ do

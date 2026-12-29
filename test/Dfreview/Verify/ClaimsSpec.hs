@@ -428,6 +428,26 @@ spec = do
     it "refuses a comment that is not the grantee's" $ do
       refused =<< verifyClaim sources facts (ReportText 99 1 1)
 
+  describe "COMMENT_TEXT" $ do
+    it "reads lines of another account's comment as that account's word" $ do
+      claim <- expectRight =<< verifyClaim sources facts (CommentText 8 1 1)
+      claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Web
+      claimQuote claim `shouldBe` Just "We run the Widget in our wallet."
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-8"]
+    it "does not quote a line the comment quotes from someone else" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextOthers = [adopterComment{reportBody = "We run it.\n> The Widget is live on MainNet.\n\nEvery day."}]}} (CommentText 8 1 4)
+      claimQuote claim `shouldBe` Just "We run it.\n\n\nEvery day."
+    it "refuses lines that hold only what the comment quotes from someone else" $
+      verifyClaim sources facts{factsContext = reviewContext{contextOthers = [adopterComment{reportBody = "> The Widget is live on MainNet.\n\nWe run it."}]}} (CommentText 8 1 2)
+        `shouldReturn` Left "the cited lines hold no words of that account's own"
+    it "refuses the delivery report, and a comment that the issue did not have before it" $ do
+      forM_ [0, 99] $ \ident ->
+        verifyClaim sources facts (CommentText ident 1 1)
+          `shouldReturn` Left ("comment " <> T.pack (show ident) <> " is not one that another account posted before the report")
+    it "refuses lines the comment does not have" $ do
+      refused =<< verifyClaim sources facts (CommentText 8 2 3)
+
   describe "SPEC_TEXT" $ do
     it "reads lines of the issue body" $ do
       claim <- expectRight =<< verifyClaim sources facts (SpecText IssueBody 1 1)
@@ -738,6 +758,7 @@ summaries =
   , (RunLines "a1" 1 2, "lines 1 to 2 of the log of run a1")
   , (UrlText "https://example.org/page" "uses the Widget daily", "the page holds the quoted words: https://example.org/page")
   , (ReportText 0 1 2, "lines 1 to 2 of the delivery report")
+  , (CommentText 8 1 2, "lines 1 to 2 of a comment by acme-pay")
   , (SpecText IssueBody 1 1, "line 1 of the issue body")
   , (ScanFact "/v1/contracts/abc" "/count", "Scan GET /v1/contracts/abc: /count is 3")
   , (CodeCheck (findingId filesCheck), "MS-FILES passed (acme/widget@aaaaaaaaaaaa): the check ran")
@@ -889,7 +910,7 @@ reviewContext =
     , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []
     , contextDelivery = [deliveryReport]
     , contextLater = []
-    , contextOthers = []
+    , contextOthers = [adopterComment]
     , contextTargets =
         [ Target "acme/widget" sha "tag v1.0.0" False True []
         , Target "acme/late" (T.replicate 40 "b") "branch head" True False []
@@ -899,6 +920,10 @@ reviewContext =
 
 deliveryReport :: ReportComment
 deliveryReport = ReportComment 0 "alice" (time 2026 10 5) Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1" "Delivery report\nWe shipped it."
+
+-- | What an adopter posted on the issue the day before the report.
+adopterComment :: ReportComment
+adopterComment = ReportComment 8 "acme-pay" (time 2026 10 4) Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-8" "We run the Widget in our wallet.\nSince September."
 
 proposal :: Proposal
 proposal =

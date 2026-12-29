@@ -1,19 +1,22 @@
 -- | Claims about text a person wrote: a quote on a web page, lines of a
--- delivery comment, lines of the issue or the proposal, and the claim that
--- something cannot be verified. Report text and page text are the team's
--- word unless the page can only be written by a listed third party.
+-- delivery comment or of another account's, lines of the issue or the
+-- proposal, and the claim that something cannot be verified. Report text and
+-- page text are the team's word unless the page can only be written by a
+-- listed third party.
 module Dfreview.Verify.Claims.Texts
   ( verifyUrlText
   , verifyReportText
+  , verifyCommentText
   , verifySpecText
   , verifyNotVerifiable
   , onlySearchesMade
   ) where
 
 import Data.Char (isDigit)
+import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Markdown (ownText, shownChars, visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId)
 import Dfreview.Verify.Claims.Common
@@ -60,6 +63,19 @@ verifyReportText _ facts input commentId from to =
       pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     context = factsContext facts
+
+-- | Lines of a comment that another account posted on the issue before the
+-- report. They are that account's word, and the summary names the account.
+-- The review does not know whose it is: the team can have a second account.
+verifyCommentText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
+verifyCommentText _ facts input commentId from to = pure $ do
+  comment <- maybe (Left noComment) Right (find ((== commentId) . reportId) (contextOthers (factsContext facts)))
+  -- a line that the comment quotes from someone else is not that account's word
+  (summary, quote) <- quotedLines from to ("a comment by " <> reportAuthor comment) (ownText (reportBody comment))
+  own <- maybe (Left "the cited lines hold no words of that account's own") Right quote
+  pure (verified input Web Stated summary (Just own) [reportUrl comment])
+  where
+    noComment = "comment " <> T.pack (show commentId) <> " is not one that another account posted before the report"
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)
