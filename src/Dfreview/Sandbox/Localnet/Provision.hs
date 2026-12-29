@@ -14,6 +14,7 @@ module Dfreview.Sandbox.Localnet.Provision
   , testParties
   , localnetEnv
   , localnetVariables
+  , bareAddresses
   ) where
 
 import Crypto.Hash.Algorithms (SHA256)
@@ -125,8 +126,18 @@ localnetEnv version provisioned =
 -- | The names @localnet.env@ defines, which a run on LocalNet may give to
 -- a variable of its own (@request_run@'s @env@).
 localnetVariables :: [Text]
-localnetVariables =
-  map fst (variablesOf "" Provisioned{provisionedParties = Map.empty, provisionedSynchronizer = ""})
+localnetVariables = map fst unprovisioned
+
+-- | Those of 'localnetVariables' that hold a host and a port without
+-- @http:\/\/@, as the Rust SDK reads them. Many clients refuse such an
+-- address.
+bareAddresses :: [Text]
+bareAddresses = [name | (name, value) <- unprovisioned, "localhost:" `T.isPrefixOf` value]
+
+-- | The variables of @localnet.env@ with nothing in those that wait for the
+-- LocalNet: its version, its synchronizer and its parties.
+unprovisioned :: [(Text, Text)]
+unprovisioned = variablesOf "" Provisioned{provisionedParties = Map.empty, provisionedSynchronizer = ""}
 
 variablesOf :: Text -> Provisioned -> [(Text, Text)]
 variablesOf version provisioned = variables

@@ -25,7 +25,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex)
-import Dfreview.Sandbox.Localnet.Provision (localnetVariables)
+import Dfreview.Sandbox.Localnet.Provision (bareAddresses, localnetVariables)
 import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand)
 import Dfreview.Sandbox.Shell (argOk, shellQuote)
@@ -229,5 +229,8 @@ describeTemplates =
     , "No DAR is uploaded to LocalNet: the project's own test or script must upload the DARs it needs, with LOCALNET_ADMIN_TOKEN."
     , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: "
         <> T.intercalate ", " localnetVariables
+        <> ". Of these, "
+        <> T.intercalate " and " bareAddresses
+        <> " hold a host and a port without http://, which many clients refuse, and the other addresses begin with it"
         <> ". LOCALNET_SYNCHRONIZER_ID is the synchronizer's logical id (name::fingerprint), not the physical one that Canton's admin API wants: leave a variable for that one out."
     ]
