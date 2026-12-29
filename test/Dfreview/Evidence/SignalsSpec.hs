@@ -528,19 +528,39 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "The docs and the code do not agree on environment variable names; see 1 MS-NAMES finding. The README and the report leave out environment variables the tests need; see 1 MS-NAMES finding."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
+    let noReview = No "No paragraph of the report says, with a link, how security was reviewed or what was found."
+
     it "takes no e-mail address and no place on the page, which GitHub links too, for a link to the review" $ do
       map (answerTo SignalSecurityReview) ["Report vulnerabilities to security@acme.io.", "Vulnerabilities: see [the contacts](#contacts)."]
-        `shouldBe` replicate 2 (No "The report does not say how security was reviewed or what was found.")
+        `shouldBe` replicate 2 noReview
       answerTo SignalSecurityReview "Report vulnerabilities to security@acme.io. The review: https://acme.io/threat-model.pdf"
         `shouldBe` Yes "a paragraph on security, with a link"
 
     it "credits a paragraph on the security review that holds a link" $
-      signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
+      signal SignalSecurityReview (factsOf (reviewOf [] "The SDK is published.\n\nSecurity review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
     it "takes no address inside code for a link to the review" $
       answerTo SignalSecurityReview "Security review: the scanner posts its findings to `https://acme.io/api/findings`."
-        `shouldBe` No "The report does not say how security was reviewed or what was found."
+        `shouldBe` noReview
+
+    it "takes neither the link of an audit trail nor one in another paragraph than the review's" $
+      map (answerTo SignalSecurityReview) ["The audit trail: https://acme.io/trail", "The internal security review is recorded here:\n\n- [Issue 7](https://github.com/acme/sdk/issues/7)"]
+        `shouldBe` replicate 2 noReview
+
+  describe "the signal that the report gives the audit report" $ do
+    let noReport = "No paragraph of the report speaks of an audit and gives a PDF of the audit report."
+
+    it "takes a PDF, in any letter case, or the ID of a finding in a paragraph on the audit, and no other link there, no severity, no PDF further on and none beside an audit trail" $ do
+      map (answerTo SignalAuditReport) ["Audited by Acme Security: [the report](audit/report.PDF)", "The audit found ACM-01-003, now fixed.", "**Audit status:** complete, [final report](https://acme.io/final.pdf)", "- Auditing firm: Acme Security\n- Final report: https://acme.io/final.pdf", "- [Audit_Report.pdf](https://acme.io/files/7)", "- [AuditReport.pdf](https://acme.io/files/7)"]
+        `shouldBe` replicate 6 (Yes "a paragraph on the audit, with a PDF or the ID of a finding")
+      filter ((/= No noReport) . answerTo SignalAuditReport) ["Audited by Acme Security: https://acme.io/summary", "The audit found two high issues.", "Audited by Acme Security.\n\nThe report: https://acme.io/report.pdf", "The audit trail is described in trail.pdf.", "Internal security audit: https://acme.io/notes.pdf", "The SDK is published."]
+        `shouldBe` []
+
+    it "cannot tell when the milestone is an audit and a paragraph on it has another link or a severity, or one on a security review a PDF, so that the ask does not stop the review" $ do
+      let delivered body = signal SignalAuditReport (factsOf (reviewOf ["An independent security review or audit of the SDK"] body []) [])
+      map delivered ["The audit is done.\n\nAudited by Acme Security: https://acme.io/summary", "The audit found two high issues.", "Security review by Acme Security: https://acme.io/review.pdf", "The audit is done.", "Security review: https://acme.io/review", "The SDK is released."]
+        `shouldBe` replicate 3 (Unclear noReport) <> replicate 3 (No noReport)
 
   describe "the condition that the criteria ask for steps a reviewer can reproduce" $
     it "holds for work that can be reproduced or followed from its docs, and not for a guide, the CN Quickstart or defects" $ do
@@ -574,11 +594,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map namesPublishedVersion ["Version 1.2.0 is published on npm.", "The SDK was released as v0.4.", "v1.0.0-rc.1 is published on npm.", "Released under Apache 2.0.", "Published with support for Canton 3.4.", "Released for the 3.4.x line."]
         `shouldBe` [True, True, True, False, False, False]
 
-  describe "the signals that ask for a link beside an audit, a performance run and a usage number" $
-    it "count a link, in any letter case, in the paragraph of the first two and on the line of a usage number, and none further on" $ do
+  describe "the signals that ask for a link beside a performance run and a usage number" $
+    it "count a link, in any letter case, in the paragraph of the run and on the line of the number, and none further on" $ do
       let asked signalled = map (answerTo signalled)
-      asked SignalAuditReport ["Audited by Acme Security.\nHTTPS://acme.io/summary", "Audited by Acme Security.\n\nhttps://acme.io/summary"]
-        `shouldBe` [Yes "a paragraph on the audit, with a link", No "No auditor, scope, audited commit or audit report is given."]
       asked SignalPerformanceRun ["Throughput of 40 a second.\nHTTPS://acme.io/run", "Throughput of 40 a second.\n\nhttps://acme.io/run"]
         `shouldBe` [Yes "a measure of performance (Throughput), with a link", No "No metric, duration, environment or log is given for the performance run."]
       asked SignalUsageSources ["It has 1,200 active users: HTTPS://acme.io/stats", "It has 1,200 active users.\nhttps://acme.io/stats"]

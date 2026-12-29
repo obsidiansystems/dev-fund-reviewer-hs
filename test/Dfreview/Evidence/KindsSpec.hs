@@ -15,9 +15,9 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Evidence.Kinds" $ do
-  it "reads no audit from a criterion that says the work is not audited, or that asks for a threat model" $ do
+  it "reads no audit from a criterion that says the work is not audited, or that asks for a threat model or a security audit of the team's own" $ do
     filter (Set.member Audit . kindsOf) notAudited `shouldBe` []
-    Set.member Audit (kindsOf "An independent audit of the wallet adapter by an outside firm") `shouldBe` True
+    filter (not . Set.member Audit . kindsOf) ["An independent audit of the wallet adapter by an outside firm", "An internal and an external security audit", "External and internal security audits of the contracts"] `shouldBe` []
 
   it "reads no deployment from other teams' use in production" $ do
     filter (Set.member Deployed . kindsOf) othersProduction `shouldBe` []
@@ -60,8 +60,9 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
 kindsOf :: Text -> Set Kind
 kindsOf criterion = milestoneKinds [criterion] "" []
 
--- | Criteria that say the work is not audited, short and long, and one that
--- asks for a threat model, which the team writes itself.
+-- | Criteria that say the work is not audited, short and long, and some that
+-- ask for what the team does itself: a threat model, an audit, a security
+-- review and a penetration test.
 notAudited :: [Text]
 notAudited =
   [ "The code has not yet been audited."
@@ -71,6 +72,10 @@ notAudited =
   , "A wallet adapter with no audit"
   , "Non-audited example apps"
   , "An architecture note and an initial threat model"
+  , "Internal security audit"
+  , "An internal security review of the wallet"
+  , "Internal audit of the contracts"
+  , "Internal penetration test"
   ]
 
 -- | Criteria that say other teams use the work in production.

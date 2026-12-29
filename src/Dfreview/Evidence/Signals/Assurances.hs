@@ -21,10 +21,12 @@ import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
 import Dfreview.Evidence.Artifacts (saysPrivate, updatePattern)
-import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
+import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Kinds (auditWords, notInternal)
+import Dfreview.Evidence.Signals.Conditions (condition, criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links, plain)
-import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Milestone (Context (..))
 
@@ -32,45 +34,45 @@ import Dfreview.Types.Milestone (Context (..))
 -- e-mail address, which GitHub links too, shows no review.
 securityReview :: Facts -> Answer
 securityReview facts
-  | Just one <- firstMaybe good = Yes one
-  | otherwise = No "The report does not say how security was reviewed or what was found."
+  | any showsReview (T.splitOn "\n\n" (allText facts)) = Yes "a paragraph on security, with a link"
+  | otherwise = No "No paragraph of the report says, with a link, how security was reviewed or what was found."
   where
-    good =
-      [ "a paragraph on security, with a link"
-      | paragraph <- T.splitOn "\n\n" (allText facts)
-      , matches securityWordsPattern paragraph
-      , any (isWeb . linkUrl) (links paragraph)
-      ]
+    showsReview paragraph = matches securityWordsPattern paragraph && any (isWeb . linkUrl) (links paragraph)
 
 -- | The words on security.
 securityWordsPattern :: Regex
-securityWordsPattern = regexI "\\b(threat model|security review|audit\\w*|findings?|severity|vulnerabilit\\w*|pen-?test\\w*)\\b"
+securityWordsPattern =
+  regexI ("\\b(threat model|security review|" <> auditWords <> "|findings?|severity|vulnerabilit\\w*|pen-?test\\w*)\\b")
 
--- | One paragraph on the audit, with a link, a PDF or finding IDs.
+-- | One paragraph on the audit, with a PDF or the ID of a finding. Another
+-- link or severities alone may be less than the audit report, and a PDF on
+-- security that no word calls an audit may be a firm's review, so the answer
+-- asks for the report, but leaves it undecided where the milestone is an
+-- audit: the ask would stop the review there.
 auditReport :: Facts -> Answer
 auditReport facts
-  | Just one <- firstMaybe good = Yes one
-  | otherwise = No "No auditor, scope, audited commit or audit report is given."
+  | any (matches auditShownPattern) onAudit = Yes "a paragraph on the audit, with a PDF or the ID of a finding"
+  | mayShowAudit && condition CondAuditMilestone facts = Unclear noReport
+  | otherwise = No noReport
   where
-    good =
-      [ showsWhat paragraph
-      | paragraph <- T.splitOn "\n\n" (allText facts)
-      , matches auditWordsPattern paragraph
-      , showsWhat paragraph /= ("" :: Text)
-      ]
-    showsWhat paragraph
-      | matches bareUrlPattern paragraph = "a paragraph on the audit, with a link"
-      | matches (regexI "\\.pdf\\b") paragraph = "a paragraph on the audit, with a PDF"
-      | matches findingIdPattern paragraph = "a paragraph on the audit, with findings by ID or severity"
-      | otherwise = ""
+    onAudit = paragraphsOn auditWordsPattern
+    mayShowAudit = any (matches auditHintPattern) onAudit || any (matches auditShownPattern) (paragraphsOn securityWordsPattern)
+    paragraphsOn topic = filter (matches topic) (T.splitOn "\n\n" (allText facts))
+    noReport = "No paragraph of the report speaks of an audit and gives a PDF of the audit report."
 
--- | A finding's ID or severity.
-findingIdPattern :: Regex
-findingIdPattern = regexI "\\b[A-Z]{2,6}-\\d{2}-\\d{3}\\b|\\b(?:critical|high|medium|low|informational)\\b"
-
--- | The words on an audit.
+-- | The words on an audit that is not the team's own ('notInternal'), also on
+-- its status and on the auditing firm, which 'auditWords' leaves out, and in a
+-- file's name such as @Audit_Report.pdf@ or @AuditReport.pdf@.
 auditWordsPattern :: Regex
-auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
+auditWordsPattern = regexI (notInternal <> "\\b(?:" <> auditWords <> "|audit status|auditing firm)\\b|audit_?report")
+
+-- | What shows an audit: a PDF, as its report is, or the ID of a finding.
+auditShownPattern :: Regex
+auditShownPattern = regexI "\\.pdf\\b|\\b[A-Z]{2,6}-\\d{2}-\\d{3}\\b"
+
+-- | What may lead to an audit report or sum it up: a link or a severity.
+auditHintPattern :: Regex
+auditHintPattern = regexI (regexSource bareUrlPattern <> "|\\b(?:critical|high|medium|low|informational)\\b")
 
 -- | The adopters' party IDs, the adopters with links, a link to a comment
 -- on an issue, or a comment another account posted on the issue before
