@@ -70,6 +70,11 @@ spec = do
       openingPost (404, Null) `shouldReturn` (Left "X gave no post for this address (404)", [postAsked])
       openingPost (403, Null) `shouldReturn` (Right "null", [postAsked, "/acme/status/123"])
       openingPost failing `shouldReturn` (Right "null", [postAsked, "/acme/status/123"])
+    it "asks Google for the text of a document first, and opens the page when Google gives none" $ do
+      let textAsked = "/document/d/1vT0/export?format=txt"
+          openingDocument answer = asking (\call -> if callPath call == textAsked then answer else (200, Null)) (\gh -> fmap responseBody <$> openPage (webReader gh) "https://docs.google.com/document/d/1vT0/edit")
+      openingDocument (200, "The design.") `shouldReturn` (Right "The design.", [textAsked])
+      openingDocument (404, Null) `shouldReturn` (Right "null", [textAsked, "/document/d/1vT0/edit"])
   describe "oembedAddress" $
     it "asks about a video on YouTube by its ID alone, and about no channel, playlist, embedded video or other site" $ do
       map

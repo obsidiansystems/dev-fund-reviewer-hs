@@ -190,6 +190,7 @@ library
     Dfreview.Marks.Issue
     Dfreview.MonthlyTotals
     Dfreview.Page
+    Dfreview.Page.Document
     Dfreview.Page.Post
     Dfreview.Page.Pull
     Dfreview.Page.Video
@@ -439,6 +440,7 @@ test-suite spec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
     Dfreview.MonthlyTotalsSpec
+    Dfreview.Page.DocumentSpec
     Dfreview.Page.PostSpec
     Dfreview.Page.PullSpec
     Dfreview.Page.TestPage

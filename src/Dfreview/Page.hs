@@ -6,8 +6,9 @@
 -- whitespace is collapsed. The title is kept, since a page that a script
 -- builds may hold no other words. A page that is not text, or that did not
 -- answer with a success status, is an error in words. The page of a video on
--- YouTube is its title, its channel, its day and its description, and that of
--- a post on X is its words, its author and its day, as the sites give them.
+-- YouTube is its title, its channel, its day and its description, that of a
+-- post on X its words, its author and its day, and that of a document on
+-- Google Docs its text, as the sites give them.
 module Dfreview.Page (Page (..), readPage, openPage, oembedAddress, videoPage, answeredPage, htmlToText) where
 
 import Data.Aeson (FromJSON (..), decodeStrict', withObject, (.:))
@@ -20,6 +21,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TEE
 import Dfreview.Checks.Url (withoutSection)
 import Dfreview.Http (Http, Response (..), addressAt, httpGet, readAddress)
+import Dfreview.Page.Document (documentAddress, documentPage)
 import Dfreview.Page.Post (postAddress, postPage)
 import Dfreview.Page.Video (videoDetails)
 import Dfreview.Regex (Regex, capture, regexI)
@@ -55,12 +57,14 @@ readPage http url = do
 -- | GET a web page. A video's page on YouTube may name no video to a reader
 -- without scripts, and answers also when there is no such video, so the site
 -- is asked about the video first. X is asked for a post in the same way,
--- since the post's page shows such a reader nothing. When the site does not
--- say, the page is opened like any other.
+-- since the post's page shows such a reader nothing, and Google for the text
+-- of a document. When the site does not say, the page is opened like any
+-- other.
 openPage :: Http -> Text -> IO (Either Text Response)
 openPage http url
   | Just address <- oembedAddress url = askedAt address (fmap Right . videoPage url)
   | Just address <- postAddress url = askedAt address (postPage url)
+  | Just address <- documentAddress url = askedAt address (fmap Right . documentPage url)
   | otherwise = opened
   where
     opened = httpGet http url
