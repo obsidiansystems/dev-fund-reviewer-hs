@@ -1,5 +1,5 @@
 {
-  "comment": "The limits that apply to one review. Those of a month are in month and are explained there. The limits of a review are provisional until measured ones replace them. The tolerance is the one that docs/design.md sets. Once a limit of a review is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
+  "comment": "The limits that apply to one review. Those of a month are in month and are explained there. The limits of the model leave room above what the largest of 30 past milestones used (docs/design.md, section 7). The others of a review are provisional until measured ones replace them. The tolerance is the one that docs/design.md sets. Once a limit of a review is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
   "review": {
     "minutes": 120,
     "runsPerDay": 3,
@@ -32,19 +32,19 @@
   },
   "model": {
     "name": "claude-opus-5-6",
-    "usdPerReview": 15,
+    "usdPerReview": 25,
     "maxOutputTokens": 32000,
     "contextWindow": 1000000,
     "passes": {
       "evidence": {
-        "turns": 15,
-        "toolCalls": 60,
-        "inputTokens": 600000,
+        "turns": 30,
+        "toolCalls": 120,
+        "inputTokens": 2000000,
         "outputTokens": 20000
       },
       "investigate": {
         "turns": 120,
-        "toolCalls": 360,
+        "toolCalls": 600,
         "inputTokens": 30000000,
         "outputTokens": 200000
       },
@@ -56,7 +56,7 @@
       },
       "refute": {
         "turns": 100,
-        "toolCalls": 240,
+        "toolCalls": 360,
         "inputTokens": 20000000,
         "outputTokens": 100000
       }
