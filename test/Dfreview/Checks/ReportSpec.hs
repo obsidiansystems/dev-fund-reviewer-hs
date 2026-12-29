@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, cutOthers, earlierComments, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, cutOthers, earlierComments, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors, unlinkedCommenters)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -217,6 +217,30 @@ spec = do
     it "takes no bot whose issue body reads as a report, and nobody when no account posted one" $ do
       unlinked (issue "milestone-tracker[bot]" sampleReport) [] `shouldBe` []
       unlinked (issue "someone" "Nothing here.") [] `shouldBe` []
+
+  describe "unlinkedCommenters" $ do
+    let pulls = "PRs: https://github.com/acme/sdk/pull/7"
+        by ident author = comment ident author ("2026-01-0" <> T.pack (show ident) <> "T10:00:00Z")
+        commenters = unlinkedCommenters (`elem` ["acme", "reviewer"])
+
+    it "takes each account outside the grant that posted a comment with a link of its own, once and newest comment first, and no bot, and no account of the grant or the review in any letter case" $ do
+      let comments =
+            [ by 1 "acme" pulls
+            , by 2 "Reviewer" pulls
+            , by 3 "github-actions" pulls
+            , by 4 "erin" ("> " <> pulls)
+            , by 5 "bob" pulls
+            , by 6 "frank" "When is it due?"
+            , by 7 "Carol" pulls
+            , by 8 "dave" pulls
+            , by 9 "bob" pulls
+            ]
+      commenters [] comments `shouldBe` ["bob", "dave", "carol"]
+
+    it "takes none when the review reads a delivery, and nobody when no such account posted a comment with a link" $ do
+      let own = by 1 "acme" pulls
+      commenters (orShortComments (== "acme") [own] []) [own, by 2 "bob" pulls] `shouldBe` []
+      commenters [] [own] `shouldBe` []
 
   describe "reportEditedAt" $ do
     it "takes the body's last edit as given, not the issue's last change, which any comment moves" $ do

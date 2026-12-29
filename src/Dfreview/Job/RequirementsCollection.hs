@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, earlierComments, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, earlierComments, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors, unlinkedCommenters)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -66,6 +66,9 @@ data CollectedRequirements = CollectedRequirements
   , reqsUnlinked :: [Text]
   -- ^ With no delivery report of the grantee set, the accounts outside the
   -- grant that posted one, which a listed reviewer can link.
+  , reqsUnlinkedCommenters :: [Text]
+  -- ^ With nothing read as the delivery, the accounts outside the grant that
+  -- posted a comment with a link.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReposPastLimit :: [Text]
@@ -99,6 +102,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
         , cdReportLinks
         , cdReportText
         , cdUnlinked
+        , cdUnlinkedCommenters
         , cdNotes
         } = collectForChecks (limitsReads envLimits) grantees gd
       notes = gdNotes <> cdNotes
@@ -118,6 +122,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsEarlierComments = cdEarlierComments
       , reqsOthers = cdOthers
       , reqsUnlinked = cdUnlinked
+      , reqsUnlinkedCommenters = cdUnlinkedCommenters
       , reqsRepos = cdRepos
       , reqsReposPastLimit = cdReposPastLimit
       , reqsReportAt = cdReportAt
@@ -164,8 +169,8 @@ data GatesData = GatesData
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
   , gdReviewers :: [Text]
   -- ^ The champion and the listed reviewers, by login in lower case: their
-  -- comments confirm no adoption, are never taken for a delivery report by
-  -- an account outside the grant, and are the team's only when the report is
+  -- comments confirm no adoption, are never taken for the delivery of an
+  -- account outside the grant, and are the team's only when the report is
   -- theirs.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
@@ -240,6 +245,9 @@ data ChecksData = ChecksData
   , cdUnlinked :: [Text]
   -- ^ With no delivery report of the grantee set, the accounts outside the
   -- grant that posted one.
+  , cdUnlinkedCommenters :: [Text]
+  -- ^ With nothing read as the delivery, the accounts outside the grant that
+  -- posted a comment with a link.
   , cdNotes :: [Text]
   -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
   }
@@ -249,6 +257,7 @@ data ChecksData = ChecksData
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
 collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments, gdReviewers} =
   let isGrantee = (`elem` grantees)
+      takesPart = (`elem` (grantees <> gdReviewers))
       picked = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       unlinked = unlinkedAuthors gdReviewers picked (gdIssue gd) gdFilteredComments
       reports = if null unlinked then orShortComments isGrantee gdFilteredComments picked else picked
@@ -264,13 +273,14 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         , cdGateReports = picked
         , cdLaterComments = laterComments reports gdFilteredComments
         , cdEarlierComments = earlierComments isGrantee gdReviewers reports gdFilteredComments
-        , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
+        , cdOthers = othersBefore takesPart reports gdFilteredComments
         , cdRepos = repos
         , cdReposPastLimit = pastLimit
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks
         , cdReportText = reportText
         , cdUnlinked = unlinked
+        , cdUnlinkedCommenters = unlinkedCommenters takesPart reports gdFilteredComments
         , cdNotes = noReportNote picked
         }
 

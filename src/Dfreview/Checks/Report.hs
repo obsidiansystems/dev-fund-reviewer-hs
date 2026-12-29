@@ -14,6 +14,7 @@ module Dfreview.Checks.Report
   , postedReport
   , unlinkedAuthors
   , unlinkedWords
+  , unlinkedCommenters
   , laterComments
   , earlierComments
   , othersBefore
@@ -210,6 +211,19 @@ unlinkedAuthors reviewers reports issue comments
 -- is tagged, and that their report was not read.
 unlinkedWords :: [Text] -> Text
 unlinkedWords accounts = sentenceList (map code accounts) <> ", not linked to the grant, not read"
+
+-- | The accounts outside the grant that posted a comment with a link, however
+-- short, while the review reads nothing as the delivery: the team's may be
+-- among them, and a listed reviewer's @/verify \@login@ would link it. By
+-- login in lower case, each once, and never a bot nor an account that takes
+-- part in the delivery or its review. The newest comment comes first, since
+-- a person starts such a review after the delivery, and an adopter may have
+-- confirmed before it. The given reports are those the review reads, as
+-- 'orShortComments' gives them.
+unlinkedCommenters :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [Text]
+unlinkedCommenters takesPart reports comments
+  | null reports = reportAuthors (reverse (orShortComments (not . takesPart) comments reports))
+  | otherwise = []
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

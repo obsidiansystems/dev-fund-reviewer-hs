@@ -121,7 +121,7 @@ A review starts when the grantee posts a delivery report on an open milestone is
 - a comment with more than 300 characters besides quoted lines, a word about the delivery, such as "delivered" or "released", and a link;
 - the issue's own text, when it says that something was delivered and has at least two links. The comments are then not read as the report.
 
-Any other comment with a link starts no review by itself. On an issue where nobody posted a report, a listed reviewer, the champion or, by hand, anyone with write access can still start one. It reads the grantee's comments with a link in place of the report, and holds the work to the day of the last of them.
+Any other comment with a link starts no review by itself. On an issue where nobody posted a report, a listed reviewer, the champion or, by hand, anyone with write access can still start one. It reads the grantee's comments with a link in place of the report, and holds the work to the day of the last of them. When the grantee posted no such comment, the review reads none and names the accounts outside the grant that did, the last five at most. A listed reviewer or the champion can then link the one that delivered with `/verify @login`, which starts the review again.
 
 An issue counts as a milestone's when it has the label `milestone-tracking` or its title names a milestone, unless it has the label `proposal-tracking` or is marked as a scope amendment or an uplift vote. Nobody can start a review on an amendment or an uplift vote. The monthly reports of the maintenance grants have neither the label `milestone-tracking` nor a milestone in the title. On such an issue only a listed reviewer can start a review, since the bot finds no champion when the title names no milestone.
 

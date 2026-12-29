@@ -21,10 +21,11 @@ spec = describe "Dfreview.Eval.Run" $ do
     rec <- recordIn "test/fixtures/eval-run"
     map verdictVerdict . assessmentVerdicts <$> recordAssessment rec `shouldBe` Just [CannotVerify]
 
-  it "reads the checks of a run an older build made, which list no accounts whose report and no repositories whose code was not read, as checks with none" $ do
+  it "reads the checks of a run an older build made, which list no accounts whose report or comment and no repositories whose code was not read, as checks with none" $ do
     -- the fixture's checks were written before the checks listed them
     rec <- recordIn "test/fixtures/eval-run"
-    (checksUnlinked <$> recordChecks rec, checksUnread <$> recordChecks rec) `shouldBe` (Just [], Just [])
+    (checksUnlinked <$> recordChecks rec, checksUnlinkedCommenters <$> recordChecks rec, checksUnread <$> recordChecks rec)
+      `shouldBe` (Just [], Just [], Just [])
 
   it "takes a start that does not record whether staff of either team started the run as one that cannot show that none did" $ do
     -- the fixture's start was written before the start recorded it

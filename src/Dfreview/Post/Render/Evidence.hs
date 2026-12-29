@@ -2,8 +2,8 @@
 -- what a reviewer needs, what is missing and what the grantee is asked to
 -- add, what the report need not add, why the review stopped or went on, and
 -- how to start it again by editing the report, within the daily run limit.
--- A review that read no report says whether a report by an account not
--- linked to the grant is on the issue.
+-- A review that read no report names the accounts not linked to the grant
+-- that posted one or, if none did, a comment with a link.
 module Dfreview.Post.Render.Evidence
   ( evidenceSection
   , evidenceState
@@ -27,7 +27,7 @@ import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
-import Dfreview.Text (code, plural)
+import Dfreview.Text (code, more, plural, upTo)
 import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Claim (VerifiedClaim (..))
@@ -99,18 +99,37 @@ leftToReview review evidence
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
 -- line, with who can link it and how; else that the issue holds no report,
--- and how a shorter comment is read in its place.
+-- whose comments with a link the review did not read, and how such a
+-- comment is read in its place.
 noReportLines :: ReviewData -> [Text]
-noReportLines review = case checksUnlinked (reviewChecks review) of
+noReportLines review = case checksUnlinked checks of
   [] ->
     [ noReportFound
+        <> commentersWords (checksUnlinkedCommenters checks)
         <> " When a comment with a link is the delivery, a "
         <> linker
         <> " can link its author to the grant and start the review with `/verify @login`."
     ]
   unlinked -> map (`unlinkedLine` Just linker) unlinked
   where
+    checks = reviewChecks review
     linker = whoCanVerify (startChampions (reviewStart review))
+
+-- | That the review did not read what these accounts not linked to the grant
+-- posted with a link, as a sentence after another; nothing when there are
+-- none. At most five are named, the last that commented.
+commentersWords :: [Text] -> Text
+commentersWords accounts = case accounts of
+  [] -> ""
+  [_] -> notRead "this account is"
+  _ -> notRead "these accounts are"
+  where
+    notRead who =
+      " The review did not read what "
+        <> upTo 5 more (map code accounts)
+        <> " posted with a link, because "
+        <> who
+        <> " not linked to the grant."
 
 -- | One line per missing item, with what the grantee is asked to add, and
 -- under EC-G2 the criteria that have no evidence.

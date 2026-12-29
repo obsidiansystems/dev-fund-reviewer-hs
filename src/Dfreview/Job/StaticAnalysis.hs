@@ -33,6 +33,7 @@ staticAnalysisJob env = do
         StaticAnalysisArtifact
           { checksContext = coContext checksOut
           , checksUnlinked = reqsUnlinked reqs
+          , checksUnlinkedCommenters = reqsUnlinkedCommenters reqs
           , checksChecklist = reqsChecklist reqs
           , checksChecks = coChecks checksOut
           , checksGates = gates
