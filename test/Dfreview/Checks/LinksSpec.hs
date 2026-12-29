@@ -13,7 +13,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, threadOf, withoutSection)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkPath, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, threadOf, withoutSection)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -50,6 +50,10 @@ spec = do
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
       map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/compare/v1.0.0...v1.1.0", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
         `shouldBe` [Just "acme/widget", Just "acme/widget", Just "acme/widget", Nothing, Nothing]
+  describe "linkPath" $
+    it "gives the path of a file or a folder on GitHub, and none for another page of a repository" $
+      map (linkPath . classifyLink) ["https://github.com/acme/widget/blob/main/src/App.js#L3", "https://github.com/acme/widget/tree/main/docs", "https://github.com/acme/widget/pull/60"]
+        `shouldBe` [Just "src/App.js", Just "docs", Nothing]
   describe "pagesRepo" $
     it "names the repository that publishes a project's GitHub Pages site, and none for the site of an account or for another address" $
       map pagesRepo ["https://acme.github.io/widget/", "https://ACME.github.io/widget/docs/setup.html", "https://acme.github.io/", "https://docs.acme.example/widget/"]

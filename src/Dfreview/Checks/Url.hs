@@ -7,6 +7,7 @@ module Dfreview.Checks.Url
   , classifyLink
   , decodeSegment
   , linkRepo
+  , linkPath
   , needsRefNames
   , splitRef
   , hasDotPart
@@ -141,6 +142,13 @@ linkRepo = \case
   LinkActionRun repo _ -> Just repo
   LinkCompare repo _ -> Just repo
   LinkPage repo -> Just repo
+  _ -> Nothing
+
+-- | The path of the file or the folder that a GitHub address shows.
+linkPath :: LinkKind -> Maybe Text
+linkPath = \case
+  LinkBlob _ _ path -> Just path
+  LinkTree _ _ path -> Just path
   _ -> Nothing
 
 -- | Whether only the repository's branches and tags tell where a file or

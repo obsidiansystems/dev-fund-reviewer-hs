@@ -18,19 +18,19 @@ module Dfreview.Evidence.Signals.Report
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
-import Dfreview.Checks.Url (sameRepo)
+import Dfreview.Checks.Url (classifyLink, isWeb, linkPath, linkRepo, sameRepo)
 import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
 import Dfreview.Evidence.Artifacts (cannotOpen)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links, withoutEndMarks)
+import Dfreview.Markdown (Link (..), codeTexts, links, withoutEndMarks)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Draft (Draft (..), proseDrafts)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
@@ -379,7 +379,7 @@ sampleOutput facts
         <> ["a screenshot" | matches picturePattern text]
 
 -- | Where the tests run, a count, or the tests by the path of a file, a
--- folder or a script.
+-- folder or a script, in code, in the words of a link or in its address.
 testsExplained :: Facts -> Answer
 testsExplained facts
   | not (null said) = Yes (sentenceList said)
@@ -391,23 +391,29 @@ testsExplained facts
         <> [ "a test count (" <> count <> ")"
            | Just count <- [firstMatch testCountPattern text]
            ]
-        <> ["test files by name" | matches testFilePattern text]
+        <> ["test files by name" | any (matches testFilePattern) (codeTexts text <> concatMap placesIn (links text))]
+    -- a bare address has no words of its own, words with a blank, as "Build/test
+    -- instructions", name no file, and those of a link into a repository may be
+    -- the name of a CI job, while its address tells the file; the slash before a
+    -- path makes a folder at the root read as one below another does
+    placesIn Link{linkUrl = url, linkLabel = label} =
+      [label | isNothing (linkRepo kind), not (isWeb label || T.any (== ' ') label)]
+        <> ["/" <> path | Just path <- [linkPath kind]]
+      where
+        kind = classifyLink url
 
 -- | A count of tests.
 testCountPattern :: Regex
 testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 
--- | A path of a test file, of a folder of tests or of a test script, in
--- backticks.
+-- | A path of a test file, of a folder of tests or of a test script.
 testFilePattern :: Regex
 testFilePattern =
   regexI
-    ( "`[^`]*(?:"
-        <> regexSource testPath
+    ( regexSource testPath
         <> "|/tests?(?![\\w.-])"
         <> "|(?:\\b|_)tests?\\.sh\\b"
         <> "|(?<![\\w.-])tests?[-_][\\w.-]*\\.sh\\b"
-        <> ")[^`]*`"
     )
 
 -- | The README agrees with the code: no sentence of a README that says a

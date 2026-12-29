@@ -1136,12 +1136,18 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answerTo SignalTestsExplained "CI at the delivered commit: https://github.com/acme/sdk/actions/runs/4242, 42 tests pass."
         `shouldBe` Yes "a CI run and a test count (42 tests)"
 
-    it "finds the tests the report names by a path: a file, also one under __tests__ or named test_*.py, a folder or a script, and no other path that has test in it" $ do
-      let naming path = answerTo SignalTestsExplained ("See `" <> path <> "`.")
+    it "finds the tests the report names by a path: a file, also one under __tests__ or named test_*.py, a folder or a script, and no other path that has test in it, in code, in a code block, in the words of a link or in its address" $ do
+      let sdk = "https://github.com/acme/sdk/blob/main/"
+          forms path = ["See `" <> path <> "`.", "```\ncat " <> path <> "\n```", "See [" <> path <> "](https://acme.io/guide).", "See [the scenarios](" <> sdk <> path <> ").", "See " <> sdk <> path]
           tests = ["src/__tests__/env.ts", "src/test_ledger.py", "examples/vote/test", "crates/ledger/tests", "scripts/sandbox-test.sh", "scripts/run_tests.sh", "scripts/test-all.sh", "scripts/tests_all.sh"]
           others = ["src/latest/env.ts", "packages/test-kit", "deploy/testnet", "scripts/latest.sh", "scripts/mint-test-token.sh"]
-      filter ((/= Yes "test files by name") . naming) tests `shouldBe` []
-      filter ((/= No "The report links no CI run, gives no count of its tests and names no test file.") . naming) others `shouldBe` []
+      [form | form <- concatMap forms tests, answerTo SignalTestsExplained form /= Yes "test files by name"] `shouldBe` []
+      [form | form <- concatMap forms others, answerTo SignalTestsExplained form /= noTests] `shouldBe` []
+
+    it "finds a link to a folder of tests at the root, and no link that only leads into a repository or a site named test, nor words between two pieces of code" $ do
+      answerTo SignalTestsExplained "The scenarios: https://github.com/acme/sdk/tree/main/tests" `shouldBe` Yes "test files by name"
+      filter ((/= noTests) . answerTo SignalTestsExplained) ["See https://github.com/acme/test/pull/3", "See [the code](https://github.com/acme/test/blob/main/README.md)", "See https://app.test.acme.io/", "See the [Build/test instructions](https://acme.io/build).", "CI: [build/test](https://github.com/acme/sdk/actions/workflows/ci.yml)", "Run `make`, not tests/ of `core`."]
+        `shouldBe` []
   where
     -- what a signal answers of a report that says only this
     answerTo asked body = signal asked (factsOf (reviewOf [] body []) [])
@@ -1172,6 +1178,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps = answerTo SignalNodeSteps
     noNodeCommand = No "The report gives no build or test command, log, CI run or update IDs for the steps that need a node."
+    noTests = No "The report links no CI run, gives no count of its tests and names no test file."
     usage = answerTo SignalUsageSources
     docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}
