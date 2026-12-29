@@ -324,6 +324,10 @@ spec = do
         -- a review that read no report, when these accounts outside the grant posted one, and its whole comment
         unreadReview accounts = (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport}
         unread accounts = wholeComment (unreadReview accounts) (rechecked verdicts)
+        -- what the section of the code checks says when no delivered repository was read
+        noRepository =
+          "The files, license, CI and settings were not checked, because no delivered repository was read. \
+          \They are checked when the report links the delivered repository and the bot can read it.\n"
 
     it "writes a criterion line with its id, verdict and sources" $ do
       body `shouldSatisfy` T.isInfixOf "**A1**"
@@ -798,10 +802,7 @@ spec = do
     it "says that no repository was identified and what was not checked, with no count of findings, when a report was read that links no code" $ do
       let noCode = delivering [report "Delivered."] [] []
       noCode `shouldSatisfy` T.isInfixOf " · Delivered: no repository was identified · Started by"
-      noCode
-        `shouldSatisfy` T.isInfixOf
-          "\n### Findings from the code checks\n\nThe files, license, CI and settings were not checked, because no delivered repository was read. \
-          \They are checked when the report links the delivered repository and the bot can read it.\n"
+      noCode `shouldSatisfy` T.isInfixOf ("\n### Findings from the code checks\n\n" <> noRepository)
 
     it "counts 0 findings when a repository was identified and no check failed" $ do
       let page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
@@ -826,11 +827,13 @@ spec = do
       found [guessed "MS-CI", guessed "MS-FILES", check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
         `shouldSatisfy` T.isInfixOf " · 1 finding from the code checks · 2 checks did not pass at a commit the bot guessed\n\n### Gates\n"
 
-    it "counts and lists a failed check though no report was read or no repository was identified" $
-      forM_ [[], [report "Delivered."]] $ \reports -> do
-        let failedBody = delivering reports [] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
-        failedBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (1)\n"
-        failedBody `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
+    it "counts and lists a failed check, after what was not checked when no report was read or no repository was identified" $ do
+      let failedBody reports targets = delivering reports targets [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
+          sectionWith gap = "\n### Findings from the code checks (1)\n\n" <> gap <> "**Minor**\n\n- `"
+      failedBody [] [] `shouldSatisfy` T.isInfixOf (sectionWith "The delivery was not checked, because no delivery report was read.\n\n")
+      failedBody [report "Delivered."] [] `shouldSatisfy` T.isInfixOf (sectionWith (noRepository <> "\n"))
+      failedBody [report "Delivered."] [target] `shouldSatisfy` T.isInfixOf (sectionWith "")
+      failedBody [report "Delivered."] [target] `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
 
     it "shows a backquote in the detail of any check but the delivery check as text" $ do
       let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])

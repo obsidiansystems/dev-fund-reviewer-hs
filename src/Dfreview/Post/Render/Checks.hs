@@ -36,18 +36,20 @@ severityWord = \case
   Minor -> "Minor"
   Info -> "Note"
 
--- | The section, as lines. With no failed check it says what was not checked
--- ('notChecked'), as a count of 0 would read as a clean result.
+-- | The section, as lines. What was not checked ('notChecked') stands before
+-- the findings, and with no failed check it stands in place of their count,
+-- as a count of 0 would read as a clean result.
 findingsSection :: ReviewData -> [Text]
-findingsSection review = ["### " <> title, ""] <> failedLines <> folds
+findingsSection review = ["### " <> title, ""] <> maybe [] (\why -> [why, ""]) gap <> failedLines <> folds
   where
     checks = checksChecks (reviewChecks review)
     failed = failedChecks review
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
+    gap = notChecked review
     counts = counted findingsTitle failed
-    (title, failedLines) = case (failed, notChecked review) of
-      ([], Just why) -> (findingsTitle, [why, ""])
+    (title, failedLines) = case (failed, gap) of
+      ([], Just _) -> (findingsTitle, [])
       ([], Nothing) -> (counts, [if null unverified then "No failed checks." else "No findings.", ""])
       _ -> (counts, concatMap group [Blocker, Major, Minor, Info])
     group severity = case [c | c <- failed, checkSeverity c == severity] of
