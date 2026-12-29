@@ -738,6 +738,22 @@ spec = do
       commented ["outsider"] ["outsider", "other"] `shouldBe` unread ["outsider"]
       checkPublish 12 [] (commented [] ["outsider", "other"]) Nothing `shouldBe` []
 
+    it "says of a listed reviewer and a champion who posted a comment with a link that /verify links neither, and where the account of one who delivered is named" $ do
+      let unreported = unreadReview []
+          commented accounts = renderComment unreported{reviewStart = start{startReviewers = ["listed"]}, reviewChecks = (reviewChecks unreported){checksUnlinkedCommenters = accounts}} (rechecked verdicts)
+          linking = " and start the review with `/verify @login`."
+          named accounts =
+            linking
+              <> " That command links no listed reviewer and no champion. When the delivery is what "
+              <> accounts
+              <> " posted with a link, Foundation staff name the account for this grant in `.github/dev-fund-reviewer/grantees.yml` first, under the grant's merged proposal, which this issue has to name.\n"
+      commented ["listed"] `shouldSatisfy` T.isInfixOf (named "`listed`")
+      commented ["listed"] `shouldSatisfy` T.isInfixOf "there is no evidence to check yet. When a comment with a link is the delivery, "
+      commented ["listed", "outsider", "champ-one"] `shouldSatisfy` T.isInfixOf (named "`listed` and `champ-one`")
+      commented ["listed", "outsider"] `shouldSatisfy` T.isInfixOf " what `outsider` posted with a link, because this account is not linked to the grant. "
+      commented ["outsider"] `shouldSatisfy` T.isInfixOf (linking <> "\n")
+      checkPublish 12 [] (withState (emptyState 12) (commented ["listed", "champ-one"])) Nothing `shouldBe` []
+
     it "starts with each verdict and its criteria, those that need a look first, then the evidence check and the count of findings" $ do
       let failed = delivering [report "Delivered."] [target] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
       failed

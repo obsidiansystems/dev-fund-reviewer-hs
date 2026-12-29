@@ -67,8 +67,8 @@ data CollectedRequirements = CollectedRequirements
   -- ^ With no delivery report of the grantee set, the accounts outside the
   -- grant that posted one, which a listed reviewer can link.
   , reqsUnlinkedCommenters :: [Text]
-  -- ^ With nothing read as the delivery, the accounts outside the grant that
-  -- posted a comment with a link.
+  -- ^ With nothing read as the delivery, the accounts not linked to the
+  -- grant that posted a comment with a link.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReposPastLimit :: [Text]
@@ -246,8 +246,8 @@ data ChecksData = ChecksData
   -- ^ With no delivery report of the grantee set, the accounts outside the
   -- grant that posted one.
   , cdUnlinkedCommenters :: [Text]
-  -- ^ With nothing read as the delivery, the accounts outside the grant that
-  -- posted a comment with a link.
+  -- ^ With nothing read as the delivery, the accounts not linked to the
+  -- grant that posted a comment with a link.
   , cdNotes :: [Text]
   -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
   }
@@ -257,7 +257,6 @@ data ChecksData = ChecksData
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
 collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments, gdReviewers} =
   let isGrantee = (`elem` grantees)
-      takesPart = (`elem` (grantees <> gdReviewers))
       picked = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       unlinked = unlinkedAuthors gdReviewers picked (gdIssue gd) gdFilteredComments
       reports = if null unlinked then orShortComments isGrantee gdFilteredComments picked else picked
@@ -273,14 +272,14 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         , cdGateReports = picked
         , cdLaterComments = laterComments reports gdFilteredComments
         , cdEarlierComments = earlierComments isGrantee gdReviewers reports gdFilteredComments
-        , cdOthers = othersBefore takesPart reports gdFilteredComments
+        , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
         , cdRepos = repos
         , cdReposPastLimit = pastLimit
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks
         , cdReportText = reportText
         , cdUnlinked = unlinked
-        , cdUnlinkedCommenters = unlinkedCommenters takesPart reports gdFilteredComments
+        , cdUnlinkedCommenters = unlinkedCommenters isGrantee reports gdFilteredComments
         , cdNotes = noReportNote picked
         }
 

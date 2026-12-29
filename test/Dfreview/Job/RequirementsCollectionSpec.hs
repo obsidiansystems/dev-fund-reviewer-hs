@@ -130,11 +130,11 @@ spec =
       (map reportId (cdReports alone), cdUnlinked alone, cdNotes alone) `shouldBe` ([10], [], ["The issue holds no delivery report."])
       (cdReports besides, cdUnlinked besides) `shouldBe` ([], ["stranger"])
 
-    it "names the accounts that posted a comment with a link only when it reads no delivery, and no grantee or listed reviewer among them" $ do
+    it "names the accounts that posted a comment with a link only when it reads no delivery, also a listed reviewer, and no grantee" $ do
       let short ident author = comment ident author "2026-01-10T00:00:00Z" "PRs: https://github.com/acme/sdk/pull/7"
           outside = comment 13 "stranger" "2026-01-11T00:00:00Z" sampleReport
           commenters comments = cdUnlinkedCommenters (collectForChecks limits ["grantee-one"] (gatesData (issue "") comments){gdReviewers = ["reviewer-one"]})
-      commenters [short 10 "reviewer-one", short 11 "stranger"] `shouldBe` ["stranger"]
+      commenters [short 10 "reviewer-one", short 11 "stranger"] `shouldBe` ["stranger", "reviewer-one"]
       commenters [short 11 "stranger", short 12 "grantee-one"] `shouldBe` []
       commenters [short 12 "grantee-one", outside] `shouldBe` ["stranger"]
 

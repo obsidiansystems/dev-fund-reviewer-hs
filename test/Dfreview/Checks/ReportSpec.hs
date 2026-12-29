@@ -221,12 +221,12 @@ spec = do
   describe "unlinkedCommenters" $ do
     let pulls = "PRs: https://github.com/acme/sdk/pull/7"
         by ident author = comment ident author ("2026-01-0" <> T.pack (show ident) <> "T10:00:00Z")
-        commenters = unlinkedCommenters (`elem` ["acme", "reviewer"])
+        commenters = unlinkedCommenters (== "acme")
 
-    it "takes each account outside the grant that posted a comment with a link of its own, once and newest comment first, and no bot, and no account of the grant or the review in any letter case" $ do
+    it "takes each account not linked to the grant that posted a comment with a link of its own, once and newest comment first, and no bot, and no grantee in any letter case" $ do
       let comments =
             [ by 1 "acme" pulls
-            , by 2 "Reviewer" pulls
+            , by 2 "Acme" pulls
             , by 3 "github-actions" pulls
             , by 4 "erin" ("> " <> pulls)
             , by 5 "bob" pulls
