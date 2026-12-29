@@ -18,7 +18,7 @@ module Dfreview.Evidence.Signals.Report
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
@@ -26,18 +26,19 @@ import Dfreview.Checks.Paths (testPath)
 import Dfreview.Checks.Url (sameRepo)
 import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
+import Dfreview.Evidence.Artifacts (cannotOpen)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links)
+import Dfreview.Markdown (Link (..), links, withoutEndMarks)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Draft (Draft (..), proseDrafts)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
 import Dfreview.Spec.Reference (numKey)
 import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
-import Dfreview.Text (cut, plural, sentenceList)
+import Dfreview.Text (cut, firstWithin, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), needsEvidence)
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), itemReason, needsEvidence)
 import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
@@ -158,20 +159,25 @@ evidenceMap facts
     undecided = criteriaIn [Undecided] facts
     count = T.pack . show . length
 
--- | No link the checks opened is closed to a reader: no failed or private
--- MS-EVIDENCE check, and none that found a file or a folder absent at a
--- guessed commit, where that is no failure ('namedFiles').
+-- | No link the checks opened is closed to a reader: none is gone, lies in a
+-- repository that GitHub does not show or asks for a sign-in, and none names
+-- a file or a folder that a guessed commit lacks, where that is no failure
+-- ('namedFiles'). A pull request that was closed still opens, and
+-- 'Dfreview.Evidence.Signals.Kinds.upstreamPrs' names it. The links that a
+-- check says the same of stand together, as many as the item's line has room
+-- for, with the others counted.
 linksOpen :: Facts -> Answer
-linksOpen facts = case problems of
-  [] -> Yes "links that open"
-  (first : _) -> No first
+linksOpen facts
+  | null shut = Yes "links that open"
+  | otherwise = No (firstWithin itemReason (map naming [8, 7 .. 2]) (naming 1))
   where
-    evidence = checksOf facts "MS-EVIDENCE"
-    problems = mapMaybe problem evidence
-    problem check@Check{checkSubject = address, checkCode = code}
-      | checkStatus check == Fail || code == Just Absent = Just (address <> ": " <> checkDetail check)
-      | code == Just SignIn = Just (address <> " asks for a sign-in")
-      | otherwise = Nothing
+    shut = [check | check <- checksOf facts "MS-EVIDENCE", checkCode check == Just Absent || cannotOpen check]
+    causes = [(why, [checkSubject check | check <- shut, checkDetail check == why]) | why <- nubOrd (map checkDetail shut)]
+    naming n =
+      T.unwords
+        [ upTo n (`plural` "more link") addresses <> ": " <> withoutEndMarks why <> "."
+        | (why, addresses) <- causes
+        ]
 
 -- | The report links the merged amendment to the proposal, or a pull
 -- request of the Fund other than the proposal's own.

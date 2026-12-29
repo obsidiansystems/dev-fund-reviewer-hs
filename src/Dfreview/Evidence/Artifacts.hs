@@ -16,6 +16,7 @@ module Dfreview.Evidence.Artifacts
     -- * What the checks found about one
   , ArtifactState (..)
   , stateOf
+  , cannotOpen
 
     -- * The code's reading of the model's map
   , judgeMapping

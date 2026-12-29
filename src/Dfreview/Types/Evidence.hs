@@ -10,6 +10,7 @@ module Dfreview.Types.Evidence
     -- * What code decides
   , ItemState (..)
   , CheckedItem (..)
+  , itemReason
   , CriterionState (..)
   , needsEvidence
   , CriterionEvidence (..)
@@ -111,6 +112,11 @@ data CheckedItem = CheckedItem
 
 instance ToJSON CheckedItem where toJSON = genericToJSON (recordOptions "checked")
 instance FromJSON CheckedItem where parseJSON = genericParseJSON (recordOptions "checked")
+
+-- | The most characters of why an item is missing or undecided that its line
+-- in the posted comment shows: it cuts a longer reason there.
+itemReason :: Int
+itemReason = 400
 
 data CriterionState
   = HasEvidence

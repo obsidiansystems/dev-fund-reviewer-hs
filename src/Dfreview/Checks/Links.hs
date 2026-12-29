@@ -310,13 +310,15 @@ commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
 pullCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
 pullCheck input cited repo number = do
   answer <- getPull (inputGitHub input) repo number
-  pure $ case answer of
-    -- a missing one is no finding, as GitHub answers so for an issue's number too
-    Left err -> [unread input link (describeError err)]
-    Right Pull{pullState = state, pullClosedAt = closedAt} -> [judged (if openAtCutoff input closedAt then PullOpen else state) closedAt]
+  case answer of
+    Left err -> map noFinding <$> notGiven input link repo err
+    Right Pull{pullState = state, pullClosedAt = closedAt} ->
+      pure [judged (if openAtCutoff input closedAt then PullOpen else state) closedAt]
   where
     link = citedLink cited
     posted = citedAt cited
+    -- a missing one is no finding, as GitHub answers so for an issue's number too
+    noFinding c = if checkCode c == Just Absent then unread input link (describeError GhNotFound) else c
     judged state closedAt =
       let (status, detail) = pullVerdict posted (citedText cited) state closedAt
        in finding input link status detail (pullCode posted state closedAt)
@@ -395,7 +397,8 @@ commentCheck input link repo ident =
     posted comment =
       [finding input link Pass ("the comment is by @" <> commentAuthor comment <> ", posted on " <> day (commentCreatedAt comment)) Nothing]
 
--- | The checks of an issue or a comment that GitHub did not give.
+-- | The checks of an issue, a comment or a pull request that GitHub did not
+-- give.
 notGiven :: CheckInput -> Link -> Text -> GhError -> IO [Check]
 notGiven input link repo = \case
   GhNotFound -> gone input link repo

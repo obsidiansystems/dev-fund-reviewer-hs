@@ -195,17 +195,37 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
-  describe "the signal that the report's links open" $
-    it "names a link that is gone, one to a file that a guessed commit lacks or one that asks for a sign-in, and passes over one that could not be read" $ do
-      let linkFound status detail = check mempty "MS-EVIDENCE" status "https://acme.io/guide" detail
-          linksOpen found = signal SignalLinksOpen (factsOf (reviewOf [] "" []) [found])
-      linksOpen (linkFound Fail "The delivery report cites it, but the page is gone.")
-        `shouldBe` No "https://acme.io/guide: The delivery report cites it, but the page is gone."
-      linksOpen (linkFound Unverified "The delivery report names this path, which is not in acme/sdk at abc1234def56."){checkCode = Just Absent}
+  describe "the signal that the report's links open" $ do
+    let linkFound status found detail address = (check mempty "MS-EVIDENCE" status address detail){checkCode = found}
+        gone = linkFound Fail (Just Absent) "The delivery report cites it, but the page is gone."
+        private = linkFound Unverified (Just MaybePrivate) "GitHub does not show this repository; it may be private."
+        walled = linkFound Unverified (Just SignIn) "the page asks for a sign-in"
+        linksOpen = signal SignalLinksOpen . factsOf (reviewOf [] "" [])
+        guide = "https://acme.io/guide"
+
+    it "names a link that is gone, one to a file that a guessed commit lacks, one that may be private or one that asks for a sign-in" $ do
+      linksOpen [gone guide] `shouldBe` No "https://acme.io/guide: The delivery report cites it, but the page is gone."
+      linksOpen [linkFound Unverified (Just Absent) "The delivery report names this path, which is not in acme/sdk at abc1234def56." guide]
         `shouldBe` No "https://acme.io/guide: The delivery report names this path, which is not in acme/sdk at abc1234def56."
-      linksOpen (linkFound Unverified "the page asks for a sign-in"){checkCode = Just SignIn}
-        `shouldBe` No "https://acme.io/guide asks for a sign-in"
-      linksOpen (linkFound Unverified "the page answered 503") `shouldBe` Yes "links that open"
+      linksOpen [private guide] `shouldBe` No "https://acme.io/guide: GitHub does not show this repository; it may be private."
+      linksOpen [walled guide] `shouldBe` No "https://acme.io/guide: the page asks for a sign-in."
+
+    it "passes over a link that could not be read and a pull request that was closed without being merged, whose page opens" $
+      linksOpen
+        [ linkFound Unverified Nothing "the page answered 503" guide
+        , linkFound Fail (Just ClosedUnmerged) "The delivery report cites a pull request that was closed without being merged on 2026-08-06, before the report's last change." "https://github.com/acme/sdk/pull/7"
+        ]
+        `shouldBe` Yes "links that open"
+
+    it "names the links of one cause together, and counts those that the item's line has no room for, but names one at least" $ do
+      let pull number = "https://github.com/acme/ledger/pull/" <> number
+          long name = "https://acme.io/" <> T.replicate 120 "a" <> name
+          longest = "https://acme.io/" <> T.replicate 400 "a"
+      linksOpen [private (pull "1"), gone guide, private (pull "2")]
+        `shouldBe` No "https://github.com/acme/ledger/pull/1 and https://github.com/acme/ledger/pull/2: GitHub does not show this repository; it may be private. https://acme.io/guide: The delivery report cites it, but the page is gone."
+      linksOpen (map (walled . long) ["1", "2", "3", "4", "5"])
+        `shouldBe` No (long "1" <> ", " <> long "2" <> " and 3 more links: the page asks for a sign-in.")
+      linksOpen [walled longest, walled guide] `shouldBe` No (longest <> " and 1 more link: the page asks for a sign-in.")
 
   describe "the signal that the report gives steps to build and test" $ do
     it "finds a pnpm command run across a workspace, and a package's script by its whole name" $
@@ -596,12 +616,28 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answerTo SignalRecording "The app installs on iOS and Android and sends push notifications."
         `shouldBe` No "No video or screenshot of the flows is given."
 
-  describe "the signal that the report links the upstream pull requests" $
+  describe "the signal that the report links the upstream pull requests" $ do
     it "takes pull requests given as short references, and no sentence that only says the work went upstream" $ do
       answerTo SignalUpstreamPrs "Upstream: digital-asset/daml#21034, and the CIP in canton-foundation/cips#120."
         `shouldBe` Yes "the pull requests"
       answerTo SignalUpstreamPrs "The fix was contributed upstream to the Daml SDK."
         `shouldBe` No "No pull request is linked."
+
+    it "names each pull request that was closed without being merged, and none that the report itself calls closed" $ do
+      let pull number = "https://github.com/acme/sdk/pull/" <> number
+          closed status number = (check mempty "MS-EVIDENCE" status (pull number) "closed without merging"){checkCode = Just ClosedUnmerged}
+          pulls = signal SignalUpstreamPrs . factsOf (reviewOf [] (T.unlines (map pull ["1", "2", "3"])) [])
+      pulls [closed Fail "1"]
+        `shouldBe` Unclear "The report cites 1 pull request that was closed without being merged: https://github.com/acme/sdk/pull/1."
+      pulls [closed Fail "1", check mempty "MS-EVIDENCE" Pass (pull "2") "the pull request is merged", closed Unverified "3"]
+        `shouldBe` Unclear "The report cites 2 pull requests that were closed without being merged: https://github.com/acme/sdk/pull/1 and https://github.com/acme/sdk/pull/3."
+      pulls [closed Pass "1"] `shouldBe` Yes "the pull requests"
+
+    it "counts the closed pull requests that the item's line has no room for" $ do
+      let address n = "https://github.com/canton-network/splice/pull/" <> T.pack (show (n :: Int))
+          closed n = (check mempty "MS-EVIDENCE" Fail (address n) "closed without merging"){checkCode = Just ClosedUnmerged}
+      signal SignalUpstreamPrs (factsOf (reviewOf [] "" []) (map closed [1001 .. 1009]))
+        `shouldBe` Unclear ("The report cites 9 pull requests that were closed without being merged: " <> T.intercalate ", " (map address [1001 .. 1005]) <> " and 4 more pull requests.")
 
   describe "the signal that the report says which part, period or tier is claimed" $
     it "takes the tier and the amount claimed, and not the word first alone" $ do

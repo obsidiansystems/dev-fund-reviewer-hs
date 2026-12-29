@@ -198,11 +198,13 @@ spec = do
     it "fails a cited comment GitHub does not have in a repository it shows, and leaves a pull request it does not have unverified" $ do
       (checks, paths) <- opening "See https://github.com/acme/widget/issues/3#issuecomment-99 and https://github.com/acme/widget/pull/60" (onlyAt "/repos/acme/widget")
       [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Fail, Just Absent), (Unverified, Nothing)]
-      paths `shouldBe` ["/repos/acme/widget/issues/comments/99", "/repos/acme/widget", "/repos/acme/widget/pulls/60"]
-    it "leaves a link to a repository that GitHub does not show unverified, as it may be private" $ do
-      (checks, paths) <- opening "The code is at https://github.com/acme/widget" (const (404, Null))
-      [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Unverified, Just MaybePrivate)]
-      paths `shouldBe` ["/repos/acme/widget"]
+      paths `shouldBe` ["/repos/acme/widget/issues/comments/99", "/repos/acme/widget", "/repos/acme/widget/pulls/60", "/repos/acme/widget"]
+    it "leaves a link to a repository that GitHub does not show, or to a pull request in one, unverified, as it may be private" $ do
+      let hidden report = do
+            (checks, paths) <- opening report (const (404, Null))
+            pure ([(checkStatus c, checkCode c) | c <- checks], paths)
+      hidden "The code is at https://github.com/acme/widget" `shouldReturn` ([(Unverified, Just MaybePrivate)], ["/repos/acme/widget"])
+      hidden "Fixed in https://github.com/acme/widget/pull/60" `shouldReturn` ([(Unverified, Just MaybePrivate)], ["/repos/acme/widget/pulls/60", "/repos/acme/widget"])
     it "passes a cited pull request that was merged, which GitHub gives as closed" $ do
       (checks, paths) <- opening "Fixed in [#60](https://github.com/acme/widget/pull/60)." (const (200, mergedPull))
       map outcome checks `shouldBe` [(Pass, "the pull request is merged")]

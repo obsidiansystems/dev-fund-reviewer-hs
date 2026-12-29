@@ -24,7 +24,9 @@ import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
 import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
-import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Text (firstWithin, lineRange, plural, sentenceList, upTo, wasWere)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Evidence (itemReason)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
@@ -326,10 +328,29 @@ indexPagePattern = regexI ("(?<![\\w/.-])(?:\\.?/)?" <> docsIndexPage)
 docsIndexPage :: Text
 docsIndexPage = "docs/(?:README|index|SUMMARY)\\.md\\b"
 
--- | A pull request, full or short.
+-- | A pull request, full or short. Code cannot tell what replaced one that
+-- was closed without being merged, so the answer names those that the report
+-- does not itself call closed, as many as the item's line has room for, with
+-- the others counted.
 upstreamPrs :: Facts -> Answer
 upstreamPrs facts
+  | not (null unmerged) = Unclear (firstWithin itemReason (map naming [8, 7 .. 2]) (naming 1))
   | matches pullPattern text || not (null (shortPulls text)) = Yes "the pull requests"
   | otherwise = No "No pull request is linked."
   where
     text = allText facts
+    naming n =
+      "The report cites "
+        <> plural (length unmerged) "pull request"
+        <> " that "
+        <> wasWere (length unmerged)
+        <> " closed without being merged: "
+        <> upTo n (`plural` "more pull request") unmerged
+        <> "."
+    -- the check of one that the report calls closed passes
+    unmerged =
+      [ checkSubject check
+      | check <- checksOf facts "MS-EVIDENCE"
+      , checkCode check == Just ClosedUnmerged
+      , checkStatus check /= Pass
+      ]

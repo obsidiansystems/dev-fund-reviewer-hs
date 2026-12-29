@@ -135,6 +135,14 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       map (`updateState` ("1220" <> T.replicate 32 "ab")) [Unverified, Fail] `shouldBe` [ArtifactUnreachable, ArtifactUnreachable]
       updateState Unverified ("1220" <> T.replicate 32 "cd") `shouldBe` ArtifactOk
 
+  describe "cannotOpen" $
+    it "says so of a link that may be private or asks for a sign-in and of a rejected update, and not of a link that is gone or opens, an update that was not read or a missing file" $ do
+      let found rule status code = (check mempty rule status "https://acme.example/guide" ""){checkCode = code}
+      map cannotOpen [found "MS-EVIDENCE" Unverified (Just MaybePrivate), found "MS-EVIDENCE" Unverified (Just SignIn), found "MS-ONCHAIN" Fail Nothing]
+        `shouldBe` [True, True, True]
+      map cannotOpen [found "MS-EVIDENCE" Fail (Just Absent), found "MS-EVIDENCE" Pass Nothing, found "MS-ONCHAIN" Unverified Nothing, found "MS-FILES" Fail (Just Absent)]
+        `shouldBe` [False, False, False, False]
+
   describe "artifactsIn" $ do
     it "finds a link" $
       artifactsIn (line 2) `shouldBe` [Artifact KindUrl "https://github.com/acme/sdk/releases/tag/v1.0.0"]

@@ -34,7 +34,7 @@ import Dfreview.Text (code, more, plural, upTo)
 import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Claim (VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound, undecidedItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, itemReason, missingItems, noReportFound, undecidedItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -244,7 +244,7 @@ itemLine issue item = itemStart issue item <> itemWhy item
 -- line shows it. The grader's sheet shows it in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 itemWhy :: CheckedItem -> Text
-itemWhy item = sentence (plain 400 (fromMaybe "" (checkedWhy item)))
+itemWhy item = sentence (plain itemReason (fromMaybe "" (checkedWhy item)))
 
 -- | What the grantee is asked to add for an item, as its line and the
 -- grader's sheet show it.
