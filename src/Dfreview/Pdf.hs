@@ -68,14 +68,15 @@ isPdfPath = T.isSuffixOf ".pdf" . T.toLower
 -- read.
 pdfText :: PdfLimits -> ByteString -> IO (Either Text Text)
 pdfText limits bytes = do
-  outcome <- try (timeout (pdfSeconds limits * 1_000_000) (counted (readPdf limits bytes)))
+  outcome <- try (timeout (seconds * 1_000_000) (counted (readPdf limits bytes)))
   pure $ case outcome of
     Right (Just answer) -> answer
-    Right Nothing -> Left ("the PDF could not be read within " <> plural (pdfSeconds limits) "second")
+    Right Nothing -> Left ("the PDF could not be read within " <> plural seconds "second")
     Left (problem :: SomeException)
       | Just AllocationLimitExceeded <- fromException problem -> Left "reading the PDF takes more memory than the review gives it"
       | otherwise -> Left "the PDF is damaged, or written in a way that the review cannot read"
   where
+    seconds = pdfSeconds limits
     -- a counter below zero has reached the limit, so it is set first
     counted reading =
       (setAllocationCounter (pdfMemory limits) >> enableAllocationLimit >> reading) `finally` disableAllocationLimit

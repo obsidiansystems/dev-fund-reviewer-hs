@@ -111,8 +111,8 @@ spec = describe "a workspace over a folder on disk" $ do
   describe "workspaceText" $ do
     let textOf files cap = holding files (\ws -> workspaceText cap ws "acme/sdk" "report")
         unread = Left "the file is not there, is neither text nor a PDF, or is larger than the review reads"
-    it "gives a text file, and the words of a PDF of any name that has no more bytes than given" $ do
-      textOf [("report", "hello\n")] 0 `shouldReturn` Right "hello\n"
+    it "gives a text file, and the words of a PDF of any name, each when it has no more bytes than given" $ do
+      mapM (textOf [("report", "hello\n")]) [6, 5] `shouldReturn` [Right "hello\n", unread]
       mapM (textOf [("report", report)]) [T.length report, T.length report - 1] `shouldReturn` [Right "No open findings.", unread]
 
     it "says why a PDF gives no words, and in one sentence why any other file cannot be read, such as a text of over 1 MB" $
