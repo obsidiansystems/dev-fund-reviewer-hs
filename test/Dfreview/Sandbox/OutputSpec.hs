@@ -84,6 +84,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       )
       `shouldBe` Just TestCounts{testsPassed = 2, testsFailed = 2, testsSkipped = 0, testsPrintedSkip = 0}
 
+  it "counts the scripts of each Daml package in the summary that SDK 3.7 prints, also in colours, and nothing for a package with none" $ do
+    let summed package = T.unlines ["Running tests (" <> package <> ") ...", "Test Summary (" <> package <> "): 2 passed", "daml/Main.daml: 2 tests passed"]
+        failing = "\ESC[4;1mTest Summary (escrow-tests)\ESC[m: \ESC[91m3 failed\ESC[m, 11 passed\ndaml/Main.daml: 3 tests \ESC[91mfailed\ESC[m\n"
+    testCounts (summed "escrow" <> failing <> summed "auction")
+      `shouldBe` Just TestCounts{testsPassed = 15, testsFailed = 3, testsSkipped = 0, testsPrintedSkip = 0}
+    testCounts "Running tests (escrow) ...\nTest Summary (escrow): 2 failed, 0 passed" `shouldBe` Just TestCounts{testsPassed = 0, testsFailed = 2, testsSkipped = 0, testsPrintedSkip = 0}
+    testCounts "Running tests (escrow) ...\nTest Summary (escrow): No tests found" `shouldBe` Nothing
+
   it "counts ScalaTest's own totals of each sbt project, a suite that stopped as a failed test" $
     testCounts
       ( T.unlines
@@ -400,6 +408,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       forM_ ["File:     daml/Other.daml", "damlc: Error when running Shake build system:"] $ \next ->
         ended 1 ("File:     daml/Main.daml\nSeverity: DsError\nMessage: \n  daml/Main.daml:10:5: error:\n    Variable not in scope: total\n" <> next)
           `shouldBe` (Fail, "the delivered code did not compile: daml/Main.daml:10:5: error: Variable not in scope: total")
+
+    it "fails a Daml package for a script that failed, and not as code that does not compile, and quotes the line that names it, also when another package was tested after it" $ do
+      let scriptError = "Source:   Script: pays\nSeverity: DsError\nMessage: \nScript execution failed:\n  Failed with status: UNHANDLED_EXCEPTION/DA.Exception.AssertionFailed:AssertionFailed: the sum is wrong\n"
+          olderSummary = "Test Summary\n\ndaml/Main.daml:pays: failed\ndaml/Main.daml:refunds: ok, 1 active contracts, 1 transactions.\n"
+          summary = "Test Summary (escrow): 1 failed, 1 passed\nFailed tests (passing tests omitted):\ndaml/Main.daml: 1 test failed: pays\n"
+          next = "\n2026-12-29 22:05:06.08 [ERROR]  [test ScriptService] \nSCRIPT SERVICE STDERR: Failed to find a usable hardware address from the network interfaces; using random bytes: 58:c1:4a\nTest Summary (auction): 2 passed\ndaml/Main.daml: 2 tests passed\n"
+      ended 1 (scriptError <> olderSummary) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml:pays: failed")
+      ended 1 (scriptError <> summary <> next) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml: 1 test failed: pays")
 
     it "names the package of a pnpm or npm workspace whose build fails, unless the compiler's line names it" $ do
       ended 0 "src/a.test.ts(34,7): error TS2722: Cannot invoke an object which is possibly 'undefined'.\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  acme-examples@1.0.3 build: `tsc`\n[dfreview] build exited 2\n# pass 3\n# fail 0"

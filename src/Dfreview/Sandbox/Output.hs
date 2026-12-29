@@ -69,9 +69,9 @@ data PhaseOutcome = PhaseOutcome
   deriving stock (Eq, Show)
 
 -- | The lines a run's harness printed, docker's hint to its help, npm's
--- pointer to its own log, those of 'mavenPointer', and Cabal's heading with
--- the number of the error that stands below it, which never count as a
--- failure.
+-- pointer to its own log, those of 'mavenPointer', Cabal's heading with the
+-- number of the error that stands below it, and the two lines that damlc prints
+-- before a package's tests when there is no network. None counts as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
@@ -79,6 +79,8 @@ noise line =
     || T.isInfixOf "'docker run --help'" line
     || T.isPrefixOf "npm error A complete log of this run" line
     || T.isPrefixOf "Error: [Cabal-" line
+    || T.isInfixOf "[test ScriptService]" line
+    || T.isInfixOf "Failed to find a usable hardware address" line
     || matches mavenPointer line
     || T.all isSpace line
 
