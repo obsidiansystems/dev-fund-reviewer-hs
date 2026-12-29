@@ -51,20 +51,24 @@ import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..)
 -- missing, and if no other is left the answer is 'Unclear' and names it.
 -- For a repository whose MS-REF check failed, linked at a branch or not,
 -- the answer gives that check's words, which name what the report cites
--- that the repository does not have.
+-- that the repository does not have. A repository that the report says was
+-- merged into another with a fixed version needs none of its own
+-- ('mergedInto').
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
   | null targets = Unclear "The review read no delivered repository."
-  | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unpinned = Yes (sentenceList fixed <> " at the delivered versions")
   | null missing =
       Unclear ("The report links " <> sentenceList unpinned <> " at what may be a branch, and a branch can change.")
   | otherwise = No (T.unwords missing)
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
-    unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    fixed = [repo | target <- targets, let repo = targetRepo target, not (targetGuessed target) || namedElsewhere repo]
+    unpinned = [repo | repo <- map targetRepo targets, repo `notElem` fixed, not (merged repo)]
+    merged repo = any (\other -> matches (mergedInto repo other) text) fixed
     failed = [check | check <- checksOf facts "MS-REF", checkStatus check == Fail, checkSubject check `elem` unpinned]
     unnamed = [repo | repo <- unpinned, repo `notElem` map checkSubject failed, not (linkedAtBranch repo text)]
     missing =
@@ -90,6 +94,26 @@ pullInto repo =
         <> "#\\d+\\b"
     )
 
+-- | Words that say that the first repository was merged into the second,
+-- each named with its own owner or with none. The first starts its line or
+-- its sentence, also as a link, and only marks and words such as @was@ may
+-- stand between it and @merged into@, so a plan to merge it does not count,
+-- nor does a part of it that was merged. Each @*+@ keeps a run of marks
+-- whole: the row of hyphens under a wide table's head can be split in more
+-- ways than PCRE tries before it gives up.
+mergedInto :: Text -> Text -> Regex
+mergedInto merged other =
+  regexI
+    ( "(?:^|[.;]\\s)[^\\w\\n]*+(?:the [^\\w\\n]*+)?(?:"
+        <> called merged
+        <> "`?\\]\\()?(?:\\S*github\\.com/)?"
+        <> called merged
+        <> "[^\\w\\n.;]+(?:(?:repository|repo|was|is|has been|now)[^\\w\\n.;]+)*merged into (?:the )?[^\\w\\n]*+(?:\\S*github\\.com/)?"
+        <> called other
+    )
+  where
+    called repo = let (owner, name) = T.breakOnEnd "/" repo in whole ("(?:" <> literal owner <> "|(?<!/))" <> literal name)
+
 -- | Whether the later comments give a version of the repository: a link
 -- to one of its releases or to a file of one, to a commit, or to a tree or
 -- file at a commit or a version; or its name and a version, or its name
@@ -111,10 +135,14 @@ versionInLater repo later =
     -- a full stop may end the sentence, but not continue a file name
     versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
 
--- | Whether the text names the repository or package, also as its clone
--- address ends, but not in a longer name, as acme/sdk in acme/sdk-cli.
+-- | Whether the text names the repository or package.
 namesWhole :: Text -> Text -> Bool
-namesWhole name = matches (regexI ("(?<![\\w-])" <> literal name <> "(?![\\w-]|\\.(?!git\\b)\\w)"))
+namesWhole name = matches (regexI (whole (literal name)))
+
+-- | The pattern of a repository's or package's name, also as its clone
+-- address ends, but not in a longer name, as acme/sdk in acme/sdk-cli.
+whole :: Text -> Text
+whole name = "(?<![\\w-])" <> name <> "(?![\\w-]|\\.(?!git\\b)\\w)"
 
 -- | Whether a full commit hash, outside a link, stands in the same
 -- paragraph as the repository's name. The code checks read versions from

@@ -195,6 +195,33 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
+    it "asks for no version of a repository that the report says was merged into another, once the version of that one is fixed" $ do
+      let answer sdk body = signal SignalNamedVersion (factsOf (reviewOf [] body [guessed{targetRepo = "acme/cli"}, sdk]) [])
+          unversioned names = No ("The report names no tag or full commit that " <> names <> " had by the time of the report.")
+          merged =
+            [ "| [`acme/cli`](https://github.com/acme/cli) | merged into `sdk` |"
+            , "The cli repository was merged into https://github.com/acme/sdk."
+            , "The `acme/cli` repo has been merged into the `acme/sdk` repository."
+            , "acme/cli is now merged into acme/sdk."
+            , "| Repository | State |\n| " <> T.replicate 400 "-" <> " | --- |\n| acme/cli | merged into acme/sdk |"
+            ]
+          others =
+            [ "acme/cli is not merged into acme/sdk."
+            , "acme/cli: its docs were merged into acme/sdk."
+            , "old-cli was merged into acme/sdk."
+            , "other/cli was merged into acme/sdk."
+            , "acme/cli-repo was merged into acme/sdk."
+            , "acme/cli was merged into acme/sdk.js."
+            , "Work is in acme/cli.\nMerged into acme/sdk: the docs."
+            , "Work is in acme/cli. Merged into acme/sdk: the docs."
+            , "The wallet module of acme/cli was merged into acme/sdk."
+            , "Once acme/cli is merged into acme/sdk, its tests move too."
+            ]
+      map (answer guessed{targetGuessed = False}) merged `shouldBe` (Yes "acme/sdk at the delivered versions" <$ merged)
+      map (answer guessed{targetGuessed = False}) others `shouldBe` (unversioned "acme/cli" <$ others)
+      map (answer guessed) ["acme/cli was merged into acme/sdk.", "acme/cli was merged into acme/sdk#12."]
+        `shouldBe` [unversioned "acme/cli and acme/sdk", Yes "acme/sdk at the delivered versions"]
+
   describe "the signal that the report's links open" $ do
     let linkFound status found detail address = (check mempty "MS-EVIDENCE" status address detail){checkCode = found}
         gone = linkFound Fail (Just Absent) "The delivery report cites it, but the page is gone."
