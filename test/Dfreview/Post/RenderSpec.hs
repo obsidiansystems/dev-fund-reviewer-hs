@@ -530,6 +530,10 @@ spec = do
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "
 
+    it "says of a run that passed with its fetch that nothing was built or tested, and why" $
+      withRun runRecord{recordCommand = "npm install", recordDetail = "the project has no build or test command that the review runs", recordNetwork = PackageSources, recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf "`npm install` on `example/repo` at `0123456789ab`, in the step that fetches its dependencies, with access to approved package sources only: exit 0, nothing was built or tested; the project has no build or test command that the review runs. Log: "
+
     it "says why a run failed after its exit and counts, though its command exited 0" $
       withRun runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/a.test.ts(34,7): error TS2722", recordTests = Just TestCounts{testsPassed = 5, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}}
         `shouldSatisfy` T.isInfixOf "with no network: exit 0, 5 passed, 1 skipped; failed: the delivered code did not compile: src/a.test.ts\\(34,7\\): error TS2722. Log: "

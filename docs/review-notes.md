@@ -36,7 +36,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **TOML is now parsed with `toml-parser`** (`Dfreview.Toml`), and `multi-package.yaml` with `yaml`, instead of with hand-written readers. `toolchainPin` refuses any `[toolchain]` key other than channel, components, targets and profile, so `path` is still refused.
 - **Proxy host groups** now come from the planner (`langSources`) instead of being guessed from substrings of the command. Check that each planner names every group it needs: sbt names `sbt` and `maven`; Yarn names `npm` and `yarn`.
 - **The Daml SDK list** now comes from `sandbox/images.json` (`pinnedDamlSdks`) instead of being assumed.
-- **A plan can now skip a run with a reason** (`plannedSkip`), for example Daml SDK 2. A run with no test command stops after phase 1 and passes if the download worked.
+- **A plan can now skip a run with a reason** (`plannedSkip`), for example Daml SDK 2. A run with no test command stops after phase 1 and passes if the download worked; its line in the comment says that nothing was built or tested, and why.
 
 The commands are tested as text. Plans for every language have also run in containers on a test machine and on Obsidian's test host.
 

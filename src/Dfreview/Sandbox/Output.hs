@@ -282,7 +282,7 @@ classify network fetch test = case test of
     -- phase 1 worked and the plan has no phase 2; a host refused along the
     -- way did not stop it
     | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
-        (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
+        (Pass, "the project has no build or test command that the review runs")
     | otherwise -> fetchFailed fetch
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result

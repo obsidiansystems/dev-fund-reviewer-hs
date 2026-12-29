@@ -17,7 +17,7 @@ import Dfreview.Types.Check (Status (..), statusWords)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..))
 import Dfreview.Types.Milestone (commentName, commentWithId)
 import Dfreview.Types.Run (RunInfo, runLink)
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Claims.Common (fileLinesWords)
 
@@ -85,14 +85,19 @@ stepWords review record = maybe "" (", citing " <>) (named =<< step)
 
 -- | Why a run did not pass, after how it ended, in the host's words, which
 -- can quote names the team chose. A build before the tests can fail a run
--- whose own command exited 0. A run that passed has no such words. The host
+-- whose own command exited 0. Of the runs that passed, only one that ended
+-- with its fetch has such words: why it built and tested nothing. The host
 -- quotes a line of the log, whose colour codes would show as text such as
 -- [31m, so they go first. 600 characters hold a quoted line and the names of
 -- three packages that count as failed tests.
 whyText :: RunRecord -> Text
 whyText record = case recordStatus record of
-  Pass -> ""
-  status -> "; " <> statusWords status <> ": " <> plain 600 (clean (recordDetail record))
+  Pass
+    | recordNetwork record == PackageSources -> "; " <> why
+    | otherwise -> ""
+  status -> "; " <> statusWords status <> ": " <> why
+  where
+    why = plain 600 (clean (recordDetail record))
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps

@@ -246,9 +246,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
     fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
 
-  it "passes a fetch that ended well although a host was refused on the way" $ do
+  it "passes a fetch that ended well although a host was refused on the way, and says why nothing ran after it" $ do
     let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
-    fst (classify Offline fetched Nothing) `shouldBe` Pass
+    classify Offline fetched Nothing `shouldBe` (Pass, "the project has no build or test command that the review runs")
 
   it "passes a run whose tests passed" $ do
     let fetch = phase 0 "ok"

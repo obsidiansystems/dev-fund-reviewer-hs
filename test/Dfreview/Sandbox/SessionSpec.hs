@@ -59,12 +59,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
-  it "starts no phase 2 after a fetch that failed, and goes on with the next run" $ \dir -> do
+  it "starts no phase 2 after a fetch that failed, records the network of that fetch, and goes on with the next run" $ \dir -> do
     (records, calls) <- session dir [container "-a1-fetch" (answer 101 cargoFetchFailed)] [planned "a1" Nothing, planned "a2" Nothing]
     map recordStatus records `shouldBe` [Unverified, Pass]
     map recordExit records `shouldBe` [Just 101, Just 0]
+    map recordNetwork records `shouldBe` [PackageSources, Offline]
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
+
+  it "starts no phase 2 of a run with no test command, and passes it with the network of its fetch" $ \dir -> do
+    (records, calls) <- session dir [] [(planned "a1" Nothing){plannedTest = ""}]
+    map recordStatus records `shouldBe` [Pass]
+    map recordNetwork records `shouldBe` [PackageSources]
+    started calls `shouldBe` ["a1-fetch"]
 
   it "runs nothing under a container runtime that is not gVisor's, and says so for each run" $ \dir -> do
     (records, calls) <- withVariable "DFREVIEW_RUNTIME" "runc" (session dir [] [planned "a1" Nothing, planned "a2" Nothing])
