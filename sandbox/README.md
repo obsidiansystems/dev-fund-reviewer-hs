@@ -23,7 +23,7 @@ Each run is two containers from the same image, with a third between them when i
 
 The container between the two has no network either. It builds the packages that the first one downloaded, so that they and the project's own build each get the time of a whole step. What it leaves undone, the second container builds.
 
-The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt. It builds no Haskell, and so nothing of this repository.
+The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt and Cabal. The packages of a Haskell project are built in the container between the two. The image has one GHC and no Stack, so a Haskell project that does not allow this GHC is left unverified, and one that has only the files of Stack gets no run.
 
 The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`. A Daml package that the review leaves out, such as one under `vendor`, is built there first when a package of the delivery takes its DAR, and is not tested.
 
@@ -115,7 +115,7 @@ The bot was built there with Nix. After every session but the one that was kille
 | What was tried | What came of it |
 |---|---|
 | `dfreview-host setup units`, `reap` and `check`, with the images there already | `reap` found nothing to remove, and `check` ended with `ready`. |
-| One run in each language but Daml, on public projects that belong to no milestone | The tests of Go (1), Python (762), Node.js with Yarn 4 (128), Rust (1,165) and Java with Maven (2) passed. The commands of Kotlin with Gradle and Scala with sbt exited 0. |
+| One run in each language but Daml and Haskell, on public projects that belong to no milestone | The tests of Go (1), Python (762), Node.js with Yarn 4 (128), Rust (1,165) and Java with Maven (2) passed. The commands of Kotlin with Gradle and Scala with sbt exited 0. |
 | Dry runs of issues 313 and 478 with the model off, for Daml, npm and pnpm | Of issue 313, the 100 tests of the Daml packages passed, npm built the website, and the tests of two npm projects passed (87 and 234). Of issue 478, 1,407 tests run by pnpm passed, the record says which package did not compile, and npm built two templates. |
 | A test phase, seen from inside | It ran on gVisor's kernel as user 1000, with no capability, no network, no Docker socket and no secret. It could not write to `/etc`, `/usr` or `/opt`, change a file's owner or mount a file system. |
 | The same phase, seen from the host | Its container ran under `runsc` in the slice, with a read-only root, no capability, no new privileges, 8 GiB of memory, 4 CPUs and 4,096 processes. The session's proxy ran as an unprivileged user, with 512 MiB of memory. |

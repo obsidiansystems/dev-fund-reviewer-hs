@@ -79,7 +79,3 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Monthly reports
 
 30. **Monthly maintenance reports.** The proposal says that the bot runs on every new delivery report. Default (`Kind.isMilestoneIssue`): a report starts a review on an issue that has the label `milestone-tracking` or names a milestone in its title. The monthly reports of the maintenance grants have neither, so only a listed reviewer can start one there. They are 28 of the 109 past deliveries in `eval/labels.json`. Should they start a review too?
-
-## Code that the bot does not build
-
-31. **This grant's own delivery.** The bot builds and tests projects of Node, Rust, Python, Go, Daml, Maven, Gradle and sbt (`Sandbox.Plan`). It is itself written in Haskell, so its review of this grant's own milestones will say that it built and tested nothing. It reads the CI run of the delivered commit, which builds the bot and runs its tests. Is that enough for this grant?
