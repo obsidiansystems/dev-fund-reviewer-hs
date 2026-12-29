@@ -88,6 +88,9 @@ import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.MonthlyTotalsSpec qualified
+import Dfreview.Page.PostSpec qualified
+import Dfreview.Page.PullSpec qualified
+import Dfreview.Page.VideoSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
 import Dfreview.Post.EscapeSpec qualified
@@ -248,6 +251,9 @@ main = hspec $ do
   Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
   Dfreview.MonthlyTotalsSpec.spec
+  Dfreview.Page.PostSpec.spec
+  Dfreview.Page.PullSpec.spec
+  Dfreview.Page.VideoSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
   Dfreview.Post.EscapeSpec.spec

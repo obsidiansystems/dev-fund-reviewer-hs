@@ -26,6 +26,7 @@ import Dfreview.GitHub
   , ghGet
   , ghGetAll
   , ghRaw
+  , pullPath
   )
 import Dfreview.Spec.Proposal.File (CommitFiles (..), proposalFiles, renamedTo)
 import Dfreview.Types.Milestone (Proposal (..))
@@ -71,7 +72,7 @@ readProposal gh cutoff n = do
                 []
             )
         else do
-          listed <- ghGetAll gh 3 ("repos/" <> fundRepository <> "/pulls/" <> number n <> "/files")
+          listed <- ghGetAll gh 3 (pullPath fundRepository n <> "/files")
           case listed of
             Left (GhFailed message)
               | "longer than" `T.isInfixOf` message ->

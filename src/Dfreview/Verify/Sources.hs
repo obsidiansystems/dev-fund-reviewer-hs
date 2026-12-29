@@ -37,6 +37,7 @@ import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, lo
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
+import Dfreview.Page.Pull (withPullFiles)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check)
@@ -70,6 +71,7 @@ data Sources = Sources
   -- ^ The lines of a delivered repository that hold the words.
   , sourcePage :: Text -> IO (Either Text (Text, Text))
   -- ^ The address that answered, after redirects, and the text a reader sees on a web page.
+  -- That of a pull request starts with the files it changes.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
   -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
@@ -107,7 +109,7 @@ liveSources gh http runFolder facts = do
       , sourceUnread = workspaceUnread workspace
       , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
       , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
-      , sourcePage = \url -> remember (memoPages memo) url (pageText http url)
+      , sourcePage = \url -> remember (memoPages memo) url (pageText http url >>= traverse (withPullFiles gh))
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceGitHub = \path -> remember (memoGitHub memo) path (gitHubAnswer gh path)

@@ -174,7 +174,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    ("Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown. Of a video on YouTube the title and the channel are shown, where YouTube gives them, and never the description or the date.")
+    ("Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown. The page of a pull request starts with the files that it changes. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
     ["url"]
     False
     ( \state input -> do

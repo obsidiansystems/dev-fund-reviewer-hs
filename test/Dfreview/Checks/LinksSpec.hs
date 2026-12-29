@@ -227,9 +227,9 @@ spec = do
     it "says that the review did not try out what runs at a page that the report calls live, also on another line than the first that cites it, and not of any other page" $ do
       (checks, _) <- opening "The [app](https://93.184.216.34/app) and the [blog](https://93.184.216.34/blog).\n\nThe app is live at https://93.184.216.34/app/." (const (200, Null))
       map outcome checks `shouldBe` [(Pass, "the page opens, but the review did not try out what runs there"), (Pass, "link opens")]
-    it "fails a video that is not there, though its page opens" $ do
-      (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
-      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone.")]
+    it "fails a video that is not there, and leaves a post that X does not give unverified, though the page of each opens" $ do
+      (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone) and the [news](https://x.com/acme/status/123)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
+      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "X gave no post for this address (404)")]
     it "looks a path that the delivered commit lacks up on the link's own branch, as the last push before the report left it" $ do
       let pushes = toJSON [push "ffff111122223333444455556666777788889999" 6, push pushedSha 4]
           answer status call = if "/activity?" `T.isInfixOf` callPath call then (200, pushes) else (status, Null)
