@@ -486,6 +486,11 @@ spec = do
       withMap (Just unfinished) [] [undecided "A1"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map did not finish; criteria without a decision are left to the review."
 
+    it "says over the gates what they show, and that none stops the review" $
+      renderComment (review Open verdicts) (rechecked verdicts)
+        `shouldSatisfy` T.isInfixOf
+          "### Gates\n\nThese gates show where the milestone stands in the committee's process. Each gate reports a result. No gate stops the review.\n\n- `"
+
     it "says that a measurement with a cutoff runs no gates" $ do
       let measured = (review Open verdicts){reviewStart = start{startAsOf = Just at}, reviewChecks = (checks Open){checksGates = []}}
       renderComment measured (rechecked verdicts)
