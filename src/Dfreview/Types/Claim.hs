@@ -90,7 +90,7 @@ data Reason
     PrivateData
   | -- | A page shows a login or a bot check instead of its content.
     LoginOrBotWall
-  | -- | Usage, adoption and affiliation are not assessed.
+  | -- | Usage and affiliation are not assessed.
     UsageOrAffiliation
   | -- | The review searched and did not find it.
     NotFoundAfterSearch
@@ -161,7 +161,8 @@ data ClaimInput
     -- hosted manual, or on another project's page that shows an integration or
     -- a use: address, quote.
     DeliveredPage Text Text
-  | -- | Lines of a delivery comment: comment id (0 is the issue body), first and last line.
+  | -- | Lines of the delivery report or of another comment of the grantee's:
+    -- comment id (0 is the issue body), first and last line.
     ReportText Int Int Int
   | -- | Lines of a comment that another account posted on the issue before
     -- the report: comment id, first and last line.
@@ -310,8 +311,8 @@ data VerifiedClaim = VerifiedClaim
 instance ToJSON VerifiedClaim where toJSON = genericToJSON (recordOptions "claim")
 instance FromJSON VerifiedClaim where parseJSON = genericParseJSON (recordOptions "claim")
 
--- | Whether a claim cites lines of the delivery report or of a later
--- comment.
+-- | Whether a claim cites lines of the delivery report or of another
+-- comment of the grantee's.
 isReportText :: VerifiedClaim -> Bool
 isReportText claim = case claimInput claim of
   ReportText{} -> True

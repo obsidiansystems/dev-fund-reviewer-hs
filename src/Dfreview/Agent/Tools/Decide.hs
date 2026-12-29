@@ -66,7 +66,7 @@ claimForms =
   , (mostLinesOf "a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
   , ("A quote on a web page you read that only tells about the work", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
   , ("A quote on a web page you read that is itself what an item asks for, such as a hosted manual, a live service, an article, or another project's repository, merged pull request or page that shows an integration or a use (no page of the Fund's repository or of a delivered one)", "{\"type\":\"DELIVERED_PAGE\",\"url\":\"https://docs.example.org\",\"quote\":\"the words that show the part asked for\"}")
-  , (mostLinesOf "a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , (mostLinesOf "the delivery report or of another comment of the grantee's, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
   , (mostLinesOf "a comment that another account posted before the report (that account's word), by the comment's id", "{\"type\":\"COMMENT_TEXT\",\"comment\":123456,\"start_line\":1,\"end_line\":4}")
   , (mostLinesOf "the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
   , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
@@ -148,11 +148,11 @@ runNote :: Text
 runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
 
 -- | The text a run's step cites, as a claim on it reads it and without
--- what it hides from a reader: a file of the run's repository, a delivery
--- comment or the proposal.
+-- what it hides from a reader: a file of the run's repository, a comment of
+-- the grantee's or the proposal.
 stepText :: AgentState -> Text -> ClaimInput -> IO (Maybe Text)
 stepText state repo = \case
-  TextAtRef _ path _ _ -> shownSource (agentSources state) repo path
+  TextAtRef _ path _ _ -> either (const Nothing) Just <$> shownSource (agentSources state) repo path
   ReportText comment _ _ -> pure (visible . reportBody <$> commentWithId context comment)
   SpecText ProposalText _ _ -> pure (visible . proposalText <$> specProposal (contextSpec context))
   _ -> pure Nothing
@@ -162,7 +162,7 @@ stepText state repo = \case
 -- | The line a run with arguments follows, or why the run is refused. A
 -- run without arguments is the toolchain's own command and follows none.
 -- Any other cites, as its step, one line of a file of the run's
--- repository, of a delivery comment or of the proposal, numbered as a
+-- repository, of a comment of the grantee's or of the proposal, numbered as a
 -- claim on that line is, and read with the lines that a backslash joins to
 -- it. One of its template's 'toolWords' and each argument must be a word of
 -- that line; the folder of a Daml package may also be named by a path in
@@ -324,12 +324,13 @@ mapStatusOf name = find ((== T.toLower name) . statusWord) [minBound .. maxBound
       MapPrivate -> "private"
       MapNone -> "none"
 
--- | Say where the delivery report gives the evidence for one item.
+-- | Say where the delivery report, or another comment of the grantee's,
+-- gives the evidence for one item.
 setEvidenceTool :: Tool AgentState
 setEvidenceTool =
   toolOf
     "set_evidence"
-    "Say where the delivery report gives the evidence for one item. status: evidence | statement | not_delivered | private | none. claims: the ids of accepted claims, separated by spaces."
+    "Say where the delivery report, or another comment of the grantee's, gives the evidence for one item. status: evidence | statement | not_delivered | private | none. claims: the ids of accepted claims, separated by spaces."
     ["item", "status", "claims"]
     True
     ( \state input ->

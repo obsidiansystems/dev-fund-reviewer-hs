@@ -62,28 +62,24 @@ milestoneAnswer facts =
     context = factsContext facts
     criterionOf item = object ["id" .= criterionId item, "text" .= block "team" (criterionText item), "line" .= criterionLine item]
 
--- | The report comments, and those that other accounts posted before the
--- report, each numbered by line. The latter have the day of their last edit,
--- which can be after the report. With the numbers they can pass the limit of
--- 'cutOthers' again.
+-- | The report comments, the grantee's from before the report, and those
+-- that other accounts posted before it, each numbered by line. Those from
+-- before the report have the day of their last edit, which can be after it.
+-- With the numbers those of other accounts can pass the limit of 'cutOthers'
+-- again.
 reportAnswer :: Facts -> Value
 reportAnswer facts =
   object
-    [ "comments" .= map commentOf (contextDelivery context <> contextLater context)
-    , "others" .= map otherOf (cutOthers (map numbered (contextOthers context)))
+    [ "comments" .= map (object . commentOf) (contextDelivery context <> contextLater context)
+    , "earlier" .= map (dated commentOf) (contextEarlier context)
+    , "others" .= map (dated otherOf) (cutOthers (map numbered (contextOthers context)))
     ]
   where
     context = factsContext facts
-    commentOf comment = object ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
+    commentOf comment = ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
+    otherOf comment = ["id" .= reportId comment, "account" .= theirs (reportAuthor comment), "body" .= theirs (reportBody comment)]
+    dated fields comment = object (fields comment <> ["posted" .= day (reportCreatedAt comment), "edited" .= fmap day (reportEditedAt comment)])
     numbered comment = comment{reportBody = numberLines (reportBody comment)}
-    otherOf comment =
-      object
-        [ "id" .= reportId comment
-        , "account" .= theirs (reportAuthor comment)
-        , "posted" .= day (reportCreatedAt comment)
-        , "edited" .= fmap day (reportEditedAt comment)
-        , "body" .= theirs (reportBody comment)
-        ]
     theirs = block "another account"
 
 -- | The code checks, each with the finding id a claim cites. A subject and

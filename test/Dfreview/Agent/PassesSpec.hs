@@ -553,7 +553,7 @@ callTool tools name state fields =
 request :: [(Key, Text)] -> IO AgentState
 request fields = fst <$> toolRun requestRunTool state (object [key .= value | (key, value) <- ("repo", "acme/widget") : fields])
   where
-    state = emptyState noSources{sourceFiles = Just . map fst . filesOf, sourceFile = \repo path -> pure (lookup path (filesOf repo))} facts{factsContext = delivered} True
+    state = emptyState noSources{sourceFiles = Just . map fst . filesOf, sourceFile = \repo path -> pure (maybe (Left "not read") Right (lookup path (filesOf repo)))} facts{factsContext = delivered} True
     delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal <!-- or make deploy -->"}}, contextDelivery = [reportComment 1 "make report <!-- or make deploy -->"], contextLater = [reportComment 2 "make later"], contextTargets = [widget]}
     widget = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
     filesOf repo = if repo == "acme/widget" then files else []
@@ -623,7 +623,7 @@ unstartedRun = notStarted{recordId = "a2"}
 facts :: Facts
 facts =
   Facts
-    { factsContext = Context (IssueRef 7 "Milestone 2" "https://example.org" Open "") milestone [] [] [] []
+    { factsContext = Context (IssueRef 7 "Milestone 2" "https://example.org" Open "") milestone [] [] [] [] []
     , factsChecks = checks
     , factsRuns = []
     , factsThirdParties = ThirdParties [] [] []

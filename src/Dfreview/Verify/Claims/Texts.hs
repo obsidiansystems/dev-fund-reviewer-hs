@@ -1,5 +1,5 @@
 -- | Claims about text a person wrote: a quote on a web page, lines of a
--- delivery comment or of another account's, lines of the issue or the
+-- comment of the grantee's or of another account's, lines of the issue or the
 -- proposal, and the claim that something cannot be verified. Report text and
 -- page text are the team's word unless the page can only be written by a
 -- listed third party. For a page that is itself what an item asks for, it is
@@ -76,12 +76,12 @@ pageStanding facts input trust addresses = case input of
       server <- uriAuthority address
       pure (T.dropWhileEnd (== '.') (T.pack (uriRegName server)) <> T.pack (uriPath address))
 
--- | Lines of a delivery comment, or of a later comment by the grantee. The
+-- | Lines of a delivery comment, or of another comment by the grantee. The
 -- summary names the comment by its 'commentName'.
 verifyReportText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyReportText _ facts input commentId from to =
   pure $ case commentWithId context commentId of
-    Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
+    Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's comments in this review")
     Just comment -> do
       (summary, quote) <- quotedLines from to (commentName context comment) (visible (reportBody comment))
       pure (verified input Grantee Stated summary quote [reportUrl comment])

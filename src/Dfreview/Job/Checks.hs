@@ -75,6 +75,7 @@ data ChecksInput = ChecksInput
   , ciReports :: [ReportComment]
   , ciUnlinked :: [Text]
   , ciLaterComments :: [ReportComment]
+  , ciEarlierComments :: [ReportComment]
   , ciOthers :: [ReportComment]
   , ciRepos :: [Text]
   , ciReposPastLimit :: [Text]
@@ -112,6 +113,7 @@ collectChecks input = do
           , contextSpec = ciSpec input
           , contextDelivery = ciReports input
           , contextLater = ciLaterComments input
+          , contextEarlier = ciEarlierComments input
           , contextOthers = ciOthers input
           , contextTargets = targets
           }

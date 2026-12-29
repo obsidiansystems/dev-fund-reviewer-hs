@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors)
+import Dfreview.Checks.Report (bodyIsReport, earlierComments, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -58,6 +58,8 @@ data CollectedRequirements = CollectedRequirements
   -- ^ The delivery report comments alone, for the gates.
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
+  , reqsEarlierComments :: [ReportComment]
+  -- ^ The grantee's other comments, posted before the latest delivery report.
   , reqsOthers :: [ReportComment]
   -- ^ Comments posted before the delivery report by accounts other than a
   -- bot, a grantee, the champion or a listed reviewer.
@@ -89,6 +91,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
         { cdReports
         , cdGateReports
         , cdLaterComments
+        , cdEarlierComments
         , cdOthers
         , cdRepos
         , cdReposPastLimit
@@ -112,6 +115,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsReports = cdReports
       , reqsGateReports = cdGateReports
       , reqsLaterComments = cdLaterComments
+      , reqsEarlierComments = cdEarlierComments
       , reqsOthers = cdOthers
       , reqsUnlinked = cdUnlinked
       , reqsRepos = cdRepos
@@ -160,8 +164,9 @@ data GatesData = GatesData
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
   , gdReviewers :: [Text]
   -- ^ The champion and the listed reviewers, by login in lower case: their
-  -- comments confirm no adoption, and are never taken for a delivery report
-  -- by an account outside the grant.
+  -- comments confirm no adoption, are never taken for a delivery report by
+  -- an account outside the grant, and are the team's only when the report is
+  -- theirs.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]
@@ -218,6 +223,8 @@ data ChecksData = ChecksData
   -- ^ The delivery report alone, for the gates: a later comment with a link is no change of the report.
   , cdLaterComments :: [ReportComment]
   -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
+  , cdEarlierComments :: [ReportComment]
+  -- ^ What else the grantee posted before the report, where it may have given what an item asks for.
   , cdOthers :: [ReportComment]
   -- ^ What other accounts posted before the report, where an adopter may have confirmed.
   , cdRepos :: [Text]
@@ -256,6 +263,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         { cdReports = reports
         , cdGateReports = picked
         , cdLaterComments = laterComments reports gdFilteredComments
+        , cdEarlierComments = earlierComments isGrantee gdReviewers reports gdFilteredComments
         , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
         , cdRepos = repos
         , cdReposPastLimit = pastLimit

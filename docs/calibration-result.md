@@ -48,7 +48,7 @@ The next table sets what a reader of each comment would have taken from it besid
 |---|---|---|
 | 221 | No item met in full | A page is read without its scripts, the API needs a key and push notifications need a phone |
 | 274 | Three of fourteen items met, and evidence called incomplete | Go tests that need Docker counted as failed, and two items that only repeat the Fund's template counted as items without evidence |
-| 313 | Seven of ten items met | The other three rest on who uses the kit, which a review does not judge |
+| 313 | Seven of ten items met | The other three rest on who uses the kit, which the review did not judge then |
 | 388 | Nothing could be verified | The report links the project's site and no repository, so no code was read |
 | 446 | The same gaps in the documents and the proof | It did not say that the project's own Daml build fails |
 | 478 | The same reason to send it back, a promised package that is not on npm | Six verdicts were too strict, since the report names no commit |
@@ -128,7 +128,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 | The bot passed over a line with a link between two lines that it cited, and called the item bare of evidence | 274 | The lines between count too |
 | A report that links only the project's GitHub Pages site had no delivered repository | 388 | The repository that publishes the site is taken |
 | The bot read only the newest hundred entries of GitHub's record of pushes, and took a commit seven weeks older than the report | 388 | The record is read back to the report, up to a thousand entries |
-| An item that asks for a flow on LocalNet was met from its code alone | 388 | It needs a run, a log or an update ID that shows the flow there |
+| An item that asks for a flow on LocalNet was met from its code alone | 388 | It needed a run, a log or an update ID that shows the flow there. Since the last round only an item that asks that something happened needs one, and a command is judged by its code |
 | A reason said that a step did not run, and not that it was the review that did not run it | 274, 388 | Each pass is told to say who did not run it |
 | Go tests were counted by package | 274 | Each test prints a line and is counted |
 | Two tests failed only in the review's own image, whose basic tools were one program that goes by its name | 388 | After these runs each tool was made a program of its own |
@@ -138,12 +138,12 @@ In nine of the twelve the evidence check found something missing that stops a no
 | A milestone without an audit was asked who its auditor is | 446 | Only a named audit asks for one |
 | The line on a release named the reviewed commit, which was another version | 789 | It names the repository alone |
 | Code could not decide an item of the evidence check that can stop a review, and the comment was silent about it | 274, 313, 388, 538, 539 | The comment lists each such item with what to give |
-| A verdict was `Not met` only because the report was silent | 554 | The silence alone gives `Can't verify` |
-| Something that a page shows by a script was called missing | 221 | What the report says of such a page was not seen, and is not missing |
+| A verdict was `Not met` only because the report was silent | 554 | The silence alone gave `Can't verify`. Since the last round the bot looks where the item would stand, and what it does not find there is missing |
+| Something that a page shows by a script was called missing | 221 | What the report says of such a page was not seen, and is not missing. Since the last round it is missing when the text of the page gives what stands beside it and not even its name |
 | The failed build of an example's test lowered an item that does not ask for it | 478 | A failed part, or a failed test file, counts only for the items that ask for a build, for tests or for that part |
 | A limit that the report or a source states was left out of a verdict | 539, 554, 558 | The reason names it |
 | What the work has in place of an item was not looked for | 478 | The reason names both |
-| An earlier version of a package counted as a part of the promised one | 478 | It is no part of it |
+| An earlier version of a package counted as a part of the promised one | 478 | It was no part of it. Since the last round an earlier form of what the item asks for is some of it |
 | A script of the repository ran before anything was built | 539 | It runs after the project's build |
 | A script found no `dpm`, though the repository holds Daml packages in folders | 313, 446 | It has the Daml SDK that a package pins |
 | `dpm build` in the root of a project with several packages stopped, since the SDK that it pins wants `--all` there | 539 | The run takes `--all`, and the review's own run shows it |
@@ -151,7 +151,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 | A reason said that tests skipped for want of a party, though the run had been given one | 554 | The passes that read the logs see the variables of each run |
 | `dpm test` ended with exit 0 and no count, and that read like passed tests | 388 | The line says that no test was counted |
 | Only the first line of a failed Go test's message was quoted | 388 | The further lines of the message are quoted too, and the heading says that the test environment does not provide Docker |
-| An item that asks for a command was met from the command's code, though no run showed what it does on a ledger | 388 | The rule on flows names such a command too |
+| An item that asks for a command was met from the command's code, though no run showed what it does on a ledger | 388 | The rule on flows named such a command too. Since the last round the command is judged by its code again, followed up to the request that it sends, and the reason says what the review did not run |
 | A verdict was raised to `Met` because the items beside it were met | 388 | The last pass is told that this is no ground for it |
 | A fact lowered two items and left a third one that cites the same claim | 478 | The answer to a changed verdict names the other items that cite it |
 | A reason said that no Daml build ran, though the review's own build had run and failed | 446 | Each pass is told that a run that failed did run |
@@ -164,7 +164,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 | A reason was lost at the final check, since a quote held the time at which the page was read | 221 | The first and the last pass are told to quote no words that change with each read |
 | The last pass lowered six verdicts because the pages were read after the report | 221 | What a web page shows counts as there on the day of the report, unless a source dates it later |
 | The bot had found no such package on npm, and no claim could say so | 221 | The claim on a version of a package can say that the registry lists none |
-| An example did not count since the report calls it reworked | 274 | What was there before the grant counts too, and the reason says so |
+| An example did not count since the report calls it reworked | 274 | What was there before the grant counts too, unless the item asks to add or to change it, and the reason says so |
 | An open question was shown as a heads-up | 274 | What the review could not read or run is `Can't verify` |
 | A linked CI run of a merged pull request was a major finding, though the linked run of the delivered commit had passed | 555 | It is left to a person |
 | A reason said that a published crate failed to build, though Cargo had left it out since it holds no library | 555 | The run names such a crate, and the target of a crate that did not compile |
@@ -177,8 +177,8 @@ In nine of the twelve the evidence check found something missing that stops a no
 ## What stays open
 
 - **Steps on a node without a log.** The evidence check asks for a log or a CI run when the report describes such steps, and stops the review without one. Issues 538, 539 and 555 were accepted without it. Question 9 to the committee covers this.
-- **Who uses a product.** The review does not judge whether an account belongs to an outside team, so an item on use by others stays `Can't verify`. Since the last round the model also reads the comments that other accounts posted before the report, and can cite them as those accounts' words.
-- **Live services, devices and scripts of a page.** They stay with the reviewer. The comment names what is missing to check them.
+- **Who uses a product.** The review does not judge whether an account belongs to an outside team. Since the last round an item on use by a named project or team is judged all the same, by that party's own repository, pull requests and pages and by the comments that other accounts posted before the report, each at its word, and the reason says that the review did not check who owns the account. A comment alone supports no `Met`. Numbers of users stay `Can't verify`, unless the report's own number is below the one asked for.
+- **Live services, devices and scripts of a page.** Since the last round the page of a live service can show that it is there. How it behaves, what needs a device and what a page shows by a script stay with the reviewer, and the comment names what is missing to check them.
 - **Pages of the team.** In these rounds a page that the team controls was only the team's word, and that alone supported no `Met`. On 221 the reviewers opened two such pages and accepted the milestone, while no item that rests on such a page could read `Met` in the comment. Since the last round the model can cite a page that is itself what an item asks for as words that the bot read there on the day of the review (`DELIVERED_PAGE`), and that can support `Met`.
 - **Files that the report names.** The bot looks whether each of them is there and does not read them all. On 388 it did not read the one in which a reviewer found why the mint failed, and does not say so.
 - **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages, and since the third round also the scripts of a Daml package on a Canton sandbox. It does not make a new app from a template or run an installer from a release.

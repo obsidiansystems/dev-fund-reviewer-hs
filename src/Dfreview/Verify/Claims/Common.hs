@@ -12,6 +12,7 @@ module Dfreview.Verify.Claims.Common
   , lineLimit
   , lineSlice
   , linesWords
+  , fileLinesWords
   , linesAnchor
   , quotedLines
   , quoteText
@@ -43,6 +44,7 @@ import Data.Vector qualified as V
 import Dfreview.Config (fundRepo)
 import Dfreview.Http (escapedPath)
 import Dfreview.Markdown (renderedPath, shownChars, shownFile)
+import Dfreview.Pdf (isPdfPath)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
@@ -73,7 +75,8 @@ targetOf :: Facts -> Text -> Maybe Target
 targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (contextTargets (factsContext facts))
 
 -- | GitHub's page of a file at a commit, with a line range when one is
--- cited. GitHub shows the lines of a file it renders only in its plain view.
+-- cited. GitHub shows the lines of a file it renders only in its plain view,
+-- and a PDF without any.
 blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
 blobUrl repo sha path range =
   "https://github.com/"
@@ -82,9 +85,10 @@ blobUrl repo sha path range =
     <> sha
     <> "/"
     <> escapedPath path
-    <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
+    <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) shownRange
   where
     plainView = if renderedPath path then "?plain=1" else ""
+    shownRange = if isPdfPath path then Nothing else range
 
 -- | GitHub's page of a proposal's file at the commit it was read at, with a
 -- line range when one is cited.
@@ -100,6 +104,11 @@ linesWords :: Int -> Int -> Text
 linesWords from to
   | from == to = "line " <> T.pack (show from)
   | otherwise = "lines " <> T.pack (show from) <> " to " <> T.pack (show to)
+
+-- | The lines of a file a claim cites, in words. GitHub shows no lines of a
+-- PDF, so the words say that they are those of its text.
+fileLinesWords :: FilePath -> Int -> Int -> Text
+fileLinesWords path from to = linesWords from to <> (if isPdfPath (T.pack path) then " of its text" else "")
 
 -- | The lines a claim cites, as GitHub writes them in an address: @L3-L5@.
 linesAnchor :: Int -> Int -> Text
@@ -293,10 +302,10 @@ ownPath files path
 treePath :: Sources -> Text -> FilePath -> FilePath
 treePath sources repo path = fromMaybe path ((`ownPath` path) =<< sourceFiles sources repo)
 
--- | A file of a delivered repository as GitHub shows it ('shownFile'), or
--- 'Nothing' when it cannot be read. It is looked for by the path that the
--- model reads ('treePath').
-shownSource :: Sources -> Text -> FilePath -> IO (Maybe Text)
+-- | A file of a delivered repository as GitHub shows it ('shownFile'), a PDF
+-- by the words of its pages, or why it cannot be read. It is looked for by
+-- the path that the model reads ('treePath').
+shownSource :: Sources -> Text -> FilePath -> IO (Either Text Text)
 shownSource sources repo path = fmap (shownFile (T.pack own)) <$> sourceFile sources repo own
   where
     own = treePath sources repo path

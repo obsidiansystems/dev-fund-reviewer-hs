@@ -55,6 +55,7 @@ testInput gh report targets = do
             , contextSpec = Spec{specSource = FromProposal, specMilestone = Just "1", specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLines = [], specOrganization = Nothing, specNotes = []}
             , contextDelivery = zipWith comment [1 ..] report
             , contextLater = []
+            , contextEarlier = []
             , contextOthers = []
             , contextTargets = targets
             }

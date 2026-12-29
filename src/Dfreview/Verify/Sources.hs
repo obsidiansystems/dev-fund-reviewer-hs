@@ -37,7 +37,7 @@ import Dfreview.AsOf (itemsAt)
 import Dfreview.Checks.Url (pathParts, sameRepo, stripGit, stripWww)
 import Dfreview.Config (ThirdParties, fundRepo)
 import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
-import Dfreview.Http (Http, Response (..), httpGet, plainAddress)
+import Dfreview.Http (Http (..), Response (..), httpGet, plainAddress)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (Page (..), readPage)
 import Dfreview.Page.Pull (withChangedFiles)
@@ -47,7 +47,7 @@ import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
-import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch, workspaceUnread)
+import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceSearch, workspaceText, workspaceUnread)
 import Network.HTTP.Types.URI (parseQueryText)
 import Network.URI (URI (..), URIAuth (..), unEscapeString)
 import System.Environment (lookupEnv)
@@ -70,8 +70,9 @@ data Sources = Sources
   -- ^ The paths of a delivered repository, or 'Nothing' when it was not read.
   , sourceUnread :: Text -> Maybe GhError
   -- ^ Why a delivered repository was not read, or 'Nothing' when it was.
-  , sourceFile :: Text -> FilePath -> IO (Maybe Text)
-  -- ^ A text file of a delivered repository.
+  , sourceFile :: Text -> FilePath -> IO (Either Text Text)
+  -- ^ The text of a file of a delivered repository, for a PDF the words of its pages, or why there is
+  -- none to read.
   , sourceSearch :: Text -> Text -> IO [Hit]
   -- ^ The lines of a delivered repository that hold the words.
   , sourcePage :: Text -> IO (Either Text Page)
@@ -112,7 +113,7 @@ liveSources gh http runFolder facts = do
     Sources
       { sourceFiles = workspaceFiles workspace
       , sourceUnread = workspaceUnread workspace
-      , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
+      , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceText (httpMaxBytes http) workspace repo path)
       , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
       , sourcePage = \url -> remember (memoPages memo) url (readPage http url >>= traverse (withChangedFiles gh))
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
@@ -189,7 +190,7 @@ openKinds = ["blob", "tree", "raw", "blame", "commit", "actions"]
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
 -- own types. A key is what the answer depends on.
 data Memo = Memo
-  { memoFilesOf :: IORef (Map (Text, FilePath) (Maybe Text))
+  { memoFilesOf :: IORef (Map (Text, FilePath) (Either Text Text))
   , memoSearches :: IORef (Map (Text, Text) [Hit])
   , memoPages :: IORef (Map Text (Either Text Page))
   , memoVersions :: IORef (Map (Ecosystem, Text) (Either Text [Published]))

@@ -3,11 +3,13 @@ module Dfreview.PageSpec (spec) where
 import Data.Aeson (Value (..), object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Dfreview.Http (Response (..))
 import Dfreview.Page (Page (..), answeredPage, htmlToText, oembedAddress, openPage, readPage, videoPage)
 import Dfreview.Page.TestPage (textPage)
 import Dfreview.Page.VideoSpec (dayOf, descriptionOf, watchPage)
 import Dfreview.StandIn (Call (..), asking, webReader)
+import Dfreview.TestPdf (pdfOf)
 import Test.Hspec
 
 spec :: Spec
@@ -38,6 +40,9 @@ spec = do
       told = (200, object ["title" .= ("Go workshop" :: Text), "author_name" .= ("Acme" :: Text)])
       -- a redirect to no address, so the read itself fails
       failing = (302, "/%zz")
+      -- the page of a PDF on GitHub, and where GitHub gives the file
+      pdfUrl = "https://github.com/acme/widget/blob/main/report.pdf"
+      fileAsked = "/acme/widget/raw/main/report.pdf"
   describe "readPage" $ do
     let reading answer watched url = asking (\call -> if callPath call == asked then answer else watched) (\gh -> readPage (webReader gh) url)
         ownPage = String (watchPage [dayOf "Jul 14, 2026", descriptionOf "We build a wallet."])
@@ -56,6 +61,9 @@ spec = do
     it "asks no more about a video that is not there, nor about any other page" $ do
       reading (404, Null) (200, ownPage) "https://youtu.be/abc" `shouldReturn` (Left "the page was not found (404)", [asked])
       reading told (200, "The guide.") "https://team.example/abc" `shouldReturn` (Right (textPage "https://team.example/abc" "The guide."), ["/abc"])
+    it "gives the words of a PDF, for the address of its page on GitHub those of the file" $
+      asking (const (200, String (TE.decodeUtf8Lenient (pdfOf [["No open findings."]])))) (\gh -> readPage (webReader gh) pdfUrl)
+        `shouldReturn` (Right (textPage ("https://github.com" <> fileAsked) "No open findings."), [fileAsked])
   describe "openPage" $ do
     let opening answer url = asking (\call -> if "/oembed?" `T.isPrefixOf` callPath call then answer else (200, Null)) (\gh -> fmap responseBody <$> openPage (webReader gh) url)
     it "asks YouTube about a video first, opens the page when it does not say or cannot be asked, and opens any other page alone" $ do
@@ -75,6 +83,9 @@ spec = do
           openingDocument answer = asking (\call -> if callPath call == textAsked then answer else (200, Null)) (\gh -> fmap responseBody <$> openPage (webReader gh) "https://docs.google.com/document/d/1vT0/edit")
       openingDocument (200, "The design.") `shouldReturn` (Right "The design.", [textAsked])
       openingDocument (404, Null) `shouldReturn` (Right "null", [textAsked, "/document/d/1vT0/edit"])
+    it "opens the file of a PDF on GitHub and never its page, also when the file is not there or cannot be read" $ do
+      let openingPdf answer = asking (const answer) (\gh -> either (const Nothing) (Just . responseStatus) <$> openPage (webReader gh) pdfUrl)
+      mapM openingPdf [(200, "A file."), (404, Null), failing] `shouldReturn` [(Just 200, [fileAsked]), (Just 404, [fileAsked]), (Nothing, [fileAsked])]
   describe "oembedAddress" $
     it "asks about a video on YouTube by its ID alone, and about no channel, playlist, embedded video or other site" $ do
       map

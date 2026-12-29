@@ -76,12 +76,13 @@ readMilestoneTool =
     (\state _ -> pure (state, milestoneAnswer (agentFacts state)))
 
 -- | The delivery report and the grantee's later comments, and the comments
--- that other accounts posted before the report, numbered by line.
+-- that the grantee and other accounts posted before the report, numbered by
+-- line.
 readReportTool :: Tool AgentState
 readReportTool =
   toolOf
     "read_report"
-    ("The delivery report with line numbers: the report comments and the grantee's later comments, so a REPORT_TEXT claim can cite them. Under others, the comments that other accounts posted on the issue before the report, so a COMMENT_TEXT claim can cite them. When these have more than " <> T.pack (show othersCap) <> " characters together, each is cut at an equal share.")
+    ("The delivery report with line numbers: the report comments and the grantee's later comments, and under earlier the other comments that the grantee posted before the report, so a REPORT_TEXT claim can cite them. Where an earlier comment and the report differ, the report holds. Under others, the comments that other accounts posted on the issue before the report, so a COMMENT_TEXT claim can cite them. When these have more than " <> T.pack (show othersCap) <> " characters together, each is cut at an equal share.")
     []
     False
     (\state _ -> pure (state, reportAnswer (agentFacts state)))
@@ -112,7 +113,7 @@ readFileTool :: Tool AgentState
 readFileTool =
   toolOf
     "read_file"
-    "Numbered lines of a file at the delivered commit: at most 400 lines, both ends included. Leave end_line empty to read 400 lines from start_line."
+    "Numbered lines of a file at the delivered commit: at most 400 lines, both ends included. Leave end_line empty to read 400 lines from start_line. Of a PDF, such as an audit report, they are the lines of its text, without what its pictures show."
     ["repo", "path", "start_line", "end_line"]
     False
     ( \state input -> do
@@ -120,8 +121,8 @@ readFileTool =
             path = textField input "path"
         content <- shownSource (agentSources state) repo (T.unpack path)
         pure $ case content of
-          Nothing -> (state, failure ("could not read " <> path <> " of " <> repo))
-          Just text -> (,) (addAddresses (addressesIn text) state) $ case window input text of
+          Left why -> (state, failure ("could not read " <> path <> " of " <> repo <> ": " <> why))
+          Right text -> (,) (addAddresses (addressesIn text) state) $ case window input text of
             Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )
@@ -131,7 +132,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ". Files in folders named " <> sentenceList (map T.pack skipFolders) <> " are not searched.")
+    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ". PDF files and files in folders named " <> sentenceList (map T.pack skipFolders) <> " are not searched.")
     ["repo", "words"]
     False
     ( \state input -> do
@@ -183,7 +184,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    ("Read any page or raw file of a delivered repository on GitHub, such as the page of a commit or a pull request, or of one other than the Fund's whose pull request or issue is named, also as owner/repo#7, in " <> addressPlaces <> ", or another web page whose https address appears whole there. It opens no page that can show another issue, pull request or discussion of the Fund, such as a list of them, and of GitHub's API only an address that names another repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. With the first part, links lists the first " <> T.pack (show linkCap) <> " https addresses to which the page links, which can be read next. Of a page on GitHub it leaves out those to github.com. The page of a pull request starts with the files that it changes, and its address with .diff after it gives the changes themselves. The page of a comparison of two versions starts with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
+    ("Read any page or raw file of a delivered repository on GitHub, such as the page of a commit or a pull request, or of one other than the Fund's whose pull request or issue is named, also as owner/repo#7, in " <> addressPlaces <> ", or another web page whose https address appears whole there. It opens no page that can show another issue, pull request or discussion of the Fund, such as a list of them, and of GitHub's API only an address that names another repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. With the first part, links lists the first " <> T.pack (show linkCap) <> " https addresses to which the page links, which can be read next. Of a page on GitHub it leaves out those to github.com. The page of a pull request starts with the files that it changes, and its address with .diff after it gives the changes themselves. The page of a comparison of two versions starts with its files and commits. Of a PDF, such as an audit report, the words of its pages are shown, and nothing of its pictures. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
     ["url", "part"]
     False
     ( \state input -> do
@@ -213,7 +214,7 @@ withOwnLinks page = page{pageLinks = filter isOwn (pageLinks page)}
 -- issue is named in one of the places below, so that it can read what a team
 -- delivered to another project, or appear whole in what a reader of the
 -- milestone sees (the issue, the proposal, the delivery report, the
--- grantee's later comments and those of other accounts before the report),
+-- grantee's other comments and those of other accounts before the report),
 -- in a delivered file already read, or in the text or the links of a page
 -- already read. So an address that the model makes up leads to GitHub, and
 -- never to a server that the team or another account can watch. A page that
@@ -233,7 +234,7 @@ pageRefusal facts seen url
     milestoneTexts =
       issueRefBody (contextIssue context)
         : maybe [] (\p -> [proposalText p]) (specProposal (contextSpec context))
-          <> map reportBody (contextDelivery context <> contextLater context <> contextOthers context)
+          <> map reportBody (contextDelivery context <> contextLater context <> contextEarlier context <> contextOthers context)
     -- the bot's comment prints the address of a page that a claim quotes, so
     -- one that the model makes up is an address and nothing more; a step up
     -- the path, also an escaped one, could lead out of the repository
@@ -253,7 +254,7 @@ pageRefusal facts seen url
 -- | The places where 'pageRefusal' looks for an address, as the description of
 -- @read_page@ and the refusal name them.
 addressPlaces :: Text
-addressPlaces = "the issue, the proposal, the delivery report, another account's comment before it, a delivered file already read, or the text or the links of a page already read"
+addressPlaces = "the issue, the proposal, the delivery report, a comment before it, a delivered file already read, or the text or the links of a page already read"
 
 -- | The https addresses a text holds, each whole: up to white space or a
 -- character that cannot end an address, without a closing full stop,

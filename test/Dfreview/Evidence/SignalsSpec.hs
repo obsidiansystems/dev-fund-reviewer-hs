@@ -1172,6 +1172,7 @@ reviewOf criteria body targets =
           }
     , contextDelivery = [commentOf 1 body]
     , contextLater = []
+    , contextEarlier = []
     , contextOthers = []
     , contextTargets = targets
     }

@@ -29,7 +29,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Verdicts and the report
 
-14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, clarity of documentation, fitness for purpose) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
+14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, clarity of documentation, ease of use) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
 15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and a table on top with the criteria under each verdict instead of an overall label. What do you read first? Is anything missing or too long?
 
 ## Runs and limits
@@ -62,7 +62,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Example runs
 
-26. **An example that exits 0.** The bot can build and test the delivered code in the test environment, and run an example of it: a binary or example of a Rust crate, an sbt task, a make target, a script of the repository or a script of `package.json` (`Sandbox.Templates`). Default: only a build that passes, or a test run that passes with at least one test counted, is a fact that can support Met (`Verify.Claims.Runs`). An example that runs and exits 0 is only supporting evidence. Should such an example be enough for Met? If so, only when the bot also confirms what it did on that run's LocalNet?
+26. **An example that exits 0.** The bot can build and test the delivered code in the test environment, and run an example of it: a binary or example of a Rust crate, an sbt task, a make target, a script of the repository or a script of `package.json` (`Sandbox.Templates`). Default: only a build that passes, or a test run that passes with at least one test counted, is a fact that can support Met (`Verify.Claims.Runs`). An example that runs and exits 0 is only supporting evidence, and an item that asks for one is judged by the files that it runs. Should such a run be enough for Met? If so, only when the bot also confirms what it did on that run's LocalNet?
 
 ## Staff notes
 

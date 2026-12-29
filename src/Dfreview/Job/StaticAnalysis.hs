@@ -92,6 +92,7 @@ checksInputOf env start reqs =
     , ciReports = reqsReports reqs
     , ciUnlinked = reqsUnlinked reqs
     , ciLaterComments = reqsLaterComments reqs
+    , ciEarlierComments = reqsEarlierComments reqs
     , ciOthers = reqsOthers reqs
     , ciRepos = reqsRepos reqs
     , ciReposPastLimit = reqsReposPastLimit reqs

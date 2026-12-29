@@ -7,6 +7,7 @@ module Dfreview.Workspace
   , localWorkspace
   , workspaceFiles
   , workspaceRead
+  , workspaceText
   , workspaceSearch
   , searchCap
   , skipFolders
@@ -31,6 +32,7 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.GitHub (GhError (..), describeError, readWaits)
 import Dfreview.Http (Http (..), Response (..), httpGetWith)
 import Dfreview.Markdown (shownChars, shownFile)
+import Dfreview.Pdf (isPdf, pdfLimits, pdfText)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Artifacts (UnreadRepo (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -198,8 +200,8 @@ workspaceFiles ws repo = Map.lookup repo (workspaceFilesOf ws)
 
 -- | Whether a relative path stays in the repository folder: no absolute
 -- path and no step out of it.
-inside :: FilePath -> FilePath -> Bool
-inside _folder path =
+inside :: FilePath -> Bool
+inside path =
   not (null path)
     && not (isAbsolute path)
     && notElem ".." segments
@@ -212,40 +214,46 @@ inside _folder path =
           (current : rest) -> (c : current) : rest
           [] -> [[c]]
 
--- | A text file of a delivered repository, up to 1 MB, decoded; 'Nothing'
--- when the repository is not delivered, the path leaves the folder, the
--- file is a link or a directory, larger than 1 MB, or holds a null byte
--- (which a text file does not).
+-- | A text file of a delivered repository ('textFile'); 'Nothing' for any
+-- other file, and for one that 'fileBytes' does not give.
 workspaceRead :: Workspace -> Text -> FilePath -> IO (Maybe Text)
-workspaceRead ws repo path
-  | not (inside (Map.findWithDefault "" repo (workspaceByRepo ws)) path) = pure Nothing
-  | otherwise = case Map.lookup repo (workspaceByRepo ws) of
-      Nothing -> pure Nothing
-      Just folder -> readIn folder path
+workspaceRead ws repo path = (textFile =<<) <$> fileBytes fileCap ws repo path
+
+-- | The text of a file of a delivered repository that has at most as many
+-- bytes as given: a text file ('textFile'), or the words of a PDF
+-- ('pdfText'). When there is none to read, why.
+workspaceText :: Int -> Workspace -> Text -> FilePath -> IO (Either Text Text)
+workspaceText cap ws repo path
+  | Map.notMember repo (workspaceByRepo ws) = pure (Left "the review read no repository of that name")
+  | otherwise = fileBytes (toInteger cap) ws repo path >>= maybe (pure (Left unread)) textOf
   where
-    readIn folder relative = do
-      let absolute = folder </> relative
-      exists <- doesFileExist absolute
-      if not exists
-        then pure Nothing
-        else do
-          isLink <- pathIsSymbolicLink absolute
-          size <-
-            if isLink
-              then pure (fileCap + 1)
-              else do
-                outcome <- try (getFileSize absolute)
-                pure $ case outcome of
-                  Left (_ :: SomeException) -> fileCap + 1
-                  Right n -> n
-          if isLink || size > fileCap
-            then pure Nothing
-            else do
-              outcome <- try (BS.readFile absolute)
-              pure $ case outcome of
-                Left (_ :: SomeException) -> Nothing
-                Right bytes | BS.elem 0 bytes -> Nothing
-                Right bytes -> Just (TE.decodeUtf8Lenient bytes)
+    textOf bytes
+      | isPdf bytes = pdfText pdfLimits bytes
+      | otherwise = pure (maybe (Left unread) Right (textFile bytes))
+    unread = "the file is not there, is neither text nor a PDF, or is larger than the review reads"
+
+-- | The bytes of a text file, decoded; 'Nothing' for more than 1 MB, for a
+-- PDF, and for bytes with a null byte (which a text file does not hold).
+textFile :: BS.ByteString -> Maybe Text
+textFile bytes
+  | toInteger (BS.length bytes) > fileCap || isPdf bytes || BS.elem 0 bytes = Nothing
+  | otherwise = Just (TE.decodeUtf8Lenient bytes)
+
+-- | The bytes of a file of a delivered repository; 'Nothing' when the
+-- repository is not delivered, the path leaves the folder, or the file
+-- cannot be read, is a link or a directory, or has more bytes than given.
+fileBytes :: Integer -> Workspace -> Text -> FilePath -> IO (Maybe BS.ByteString)
+fileBytes cap ws repo path = case Map.lookup repo (workspaceByRepo ws) of
+  Just folder | inside path -> either (\(_ :: SomeException) -> Nothing) id <$> try (readIn (folder </> path))
+  _ -> pure Nothing
+  where
+    readIn file = do
+      exists <- doesFileExist file
+      isLink <- pathIsSymbolicLink file
+      size <- getFileSize file
+      if exists && not isLink && size <= cap
+        then Just <$> BS.readFile file
+        else pure Nothing
 
 -- | A line that holds the words, with its path and number.
 data Hit = Hit {hitPath :: FilePath, hitLine :: Int, hitText :: Text}

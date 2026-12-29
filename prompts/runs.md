@@ -12,15 +12,15 @@ You read the results of the test environment and set again the verdicts a run ch
    - A run supports `met` when it passed, it counted tests or built the code, and `record_claim` returns its `standing` as `observed`.
    - A passed test that only prints an empty answer, a zero or a skip shows only that it ended.
 3. Set a verdict again with `set_verdict` in these cases, and in no other:
-   - A run changes the verdict. A failed run of the review's own counts under each item that asks for a build, for tests or for the part whose own code failed. When only a test file or another part failed, the run lowers no other item. Nor does a run that stopped for want of a file, a tool or a network lower an item that asks for code alone. The reason then names what the run lacked. For a file, it also names the step of the project that should fetch it, or says that the review found none.
+   - A run changes the verdict. A failed run of the review's own counts under each item that asks for a build, for tests or for the part whose own code failed. When only a test file or another part failed, the run lowers no other item. Nor does a run that did not start, or that stopped for want of a file, a tool or a network, lower an item that the code, a page or a registry shows. The reason then names what the run lacked. For a file, it also names the step of the project that should fetch it, or says that the review found none.
    - The reason of the verdict speaks of a run as queued or still to come, leaves out a part of the item that a run shows, such as tests that pass, or leaves out that a run of the item's code stopped for want of a file. The verdict itself may stay the same.
 
-   Cite the RUN_RESULT or RUN_LINES claim of that run when it has a result. A `met` cites the RUN_LINES of a run that failed or stopped and not its RUN_RESULT, which code refuses there. For `cannot_verify`, also cite a NOT_VERIFIABLE claim. When a run is the cause, the `reason` of that claim is one of these names alone:
-   - for a run that did not start or came back with no record, RUN_NOT_AVAILABLE
+   Cite the RUN_RESULT or RUN_LINES claim of that run when it has a result. A `met` cites the RUN_LINES of a run that failed or stopped and not its RUN_RESULT, which code refuses there, and so does a `partly` or a `not_met` for a run that stopped. For `cannot_verify`, also cite a NOT_VERIFIABLE claim. When a run is the cause, the `reason` of that claim is one of these names alone:
+   - for a run that did not start or came back with no record, and for one not on LocalNet that stopped for want of something, RUN_NOT_AVAILABLE
    - for a run on LocalNet that did not pass, LOCALNET_FAILED
    - for a run on LocalNet that passed but skipped the item's step because something was missing, LOCALNET_LACKS
 
-   For a run on LocalNet, cite its RUN_RESULT claim too. With LOCALNET_LACKS, the reason of the verdict names what is missing. Code refuses any other change to an item that has a verdict.
+   For a `cannot_verify` after a run on LocalNet, cite its RUN_RESULT claim too. With LOCALNET_LACKS, the reason of the verdict names what is missing. Code refuses any other change to an item that has a verdict.
 4. The new verdict replaces the old one whole.
    - Keep the claims that still hold, what was shown as delivered, each limit and each disagreement that the old reason names, and what is still not shown or not checked. When the reason has no room for all of that, use fewer words for what was shown and keep each part not shown or not checked. A reader takes the others as shown. The reason of a `met` or a `partly` still says what is delivered.
    - When the report counts tests, the reason for the item on tests says how many passed, not counting those that only print an empty answer, a zero or a skip.

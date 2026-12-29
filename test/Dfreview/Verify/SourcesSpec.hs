@@ -56,7 +56,7 @@ sources =
   Sources
     { sourceFiles = const Nothing
     , sourceUnread = const Nothing
-    , sourceFile = \_ _ -> pure Nothing
+    , sourceFile = \_ _ -> pure (Left "not read")
     , sourceSearch = \_ _ -> pure []
     , sourcePage = \_ -> pure (Left "not read")
     , sourceVersions = \_ _ -> pure (Right [])

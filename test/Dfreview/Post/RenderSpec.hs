@@ -123,7 +123,7 @@ start =
 checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
-    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextOthers = [], contextTargets = []}
+    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextEarlier = [], contextOthers = [], contextTargets = []}
     , checksUnlinked = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
@@ -568,6 +568,7 @@ spec = do
           followed step = renderComment (review Open verdicts){reviewChecks = reported, reviewInvestigate = Just (investigated step)} (rechecked verdicts)
       followed (TextAtRef "example/repo" "docs/`run`\n.md" 12 12)
         `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing `docs/'run' .md` line 12, with no network:"
+      followed (TextAtRef "example/repo" "docs/guide.pdf" 12 12) `shouldSatisfy` T.isInfixOf "citing `docs/guide.pdf` line 12 of its text, with no network:"
       followed (ReportText 0 3 3) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the delivery report, with no network:"
       followed (ReportText 7 1 1) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the grantee's later comment of 2026-01-01, with no network:"
       followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"

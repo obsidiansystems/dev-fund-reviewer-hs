@@ -5,6 +5,7 @@ module Dfreview.Http
   ( Http (..)
   , newHttp
   , Response (..)
+  , textAnswer
   , httpGet
   , httpGetWith
   , redirectTarget
@@ -64,6 +65,10 @@ data Response = Response
   , responseContentType :: Text
   }
   deriving stock (Eq, Show)
+
+-- | An answer with this text in place of what it held.
+textAnswer :: Text -> Response -> Response
+textAnswer text answer = answer{responseBody = TE.encodeUtf8 text, responseContentType = "text/plain; charset=utf-8"}
 
 -- | GET an address, following redirects by hand.
 httpGet :: Http -> Text -> IO (Either Text Response)
