@@ -3,11 +3,12 @@
 module Dfreview.Checks.NamesSpec (spec) where
 
 import Data.Aeson (Value (..))
+import Data.Char (isAlphaNum)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict, usesAsSetting)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.StandIn (commentAddress)
@@ -46,6 +47,18 @@ spec = do
         `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
                        , (Pass, "The delivery report's settings are read by the code: CANTON_TEST_PARTY in pay.test.ts of acme/sdk.")
                        ]
+    it "checks a name that the README only mentions, where the code reads from the environment a longer one that ends in it" $
+      checksWith "The live test skips without `TEST_PARTY`.\n" "LEDGER_URL"
+        `shouldReturn` [ (Fail, "README.md line 1 tells users to set TEST_PARTY, which the delivered code reads with the prefix CANTON_ that the README leaves out.")
+                       , (Pass, "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk.")
+                       ]
+    it "checks a name that the README only mentions, where a Python test looks for it in the whole environment" $ do
+      let mention = ("README.md", "The live tests run only with `RUN_LIVE`.\n")
+          test = ("test_pay.py", "@pytest.mark.skipif(\"RUN_LIVE\" not in os.environ, reason=\"needs a node\")\ndef test_pays():\n    pay()\n")
+      checksOf [(sdk, [mention, configFile, test])] "LEDGER_URL"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: RUN_LIVE in test_pay.py.")
+                       , (Pass, "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk.")
+                       ]
     it "looks for the report's settings in every delivered repository, and for the names the tests need also in one without a README" $
       checksOf [(sdk, [payTest]), (sdk{targetRepo = "acme/cli"}, [configFile])] "LEDGER_URL"
         `shouldReturn` [ (Fail, "CANTON_TEST_PARTY is needed by 1 test of pay.test.ts (pays), and neither the README nor the delivery report names it. Without it the test skips or stops early, so a reader who follows those docs does not run it.")
@@ -60,6 +73,16 @@ spec = do
         `shouldReturn` [ (Fail, "README.md line 1 tells users to set TEST_PARTY, which the delivered code reads with the prefix CANTON_ that the README leaves out.")
                        , (Pass, "The delivery report's settings are read by the code: CANTON_TEST_PARTY in pay.test.ts of acme/sdk.")
                        ]
+    it "leaves out a name that the README gives no value and does not tell users to set, and that the code does not use as a setting: a constant, an error code, and the end of a name that the README gives with a placeholder" $ do
+      let others = "A round ends after `MAX_STEP_FAILURES` failures or at `NO_SIGNING_KEY`. Each member (`P{N}_MEMBER_PARTY_ID`) is there before, so no `MEMBER_PARTY_ID` is allocated.\n"
+          constants = ("consts.ts", "export const MAX_STEP_FAILURES = 5;\nexport const NO_KEY = 'NO_SIGNING_KEY';\n")
+          saysOf readmeWords = checksOf [(sdk, [("README.md", readmeWords <> others), configFile, constants])] "LEDGER_URL"
+          ofReport = (Pass, "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk.")
+      saysOf "" `shouldReturn` [ofReport]
+      mapM saysOf ["Set `LEDGER_URL`. ", "The node is at `LEDGER_URL`. "]
+        `shouldReturn` replicate 2 [(Pass, "The README's settings are read by the code: LEDGER_URL in config.ts."), ofReport]
+      mapM saysOf ["Set `LEDGER_TOKEN=...`. ", "Set `LEDGER_TOKEN`. "]
+        `shouldReturn` replicate 2 [(Fail, "README.md line 1 tells users to set LEDGER_TOKEN, which the delivered code does not name."), ofReport]
     it "leaves out a name the report sets for a toolchain" $
       checksOf [(sdk, [configFile])] "CARGO_TARGET_DIR" `shouldReturn` []
   describe "settingNames" settingNamesSpec
@@ -71,6 +94,37 @@ spec = do
     it "finds a name only as a whole word, case and all, not inside a longer name" $
       map (holdsWord "BSC_RPC") ["const rpc = process.env.SOON_BSC_RPC", "const rpc = process.env.bsc_rpc", "const rpc = process.env.BSC_RPC"]
         `shouldBe` [False, False, True]
+  describe "usesAsSetting" $ do
+    it "finds a name in quotes after a word with env in it, as a field of the environment or of settings, and after a dollar" $ do
+      let used =
+            [ "let url = env::var(\"LEDGER_URL\")?;"
+            , "#[arg(long, env = \"LEDGER_URL\")]"
+            , "const url = process.env['LEDGER_URL'];"
+            , "url <- lookupEnv \"LEDGER_URL\""
+            , "const url = import.meta.env.LEDGER_URL;"
+            , "const url = process.env?.LEDGER_URL;"
+            , "const { LEDGER_URL, LEDGER_TOKEN } = process.env;"
+            , "const { LEDGER_URL } = Bun.env;"
+            , "const { LEDGER_URL } = import.meta.env;"
+            , "const url = appConfig.LEDGER_URL;"
+            , "url = settings.LEDGER_URL"
+            , "proxy: { target: values.LEDGER_URL }"
+            , "curl \"$LEDGER_URL/v2/version\""
+            , "url=${LEDGER_URL:-http://localhost:5011}"
+            , "address = ${?LEDGER_URL}"
+            , "\tcurl $(LEDGER_URL)"
+            ]
+      filter (not . usesAsSetting "LEDGER_URL") used `shouldBe` []
+    it "finds none in a constant, an error code, a list of names in quotes, a JavaScript string that gives a constant's value, or a longer name" $ do
+      let held =
+            [ "pub const MAX_STEP_FAILURES: u32 = 5;"
+            , "if failures >= consts::MAX_STEP_FAILURES {"
+            , "throw new StepError(ErrorCode.MAX_STEP_FAILURES)"
+            , "[\"NO_ENV\", \"MAX_STEP_FAILURES\"]"
+            , "`gave up after ${MAX_STEP_FAILURES} failures`"
+            , "echo $MAX_STEP_FAILURES_SEEN"
+            ]
+      filter (usesAsSetting "MAX_STEP_FAILURES") held `shouldBe` []
   describe "firstReads" $ do
     it "names a file that is no test before a test that holds a name, as one that checks the name is dropped" $
       firstReads secretFiles ["CANTON_AUTH_SECRET"]
@@ -203,41 +257,78 @@ payTest = ("pay.test.ts", "test('pays', () => {\n  if (!process.env.CANTON_TEST_
 
 settingNamesSpec :: Spec
 settingNamesSpec = do
+  -- the names of a README where the code reads each word of it from the environment
+  let namesOf text = settingNames [] (T.split (\c -> not (isAlphaNum c || c == '_')) text) text
   it "reads exports and assignments in code blocks, and names in a variable table" $
-    settingNames readme
+    namesOf readme
       `shouldBe` ["API_TOKEN", "DATABASE_URL", "DEBUG", "RPC_URL"]
   it "drops names every program has" $
-    settingNames "```\nexport PATH=/usr/bin\n```\n" `shouldBe` []
+    namesOf "```\nexport PATH=/usr/bin\n```\n" `shouldBe` []
   it "reads the names an export gives without values, on the lines a backslash joins" $
-    settingNames "```bash\nexport LEDGER_API_URL ADMIN_PARTY \\\n  PORT\nDOTENV_CONFIG_PATH=/dev/null pnpm start\n```\n"
+    namesOf "```bash\nexport LEDGER_API_URL ADMIN_PARTY \\\n  PORT\nDOTENV_CONFIG_PATH=/dev/null pnpm start\n```\n"
       `shouldBe` ["LEDGER_API_URL", "ADMIN_PARTY", "PORT", "DOTENV_CONFIG_PATH"]
   it "does not join a line that ends in a backslash to the fence that closes its code block" $
-    settingNames "```bash\ncargo build --release \\\n```\n\n```bash\nexport LEDGER_URL=http://localhost:5011\n```\n"
+    namesOf "```bash\ncargo build --release \\\n```\n\n```bash\nexport LEDGER_URL=http://localhost:5011\n```\n"
       `shouldBe` ["LEDGER_URL"]
   it "joins the lines and reads the table of a README whose lines end as on Windows" $
-    settingNames "```bash\r\nexport LEDGER_API_URL \\\r\n  PORT\r\n```\r\n\r\n| Variable | Meaning |\r\n| --- | --- |\r\n| `RPC_URL` | the node to use |\r\n"
+    namesOf "```bash\r\nexport LEDGER_API_URL \\\r\n  PORT\r\n```\r\n\r\n| Variable | Meaning |\r\n| --- | --- |\r\n| `RPC_URL` | the node to use |\r\n"
       `shouldBe` ["LEDGER_API_URL", "PORT", "RPC_URL"]
   it "reads a name from a code span outside a code block" $
-    settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
+    namesOf "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
   it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash, and none of a cell that holds other words or of an empty row" $
-    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| | |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n| `LOG_FORMAT` (optional) | json or text |\n"
+    namesOf "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| | |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n| `LOG_FORMAT` (optional) | json or text |\n"
       `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_HOST", "CANTON_PORT"]
   it "does not read a table about something else" $
-    settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
+    namesOf "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
       `shouldBe` []
   it "does not read a single word in capitals at a list's end or beside one setting name" $
-    settingNames "Set `CANTON_TEST_ENDPOINT` / `PARTY`, and `DEBUG`, `LEDGER_URL`.\n"
+    namesOf "Set `CANTON_TEST_ENDPOINT` / `PARTY`, and `DEBUG`, `LEDGER_URL`.\n"
       `shouldBe` ["CANTON_TEST_ENDPOINT", "LEDGER_URL"]
   it "reads a single word in capitals that a list parted by commas gives between two setting names" $
-    settingNames "Set `LEDGER_URL`, `PARTY`, `LEDGER_TOKEN` and run the suite.\n"
+    namesOf "Set `LEDGER_URL`, `PARTY`, `LEDGER_TOKEN` and run the suite.\n"
       `shouldBe` ["LEDGER_URL", "PARTY", "LEDGER_TOKEN"]
   it "reads names that stand alone in code spans, and a single word a list gives between two of them, as the README of a Rust SDK lists them" $
-    settingNames "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
+    namesOf "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
       `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
+  it "leaves out a name alone in a code span that the code does not use as a setting, but not one that it gives a value" $
+    settingNames ["url=$LEDGER_URL", "pub const MAX_STEP_FAILURES: u32 = 5;"] [] "Set `LEDGER_URL` and `LEDGER_TOKEN=...`. A round ends after `MAX_STEP_FAILURES` failures or at `NO_SIGNING_KEY`.\n"
+      `shouldBe` ["LEDGER_TOKEN", "LEDGER_URL"]
+  it "reads a name that the README only mentions where the code uses it as a setting, or reads it or a longer one that ends in it from the environment" $ do
+    let mentioned = "The node is at `LEDGER_URL`, for the client `CLIENT_ID` of `PARTY_ID`.\n"
+    settingNames ["url=$LEDGER_URL"] ["CANTON_TEST_CLIENT_ID", "PARTY_ID"] mentioned `shouldBe` ["LEDGER_URL", "CLIENT_ID", "PARTY_ID"]
+    settingNames ["const LEDGER_URL = 5;"] ["CLIENT_ID_PATH"] mentioned `shouldBe` []
+  it "keeps a name that the README tells users to set or calls an environment variable, though the code does not use it" $
+    settingNames [] [] "Set the `LEDGER_URL`, `LEDGER_TOKEN` and\n`LEDGER_PARTY`. The environment variable `LEDGER_USER` is optional, and `LEDGER_CODE` is an error.\n"
+      `shouldBe` ["LEDGER_URL", "LEDGER_TOKEN", "LEDGER_PARTY", "LEDGER_USER"]
+  it "keeps a name where the words that tell users to set it stand after it or over its list, though the code does not use it" $
+    settingNames [] [] "The `LEDGER_URL` environment variable names the node, and `LEDGER_TOKEN` must be set to its key. `MAX_ROUNDS` is set to 3.\n\nTo pay:\n\n1. Set these variables:\n   - `LEDGER_PARTY`: the party\n     that pays\n\n   - **`LEDGER_USER`**: the user\n\nThe limits:\n\n- `MAX_ENV_SIZE`: of the environment\n- `MAX_STEP_FAILURES`: 5\n"
+      `shouldBe` ["LEDGER_URL", "LEDGER_TOKEN", "LEDGER_PARTY", "LEDGER_USER"]
+  it "reads the names of a list about variables whose items are numbered with a full stop or a bracket" $
+    [settingNames [] [] ("The variables:\n\n1" <> mark <> " `LEDGER_URL`: the node\n2" <> mark <> " `LEDGER_TOKEN`: its key\n") | mark <- [".", ")"]]
+      `shouldBe` replicate 2 ["LEDGER_URL", "LEDGER_TOKEN"]
   it "leaves out names a toolchain reads by itself" $
-    settingNames "Run `RUST_LOG=debug CARGO_TARGET_DIR=/tmp/target cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
+    namesOf "Run `RUST_LOG=debug CARGO_TARGET_DIR=/tmp/target cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
+  it "keeps a name in each other form of words that tells users to set it, though the code does not use it" $ do
+    let one =
+          [ "Export your `LEDGER_URL`."
+          , "Set the variable `LEDGER_URL`."
+          , "Set **`LEDGER_URL`** to the node."
+          , "`LEDGER_URL` needs to be set."
+          , "`LEDGER_URL` should be set."
+          , "The tests need `LEDGER_URL` to be set."
+          , "They run when `LEDGER_URL` is set."
+          , "Run the tests with `LEDGER_URL` set."
+          , "Run the tests with `LEDGER_URL`\nset."
+          ]
+        two =
+          [ "Set both `LEDGER_URL` and `LEDGER_TOKEN`."
+          , "The env vars `LEDGER_URL` / `LEDGER_TOKEN`."
+          , "They skip when `LEDGER_URL` or `LEDGER_TOKEN` are not set."
+          ]
+    map (settingNames [] []) one `shouldBe` (["LEDGER_URL"] <$ one)
+    map (settingNames [] []) two `shouldBe` (["LEDGER_URL", "LEDGER_TOKEN"] <$ two)
   it "leaves out the folder cargo gives a build script, which a README names in prose" $
-    settingNames "A build script writes the bindings into `OUT_DIR`, and the crate includes them from there.\n" `shouldBe` []
+    namesOf "A build script writes the bindings into `OUT_DIR`, and the crate includes them from there.\n" `shouldBe` []
 
 sdkFiles :: [(FilePath, Text)]
 sdkFiles =

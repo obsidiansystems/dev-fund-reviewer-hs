@@ -1,9 +1,23 @@
 -- | MS-NAMES: the environment variables the delivery report and a
 -- repository's README tell users to set, against the code at the delivered
 -- commit, and the names the delivered tests need, against the report and
--- the README. The extraction is pure; the check reads the README and
--- searches the delivered files.
-module Dfreview.Checks.Names (Readme (..), settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, reportVerdict, unreadVerdict, nameChecks) where
+-- the README. A README names constants and error codes alone in code spans
+-- too, so such a name counts only where the README tells its reader to set
+-- it or the code uses it as a setting. The extraction is pure; the check
+-- reads the README and searches the delivered files.
+module Dfreview.Checks.Names
+  ( Readme (..)
+  , settingNames
+  , assignedNames
+  , holdsWord
+  , usesAsSetting
+  , firstReads
+  , undocumented
+  , namesVerdict
+  , reportVerdict
+  , unreadVerdict
+  , nameChecks
+  ) where
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, inits, sort, sortOn)
@@ -19,7 +33,8 @@ import Dfreview.Checks.Paths (containerFile, examplePath, isCodePath, isReadme, 
 import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, tableRowLines, tables)
-import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allCaptures, capture, literal, matches, regex, regexI)
+import Dfreview.Spec.Page (Item (..), Line (..), Page, classify, leadOf, lineAt, lineCount, pageOf)
 import Dfreview.Text (firstWithin, isFence, joinedLines, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
@@ -31,12 +46,67 @@ data Readme = Readme
   , readmeText :: Text
   }
 
--- | The environment variable names a README tells users to set: those it
--- gives a value or exports ('assignedNames'), and a name alone in a code
--- span elsewhere. Names every program or its toolchain sets or reads by
--- itself, and words that only look like names, are left out.
-settingNames :: Text -> [Text]
-settingNames text = projectNames (nubOrd (assignedNames text <> filter accepted (spanNames text)))
+-- | The environment variable names a README tells users to set, given the
+-- texts of the code and the names that the code reads from the environment:
+-- those the README gives a value or exports ('assignedNames'), and those
+-- alone in a code span elsewhere that it tells its reader to set
+-- ('toldToSet'), that open the items of a list about variables ('listNames')
+-- or that the code uses as settings. Names every program or its toolchain
+-- sets or reads by itself, and words that only look like names, are left out.
+settingNames :: [Text] -> [Text] -> Text -> [Text]
+settingNames code envReads text = projectNames (nubOrd (assignedNames text <> filter counts (spanNames text)))
+  where
+    counts name = accepted name && (name `elem` listed || toldToSet text name || usedInCode name)
+    listed = listNames (pageOf text)
+    -- whether a file that holds a name uses it as a setting, or the code
+    -- reads from the environment that name or a longer one that ends in it
+    usedInCode name =
+      -- the quick search for the name spares most files the slower patterns
+      any (usesAsSetting name) (filter (holdsWord name) code)
+        || any (\found -> found == name || found `extends` name) envReads
+
+-- | Whether a text tells its reader to set a name that a code span holds
+-- alone. The words that say so stand right before or after that span, or the
+-- list of code spans that it is in: set, export or environment variable
+-- before, environment variable, must be set or is set after.
+toldToSet :: Text -> Text -> Bool
+toldToSet text name = matches (regex (before <> "|" <> after)) text
+  where
+    before = "(?i:\\b(?:set|export)|\\benv(?:ironment)? var\\w*:?)\\s+" <> between <> alone
+    between = "(?:(?:the|your|both|variables?)\\s+|" <> other <> parted <> ")*"
+    after = alone <> "(?:" <> parted <> other <> ")*\\s+(?i:env(?:ironment)? var|" <> mustBeSet <> ")"
+    -- a constant is set to its value too, so that is no such word
+    mustBeSet = "(?:(?:must|should|(?:(?:needs?|has|have) )?to) be set\\b|(?:(?:is|are)(?: not)? )?set\\b(?!\\s+to\\b))"
+    alone = spanOf (literal name)
+    other = spanOf "[^`]*"
+    -- a code span, in bold or not
+    spanOf held = "\\**`" <> held <> "`\\**"
+    parted = "[\\s,/]+(?:(?:and|or)\\s+)?"
+
+-- | The name in the code span that opens each item of a list right under a
+-- line that mentions variables or the environment. A line of another list is
+-- such a line only when it ends in a colon.
+listNames :: Page -> [Text]
+listNames page = go [1 .. lineCount page]
+  where
+    go (n : rest)
+      | headerWanted line
+      , not (inList n) || ":" `T.isSuffixOf` T.stripEnd line =
+          let (items, others) = span inList rest
+           in [name | Bullet item <- map (classify page) items, Just name <- [capture itemName (itemContent item)]] <> go others
+      | otherwise = go rest
+      where
+        line = lineAt page n
+    go [] = []
+    -- whether a line opens an item of a list, is set in or is empty
+    inList n = case classify page n of
+      Bullet _ -> True
+      Blank -> True
+      _ -> leadOf (lineAt page n) > 0
+
+-- | The name in the code span that the text of a list's item opens with.
+itemName :: Regex
+itemName = regex "^\\**`([A-Z][A-Z0-9_]*)`"
 
 -- | The environment variable names a text gives a value or exports, in
 -- code blocks and spans, and the first column of a table about variables.
@@ -115,8 +185,14 @@ isRow line = "|" `T.isPrefixOf` T.stripStart line
 isSeparator :: Text -> Bool
 isSeparator line = "-" `T.isInfixOf` line && T.all (`elem` ("-:| \t" :: String)) line
 
+-- | Whether the header of a table, or the line over a list, mentions variables
+-- or the environment.
 headerWanted :: Text -> Bool
-headerWanted header = any (matches (regexI "\\b(variable|env)")) (cells header)
+headerWanted = any (matches variableWord) . cells
+
+-- | The start of a word for a variable or the environment.
+variableWord :: Regex
+variableWord = regexI "\\b(variable|env)"
 
 -- | The names in the first cell of a row: one, or several parted by commas
 -- or slashes or each in a code span of its own. A cell that holds other
@@ -248,7 +324,8 @@ nameChecks input = do
       let code = [(path, text) | (path, Just text) <- codeFiles]
           -- the code outside the folders of examples
           ownCode = filter (not . matches examplePath . T.pack . fst) code
-          settings = firstReads code (maybe [] settingNames (snd =<< readme))
+          envReads = concatMap (projectNames . envNames . snd) ownCode
+          settings = firstReads code (maybe [] (settingNames (map snd code) envReads) (snd =<< readme))
           hits = firstReads code asked
           readmeChecks = case readme of
             Just (path, Nothing) ->
@@ -258,7 +335,7 @@ nameChecks input = do
               ]
             Just (path, Just text)
               | not (null (unheld settings)) ->
-                  unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) ownCode) settings
+                  unreadVerdict rules target (Readme path text) envReads settings
             _ ->
               [ c{checkUrl = Just (targetUrl target)}
               | c <- namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
@@ -299,6 +376,26 @@ extends name other = ("_" <> other) `T.isSuffixOf` name
 -- is not in @SOON_BSC_RPC@.
 holdsWord :: Text -> Text -> Bool
 holdsWord name = matches (regex ("\\b" <> literal name <> "\\b"))
+
+-- | Whether a text that holds a name uses it as a setting, and not as a
+-- constant or an error code: in quotes after a word with @env@ in it, as a
+-- field of the environment or of settings read from it, or after a dollar
+-- with no backquote before it on the line, since a JavaScript string between
+-- backquotes gives the value of a constant so.
+usesAsSetting :: Text -> Text -> Bool
+usesAsSetting name =
+  matches . regex . T.intercalate "|" $
+    [ -- env::var("NAME"), env = "NAME", process.env['NAME']
+      "(?i:env)[\\w.:]*[^\\w,]*[\"']" <> whole
+    , -- process.env.NAME, settings.NAME
+      "(?i:env|config|settings|values)\\??\\." <> whole
+    , -- const { NAME } = process.env, Bun.env or import.meta.env
+      "\\{[^{}]*\\b" <> whole <> "[^{}]*\\}\\s*=\\s*(?:process|Bun|import\\.meta)\\.env\\b"
+    , -- \$NAME, ${NAME:-5011}, ${?NAME}, $(NAME)
+      "^[^`\\n]*\\$[{(?]*" <> whole
+    ]
+  where
+    whole = literal name <> "\\b"
 
 -- | Whether a name a delivered test needs is one the docs do not give:
 -- each text of theirs could be read and does not hold it as a whole word,
