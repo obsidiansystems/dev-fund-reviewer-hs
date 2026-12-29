@@ -30,7 +30,7 @@ withChangedFiles gh page@(address, text) =
     LinkPull repo number | not (matches someCommits address) -> do
       pull <- getPull gh repo number
       -- the first hundred alone, so that the page's own text keeps room in
-      -- what the model is shown
+      -- the first part that the model is shown
       files <- ghGet gh (pullPath repo number <> "/files?per_page=100")
       startingWith (pullLines <$> pull <*> files)
     LinkCompare repo versions -> do

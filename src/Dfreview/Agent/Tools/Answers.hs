@@ -29,7 +29,7 @@ import Dfreview.Checks.Report (cutOthers)
 import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Page.Pull (Comparison (..), comparisonLines)
 import Dfreview.Registry (Published (..), newestFirst)
-import Dfreview.Text (day, numberLines)
+import Dfreview.Text (day, numberLines, plural)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), contextMergeDay)
@@ -171,13 +171,24 @@ changesAnswer url comparison = case comparison of
 pageCap :: Int
 pageCap = 20_000
 
--- | A page's text, cut at 20,000 characters, in a data block. Why a page
--- could not be read is in one too, since it can repeat the address and the
--- media type that the page's server gave.
-pageAnswer :: Text -> Either Text Text -> Value
-pageAnswer url page = case page of
+-- | A part of a page's text, counted from 1, in a data block, and which of
+-- how many it is when the page has more than one. Why a page could not be
+-- read is in a data block too, since it can repeat the address and the media
+-- type that the page's server gave.
+pageAnswer :: Text -> Int -> Either Text Text -> Value
+pageAnswer url part page = case visible <$> page of
   Left why -> failure (block "web" why)
-  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take pageCap text))]
+  Right text -> case drop (part - 1) parts of
+    shown : _
+      | part > 0 ->
+          object $
+            ["url" .= url, "text" .= block "web" shown]
+              <> ["part" .= (T.pack (show part) <> " of " <> T.pack (show count)) | count > 1]
+    _ -> failure ("the page has " <> plural count "part")
+    where
+      -- a page without text has one part
+      parts = T.take pageCap text : drop 1 (T.chunksOf pageCap text)
+      count = length parts
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.

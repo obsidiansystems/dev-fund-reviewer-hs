@@ -22,7 +22,7 @@ module Dfreview.Agent.Tools.Read
   ) where
 
 import Data.Aeson (object, (.=))
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -31,7 +31,7 @@ import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, listCap, milestoneAnswer, pageAnswer, pageCap, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Changes (listChangesTool)
-import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
+import Dfreview.Agent.Tools.Common (block, intField, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Checks.Report (othersCap)
 import Dfreview.Checks.Url (decodeSegment, hasDotPart, pathParts, repoOf)
@@ -182,8 +182,8 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    ("Read any page of a delivered repository on GitHub, such as that of a commit or a pull request, or a web page whose https address appears whole in " <> addressPlaces <> ", and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown. The page of a pull request starts with the files that it changes, and that of a comparison of two versions with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
-    ["url"]
+    ("Read any page of a delivered repository on GitHub, such as that of a commit or a pull request, or a web page whose https address appears whole in " <> addressPlaces <> ", and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most " <> T.pack (show pageCap) <> " characters are shown at once: part says which part of how many an answer holds, when the page has more than one. Leave part empty for the first, or give the number of another. Read the page to its end before you say that something is not on it. The page of a pull request starts with the files that it changes, and that of a comparison of two versions with its files and commits. Of a video on YouTube the title, the channel, the day and the description are shown, where YouTube gives them, and nothing of what is said or shown in it. Of a post on X the words, the author and the day are shown, where X gives them, and never its pictures or the replies to it.")
+    ["url", "part"]
     False
     ( \state input -> do
         let url = textField input "url"
@@ -192,7 +192,7 @@ readPageTool =
           Nothing -> do
             page <- fmap (fmap snd) (sourcePage (agentSources state) url)
             let found = either (const Set.empty) (Set.fromList . addressesIn) page
-            pure (state{agentPageLinks = agentPageLinks state <> found}, pageAnswer url page)
+            pure (state{agentPageLinks = agentPageLinks state <> found}, pageAnswer url (fromMaybe 1 (intField input "part")) page)
     )
 
 -- | Why the model may not open an address, or 'Nothing' when it may. The
