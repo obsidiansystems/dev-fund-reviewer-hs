@@ -11,6 +11,13 @@
       pkgs = nixpkgs.legacyPackages.${system};
       inherit (pkgs) lib dockerTools;
 
+      # The dpm of the image, newer than the one in the SDK: from 1.1 on it fetches a DAR that a
+      # daml.yaml names in another git repository.
+      dpm = pkgs.fetchurl {
+        url = "https://github.com/digital-asset/dpm/releases/download/1.1.5/dpm-1.1.5-linux-amd64.tar.gz";
+        hash = "sha256-aKmFpJ0FYpLFjkHDf8acGsnkQvg7tr104DuTOIoXRH8=";
+      };
+
       # A Daml SDK bootstrapped at build time, as digital-asset/cn-quickstart nix/dpm.nix does it.
       # DA's files stay unchanged (no patchelf); nix-ld lets their prebuilt binaries start.
       damlSdk = { version, hash }: pkgs.stdenvNoCC.mkDerivation {
@@ -29,8 +36,8 @@
           chmod -R u+w $out
           DPM_HOME=$out $out/bin/dpm bootstrap $out
           # bin/dpm points into the embedded registry, which bootstrap no longer needs
-          cp --remove-destination "$(readlink -f $out/bin/dpm)" $out/bin/dpm.real
-          mv $out/bin/dpm.real $out/bin/dpm
+          rm $out/bin/dpm
+          tar --no-same-owner -C $out/bin -xzf ${dpm} dpm
           chmod 0555 $out/bin/dpm
           # damlc looks for the script service next to itself (cn-quickstart does the same)
           for d in $out/cache/components/damlc/*/damlc-dist-dpm; do
@@ -93,7 +100,7 @@
           user dockerTools.caCertificates dockerTools.usrBinEnv dockerTools.binSh toolchains
           bashInteractive separateCoreutils findutils gnugrep gnused gawk diffutils gnutar gzip xz zstd unzip zip which file procps
           git curl jq socat tini cacert gcc gnumake pkg-config cmake protobuf openssl.dev zlib.dev
-          nodejs_22 corepack_22 (py python313) uv poetry cargo rustc clippy rustfmt go_1_26 jdk21 maven gradle_9 sbt nix-ld
+          nodejs_22 corepack_22 (py python313) uv poetry cargo rustc clippy rustfmt go_1_26 jdk21 maven gradle_9 sbt ghc cabal-install nix-ld
         ];
         extraCommands = ''
           mkdir -p lib64 tmp w
@@ -113,7 +120,7 @@
             "CARGO_HTTP_CAINFO=${ca}" "PIP_CERT=${ca}" "REQUESTS_CA_BUNDLE=${ca}"
             "JAVA_HOME=/opt/toolchains/jdk21"
             "JDK17=/opt/toolchains/jdk17" "JDK21=/opt/toolchains/jdk21" "JDK25=/opt/toolchains/jdk25"
-            "PKG_CONFIG_PATH=${pkgs.openssl.dev}/lib/pkgconfig:${pkgs.zlib.dev}/lib/pkgconfig"
+            "PKG_CONFIG_PATH=${pkgs.openssl.dev}/lib/pkgconfig:${pkgs.zlib.dev}/share/pkgconfig"
             "PROTOC=${pkgs.protobuf}/bin/protoc"
             "NIX_LD=${pkgs.stdenv.cc.bintools.dynamicLinker}"
             "NIX_LD_LIBRARY_PATH=${lib.makeLibraryPath ldLibs}"

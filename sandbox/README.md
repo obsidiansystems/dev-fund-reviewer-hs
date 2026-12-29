@@ -48,7 +48,7 @@ Every command except `check` and `keygen` must be run as root. None of them rest
 
 ## Setting up a host from scratch
 
-The machine must be x86-64, since the bot and its images build for nothing else. Step 3 installs gVisor with `apt`, so the machine must run Debian or Ubuntu, or have gVisor's `runsc` already. Run these steps as root. The setup needs about 40 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
+The machine must be x86-64, since the bot and its images build for nothing else. Step 3 installs gVisor with `apt`, so the machine must run Debian or Ubuntu, or have gVisor's `runsc` already. Run these steps as root. The setup needs about 50 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
 
 1. Install Docker 26 or newer. Do not use the snap package.
 2. Install Nix. A new installation has flakes switched off, so add the line `experimental-features = nix-command flakes` to `/etc/nix/nix.conf`. Then install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. Take the commit that the Fund's workflows name in `REVIEWER_SHA`, since the service refuses the plans of any other. This provides `dfreview-host`, together with the settings and pins of that commit. To install another commit later, first remove this one from the profile (`nix profile remove`), since Nix refuses a second package with the same files.
