@@ -6,6 +6,7 @@ module Dfreview.Types.Evidence
   , Mapping (..)
   , DroppedAsk (..)
   , EvidenceMap (..)
+  , claimsNamed
 
     -- * What code decides
   , ItemState (..)
@@ -24,7 +25,7 @@ module Dfreview.Types.Evidence
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
 import Data.Text (Text)
 import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
-import Dfreview.Types.Claim (VerifiedClaim)
+import Dfreview.Types.Claim (VerifiedClaim (..))
 import GHC.Generics (Generic)
 
 -- | What the report gives for one criterion, as the model reads it. Code
@@ -165,6 +166,11 @@ data Completeness = Completeness
 
 instance ToJSON Completeness where toJSON = genericToJSON (recordOptions "completeness")
 instance FromJSON Completeness where parseJSON = genericParseJSON (recordOptions "completeness")
+
+-- | The claims with these ids that the evidence pass made, in the order of
+-- the ids.
+claimsNamed :: EvidenceMap -> [Text] -> [VerifiedClaim]
+claimsNamed made idents = [claim | ident <- idents, claim <- evidenceMapClaims made, claimId claim == ident]
 
 -- | The items whose absence stops an ordinary review. The evidence is
 -- complete when there are none.

@@ -86,9 +86,7 @@ firstMessage facts asks =
     ( [ issueHeader (factsContext facts)
       , "Items to map: " <> T.intercalate ", " (map criterionId items) <> "."
       ]
-        <> [ "The criteria come from " <> sourceOf (specsOf facts) <> "."
-           | not (null items)
-           ]
+        <> [sourceOf (specsOf facts) | not (null items)]
         <> [ "Asks to look at once more:\n" <> block checksOrigin (T.intercalate "\n" (map askLine asks))
            | not (null asks)
            ]

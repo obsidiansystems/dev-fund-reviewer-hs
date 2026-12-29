@@ -32,19 +32,21 @@ import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
-import Dfreview.Agent.State (AgentState (..))
+import Dfreview.Agent.State (AgentState (..), addQuotedPages)
 import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader, readingOrigin)
 import Dfreview.Agent.Tools.Decide (finishClaimsTool, finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, criteriaOf, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
+import Dfreview.Evidence.Artifacts (deadEvidence)
 import Dfreview.Json (enumWord)
 import Dfreview.Sandbox.Templates (templateCommand)
 import Dfreview.Text (cut, sentenceList)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
+import Dfreview.Types.Evidence (EvidenceMap (..), MapStatus (..), Mapping (..), claimsNamed)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords, runText)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
@@ -87,12 +89,20 @@ assessmentPass root name caps transcript tools first = do
 
 -- | The first pass: every item a verdict or heads-up; 'Nothing' when there
 -- is no item to judge.
-investigatePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (Maybe (PassResult AgentState))
-investigatePass root model budget caps transcript state
+investigatePass
+  :: Root
+  -> Model
+  -> Budget
+  -> PassCaps
+  -> FilePath
+  -> Maybe EvidenceMap
+  -> AgentState
+  -> IO (Maybe (PassResult AgentState))
+investigatePass root model budget caps transcript found state
   | null (criteriaOf state) = pure Nothing
   | otherwise = do
-      pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst (agentFacts state))
-      Just <$> runPass model budget pass state
+      pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst found (agentFacts state))
+      Just <$> runPass model budget pass (addQuotedPages (foldMap evidenceMapClaims found) state)
 
 -- | The pass that reads the runs; 'Nothing' when no run was asked for and
 -- none has a record, or there is no item to judge.
@@ -131,24 +141,52 @@ refutePass root model budget caps transcript queued state
 
 -- The first messages -------------------------------------------------
 
--- | The first pass's message: the items to judge and where the criteria come from.
-investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
-investigateFirst facts =
+-- | The investigation's message: the items to judge, where they come from,
+-- and what the evidence check found for each.
+investigateFirst :: Maybe EvidenceMap -> Facts -> Text
+investigateFirst found facts =
   T.unlines
-    [ issueHeader context
-    , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
-    , "The criteria come from " <> sourceOf (contextSpec context) <> "."
-    , "Start with read_milestone and get_code_checks."
-    ]
+    ( [ issueHeader context
+      , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
+      , sourceOf spec
+      ]
+        <> maybe [] (foundLines facts) found
+        <> ["Start with read_milestone and get_code_checks."]
+    )
   where
     context = factsContext facts
-    items = specCriteria (contextSpec context)
+    spec = contextSpec context
+    items = specCriteria spec
 
--- | Where the criteria come from, as a pass's first message names it.
+-- | Where the evidence check found something for each item, so that the
+-- investigation opens what stands there. The lines of the report and the
+-- pages are named and not quoted, since the pass reads them itself. An item
+-- that the report only states, says was not delivered or calls private is left
+-- out, since its lines hold nothing to open, and so is one whose only evidence
+-- does not exist ('deadEvidence').
+foundLines :: Facts -> EvidenceMap -> [Text]
+foundLines Facts{factsContext = context, factsChecks = checks} found =
+  [ "Where the evidence check found something for an item. That is no proof by itself. \
+    \Open what stands there, the tests above all, before you judge the item:\n"
+      <> block readingOrigin (T.intercalate "\n" rows)
+  | not (null rows)
+  ]
+  where
+    rows =
+      [ item <> ": " <> T.intercalate "; " (map claimSummary claims)
+      | Mapping{mappingItem = item, mappingStatus = MapEvidence, mappingClaims = ids} <- evidenceMapMappings found
+      , claims@(_ : _) <- [claimsNamed found ids]
+      , null (deadEvidence context checks claims)
+      ]
+
+-- | The sentence of a pass's first message that says where the criteria come
+-- from.
 sourceOf :: Spec -> Text
-sourceOf spec = case specSource spec of
-  FromProposal -> "the approved proposal"
-  FromIssue why -> "the issue body, because " <> why
+sourceOf spec = "The criteria come from " <> source <> "."
+  where
+    source = case specSource spec of
+      FromProposal -> "the approved proposal"
+      FromIssue why -> "the issue body, because " <> why
 
 -- | The runs pass's message: what ran, what has no log, what was asked
 -- for and came back with no record, and the verdicts as they stand.
