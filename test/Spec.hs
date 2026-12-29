@@ -94,6 +94,7 @@ import Dfreview.Page.PostSpec qualified
 import Dfreview.Page.PullSpec qualified
 import Dfreview.Page.VideoSpec qualified
 import Dfreview.PageSpec qualified
+import Dfreview.PdfSpec qualified
 import Dfreview.PeopleSpec qualified
 import Dfreview.Post.EscapeSpec qualified
 import Dfreview.Post.InputSpec qualified
@@ -261,6 +262,7 @@ main = hspec $ do
   Dfreview.Page.PullSpec.spec
   Dfreview.Page.VideoSpec.spec
   Dfreview.PageSpec.spec
+  Dfreview.PdfSpec.spec
   Dfreview.PeopleSpec.spec
   Dfreview.Post.EscapeSpec.spec
   Dfreview.Post.InputSpec.spec

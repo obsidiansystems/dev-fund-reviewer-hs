@@ -34,6 +34,7 @@ common shared
     , network-uri
     , optparse-applicative
     , pcre2
+    , pdf-toolbox-document
     , process
     , ram
     , scientific
@@ -194,6 +195,7 @@ library
     Dfreview.Page.Post
     Dfreview.Page.Pull
     Dfreview.Page.Video
+    Dfreview.Pdf
     Dfreview.People
     Dfreview.People.Lists
     Dfreview.People.Org
@@ -446,6 +448,7 @@ test-suite spec
     Dfreview.Page.TestPage
     Dfreview.Page.VideoSpec
     Dfreview.PageSpec
+    Dfreview.PdfSpec
     Dfreview.PeopleSpec
     Dfreview.Post.EscapeSpec
     Dfreview.Post.InputSpec
@@ -494,6 +497,7 @@ test-suite spec
     Dfreview.StandInSpec
     Dfreview.StateSpec
     Dfreview.StepsSpec
+    Dfreview.TestPdf
     Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.FactsSpec

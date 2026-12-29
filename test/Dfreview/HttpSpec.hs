@@ -5,13 +5,17 @@ module Dfreview.HttpSpec (spec) where
 
 import Control.Monad (filterM, forM_)
 import Data.Aeson (Value (..))
-import Dfreview.Http (Http (..), Response (..), addressAt, escapedPath, httpGet, httpGetWith, isPublicAddress, newHttp, plainAddress, readAddress, redirectTarget)
+import Dfreview.Http (Http (..), Response (..), addressAt, escapedPath, httpGet, httpGetWith, isPublicAddress, newHttp, plainAddress, readAddress, redirectTarget, textAnswer)
 import Dfreview.StandIn (Call (..), asking, literalAddress, webReader)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
+  describe "textAnswer" $
+    it "gives a text in UTF-8 in place of what an answer held, at the same address" $ do
+      let image = Response{responseStatus = 200, responseBody = "\x89PNG", responseCut = False, responseUrl = "https://team.example/logo", responseContentType = "image/png"}
+      textAnswer "R\xe9sum\xe9" image `shouldBe` image{responseBody = "R\xc3\xa9sum\xc3\xa9", responseContentType = "text/plain; charset=utf-8"}
   describe "redirectTarget" $ do
     it "follows a redirect to a path on the same host" $
       redirectTarget answered "/docs/setup"

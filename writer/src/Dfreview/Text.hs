@@ -3,6 +3,7 @@ module Dfreview.Text
   ( linesOf
   , joinedLines
   , isFence
+  , squashedLines
   , firstLine
   , lineRange
   , numberLines
@@ -50,6 +51,11 @@ isFence :: Text -> Bool
 isFence line =
   let trimmed = T.stripStart line
    in "```" `T.isPrefixOf` trimmed || "~~~" `T.isPrefixOf` trimmed
+
+-- | A text without the white space that only lays it out: each run of it in
+-- a line is one space, and a line that holds nothing else is left out.
+squashedLines :: Text -> Text
+squashedLines = T.intercalate "\n" . filter (not . T.null) . map (T.unwords . T.words) . T.lines
 
 -- | The first line of a text, up to its first line feed or carriage return.
 firstLine :: Text -> Text

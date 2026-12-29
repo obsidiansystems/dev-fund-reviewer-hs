@@ -1,10 +1,11 @@
--- | "Dfreview.Text": which lines a shell reads as one, how a list counts the
--- names it leaves out, and the one line a failure is shown by.
+-- | "Dfreview.Text": which lines a shell reads as one, a text without the
+-- white space that lays it out, how a list counts the names it leaves out, and
+-- the one line a failure is shown by.
 module Dfreview.TextSpec (spec) where
 
 import Control.Exception (toException)
 import Control.Monad (forM_)
-import Dfreview.Text (failureLine, isFence, joinedLines, more, upTo)
+import Dfreview.Text (failureLine, isFence, joinedLines, more, squashedLines, upTo)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -20,6 +21,10 @@ spec = do
   describe "isFence" $
     it "knows a line that starts with three backquotes or tildes, also after blanks, and no other" $
       map isFence ["```bash", "  ~~~", "`dpm build`", "see ```"] `shouldBe` [True, True, False, False]
+
+  describe "squashedLines" $
+    it "makes one space of a run of white space, and leaves out a line that holds nothing else" $
+      squashedLines " a \t b\n\n \xa0\nc\r\n" `shouldBe` "a b\nc"
 
   describe "more" $
     it "counts the names that a list leaves out after its first two, and adds nothing when it leaves none out" $

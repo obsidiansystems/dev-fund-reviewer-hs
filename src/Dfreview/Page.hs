@@ -8,23 +8,26 @@
 -- answer with a success status, is an error in words. The page of a video on
 -- YouTube is its title, its channel, its day and its description, that of a
 -- post on X its words, its author and its day, and that of a document on
--- Google Docs its text, as the sites give them.
+-- Google Docs its text, as the sites give them. A PDF is read as the text of
+-- its pages, also by the address of its page on GitHub.
 module Dfreview.Page (Page (..), readPage, openPage, oembedAddress, videoPage, answeredPage, htmlToText) where
 
 import Data.Aeson (FromJSON (..), decodeStrict', withObject, (.:))
 import Data.Char (toLower)
 import Data.Containers.ListUtils (nubOrd)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TEE
 import Dfreview.Checks.Url (withoutSection)
-import Dfreview.Http (Http, Response (..), addressAt, httpGet, readAddress)
-import Dfreview.Page.Document (documentAddress, documentPage)
+import Dfreview.Http (Http, Response (..), addressAt, httpGet, readAddress, textAnswer)
+import Dfreview.Page.Document (documentAddress, documentPage, pdfAddress, pdfPage)
 import Dfreview.Page.Post (postAddress, postPage)
 import Dfreview.Page.Video (videoDetails)
 import Dfreview.Regex (Regex, capture, regexI)
+import Dfreview.Steps (andThen)
+import Dfreview.Text (squashedLines)
 import Text.HTML.TagSoup (Tag (..), parseTags)
 
 -- | A web page as a reader sees it.
@@ -44,7 +47,7 @@ data Page = Page
 -- from the video's own page.
 readPage :: Http -> Text -> IO (Either Text Page)
 readPage http url = do
-  opened <- openPage http url
+  opened <- openPage http url `andThen` pdfPage
   traverse withDetails (opened >>= answeredPage)
   where
     withDetails page = case capture videoId url of
@@ -59,7 +62,8 @@ readPage http url = do
 -- is asked about the video first. X is asked for a post in the same way,
 -- since the post's page shows such a reader nothing, and Google for the text
 -- of a document. When the site does not say, the page is opened like any
--- other.
+-- other. For the page of a PDF on GitHub the file is opened, since the page
+-- holds none of its words.
 openPage :: Http -> Text -> IO (Either Text Response)
 openPage http url
   | Just address <- oembedAddress url = askedAt address (fmap Right . videoPage url)
@@ -67,7 +71,7 @@ openPage http url
   | Just address <- documentAddress url = askedAt address (fmap Right . documentPage url)
   | otherwise = opened
   where
-    opened = httpGet http url
+    opened = httpGet http (fromMaybe url (pdfAddress url))
     askedAt address page = httpGet http address >>= maybe opened pure . either (const Nothing) page
 
 -- | The oEmbed address at which YouTube tells what a video is, given the
@@ -94,11 +98,7 @@ videoPage url answer = case responseStatus answer of
   _ -> Nothing
   where
     page = answer{responseUrl = url}
-    titled video =
-      page
-        { responseBody = TE.encodeUtf8 (videoTitle video <> "\n" <> videoChannel video)
-        , responseContentType = "text/plain; charset=utf-8"
-        }
+    titled video = textAnswer (videoTitle video <> "\n" <> videoChannel video) page
 
 -- | What YouTube tells of a video.
 data Video = Video
@@ -154,15 +154,7 @@ statusWords status
 -- script or style content, each block on its own line, entities decoded,
 -- whitespace collapsed.
 htmlToText :: Text -> Text
-htmlToText =
-  T.intercalate "\n"
-    . filter (not . T.null)
-    . map squashLine
-    . T.lines
-    . T.pack
-    . renderTags
-    . parseTags
-    . T.unpack
+htmlToText = squashedLines . T.pack . renderTags . parseTags . T.unpack
 
 -- | The https addresses to which the links of a page with this address and this
 -- HTML lead, as 'pageLinks' gives them. The HTML is read again for them, so that
@@ -172,9 +164,6 @@ linksAt address html = maybe [] secure (readAddress address)
   where
     secure page = nubOrd (filter ("https://" `T.isPrefixOf`) (map withoutSection (mapMaybe (addressAt page) links)))
     links = [T.strip (T.pack link) | TagOpen name attributes <- parseTags (T.unpack html), lower name == "a", (key, link) <- attributes, lower key == "href"]
-
-squashLine :: Text -> Text
-squashLine = T.unwords . T.words . T.replace "\xa0" " "
 
 -- | The text of the tags, with a line break where a block starts or ends.
 renderTags :: [Tag String] -> String

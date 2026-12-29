@@ -1,10 +1,11 @@
--- | Tests of reading a document on Google Docs.
+-- | Tests of reading a document on Google Docs and a PDF on the web.
 module Dfreview.Page.DocumentSpec (spec) where
 
 import Dfreview.Http (Response (..))
 import Dfreview.Page (answeredPage)
-import Dfreview.Page.Document (documentAddress, documentPage)
+import Dfreview.Page.Document (documentAddress, documentPage, pdfAddress, pdfPage)
 import Dfreview.Page.TestPage (textPage)
+import Dfreview.TestPdf (pdfOf)
 import Test.Hspec
 
 spec :: Spec
@@ -32,3 +33,19 @@ spec = do
           told = Response{responseStatus = 200, responseBody = "The design.", responseCut = False, responseUrl = "https://doc-0o.googleusercontent.com/export/a1", responseContentType = "text/plain; charset=utf-8"}
       (answeredPage <$> documentPage url told) `shouldBe` Just (Right (textPage url "The design."))
       map (documentPage url) [told{responseContentType = "text/html; charset=utf-8"}, told{responseStatus = 401}] `shouldBe` [Nothing, Nothing]
+  describe "pdfAddress" $ do
+    it "asks GitHub for the file of a PDF, given the address of its page in any form" $
+      map pdfAddress ["https://github.com/acme/widget/blob/main/docs/Audit%20report.pdf", "http://www.GitHub.com/acme/widget/blob/v1.0/REPORT.PDF?raw=true#page=2"]
+        `shouldBe` map Just ["https://github.com/acme/widget/raw/main/docs/Audit%20report.pdf", "https://github.com/acme/widget/raw/v1.0/REPORT.PDF"]
+    it "asks for none of another file, of a folder or on another site" $
+      map pdfAddress ["https://github.com/acme/widget/blob/main/report.pdf.md", "https://github.com/acme/widget/tree/main/report.pdf", "https://team.example/widget/blob/main/report.pdf"]
+        `shouldBe` replicate 3 Nothing
+  describe "pdfPage" $ do
+    let served = Response{responseStatus = 200, responseBody = pdfOf [["No open findings."]], responseCut = False, responseUrl = "https://team.example/report", responseContentType = "application/octet-stream"}
+    it "gives the text of a PDF at the address that answered, whatever kind of file the site calls it" $
+      (>>= answeredPage) <$> pdfPage served `shouldReturn` Right (textPage "https://team.example/report" "No open findings.")
+    it "says why a PDF has no text to read, and leaves any other answer as it is" $ do
+      pdfPage served{responseCut = True} `shouldReturn` Left "the PDF is larger than the review reads"
+      pdfPage served{responseBody = pdfOf [[]]} `shouldReturn` Left "the PDF holds no text that the review can read, as when its pages are pictures"
+      let page = served{responseBody = "<p>The report.</p>", responseCut = True, responseContentType = "text/html"}
+      pdfPage page `shouldReturn` Right page
