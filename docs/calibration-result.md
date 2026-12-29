@@ -228,7 +228,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 - **Files that the report names.** The bot looks whether each of them is there and does not read them all. On 388 it did not read the one in which a reviewer found why the mint failed, and does not say so.
 - **Steps that no run template fits.** A review runs a project's tests, targets, scripts and packages, and since the third round also the scripts of a Daml package on a Canton sandbox. It does not make a new app from a template or run an installer from a release.
 - **Numbers and prices.** The comment gives the number that a milestone asks for and the number found. It does not work out what part of an amount is due.
-- **Asks that the model drops.** The comment lists them with their sources and does not say why. On 446 it dropped two that reviewers made later, on hosted documents and on the security review.
+- **Asks that the model drops.** The comment lists each with one sentence on why and with its sources. On 446 it dropped two that reviewers made later, on hosted documents and on the security review.
 - **A proof on the line of another item.** On 221 the evidence check says that the report gives only a statement for the API tiers, though the report says on the line of the documentation page that this page holds them.
 - **The project's own CI.** When a run of the review fails, the comment does not say beside it how the project's CI ended at the same commit, as on 478 and 555.
 - **Crates that hold a program.** Cargo leaves such a published crate out of a build. The comment names it, and the review does not install it.

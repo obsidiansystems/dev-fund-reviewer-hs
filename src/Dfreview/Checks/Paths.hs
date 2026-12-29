@@ -28,7 +28,7 @@ import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Checks.Url (classifyLink, linkPath, linkRepo)
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, literal, matches, regex, regexI)
 import Dfreview.Workspace (skipFolders)
@@ -80,10 +80,9 @@ pathLabels text =
 -- | The file or the folder that an address on GitHub leads to, its
 -- repository in front, as @acme\/sdk\/src\/Order.daml@.
 linkedPlace :: Text -> Maybe Text
-linkedPlace url = case classifyLink url of
-  LinkBlob repo _ path -> Just (repo <> "/" <> path)
-  LinkTree repo _ path -> Just (repo <> "/" <> path)
-  _ -> Nothing
+linkedPlace url = T.intercalate "/" <$> sequence [linkRepo kind, linkPath kind]
+  where
+    kind = classifyLink url
 
 -- | The words of a code span that may be paths, without the punctuation
 -- around them. Words that only look like paths (a domain, a package scope, a

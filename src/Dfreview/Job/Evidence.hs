@@ -43,7 +43,7 @@ evidenceJob env@Env{envRoot = root, envLimits = limits} = do
   thirdParties <- loadThirdParties root
   (readmes, unread) <- readReadmes env context
   let byCode = (factsOf context everyCheck){factsReadmes = readmes, factsUnreadReadmes = unread}
-      asks = asksOf checklist (decideWith checklist byCode)
+      asks = asksOf checklist byCode (decideWith checklist byCode)
   model <- modelFromEnv root limits
   let called = either (const Nothing) Just model
   made <- traverse (theMap env start (reviewFacts thirdParties context everyCheck) asks) called

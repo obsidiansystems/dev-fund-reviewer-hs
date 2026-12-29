@@ -1,12 +1,12 @@
 -- | "Dfreview.Types.Evidence": which criteria need evidence of their own,
 -- which missing items the evidence check asks for without stopping the
--- review, which items code could not decide, and the evidence map of an
--- older run.
+-- review, which items code could not decide, and the evidence map and the
+-- dropped asks of an older run.
 module Dfreview.Types.EvidenceSpec (spec) where
 
-import Data.Aeson (decode)
+import Data.Aeson (decode, encode)
 import Data.Text (Text)
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionState (..), EvidenceMap (..), ItemState (..), alsoAskedItems, needsEvidence, undecidedItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..), alsoAskedItems, needsEvidence, undecidedItems)
 import Test.Hspec
 
 spec :: Spec
@@ -22,6 +22,12 @@ spec = do
     it "gives the items that could stop the review and that code could not decide, in the checklist's order, but not EC-G2" $
       map checkedId (undecidedItems (completeness [("EC-G1", NotDecided, True), ("EC-G2", NotDecided, True), ("EC-02", NotDecided, False), ("EC-08", Missing, True), ("EC-16", NotDecided, True)]))
         `shouldBe` ["EC-G1", "EC-16"]
+
+  describe "DroppedAsk" $
+    it "reads back the reason that it was written with, and an empty one where an older build wrote none" $ do
+      let dropped = DroppedAsk{droppedItem = "EC-12", droppedReason = "The README is the docs entry point.", droppedClaims = ["abc123"]}
+      decode (encode dropped) `shouldBe` Just dropped
+      decode "{\"item\":\"EC-12\",\"claims\":[\"abc123\"]}" `shouldBe` Just dropped{droppedReason = ""}
 
   describe "EvidenceMap" $
     it "reads a map that an older build wrote, which holds no dropped asks, as one with none" $

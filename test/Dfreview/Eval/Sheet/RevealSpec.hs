@@ -91,7 +91,7 @@ withDropped rec = rec{recordEvidence = dropping <$> recordEvidence rec}
     dropping e =
       e
         { evidenceCompleteness = (evidenceCompleteness e){completenessItems = docs : completenessItems (evidenceCompleteness e)}
-        , evidenceMap = Just EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [], evidenceMapClaims = foldMap assessmentClaims (recordAssessment shown), evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedClaims = ["abc123"]}]}
+        , evidenceMap = Just EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [], evidenceMapClaims = foldMap assessmentClaims (recordAssessment shown), evidenceMapDropped = [DroppedAsk{droppedItem = "EC-12", droppedReason = "The README is the docs entry point.", droppedClaims = ["abc123"]}]}
         }
     docs = CheckedItem{checkedId = "EC-12", checkedTitle = "One hosted docs entry point", checkedState = Present, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = "Give one docs URL."}
 
@@ -213,9 +213,9 @@ spec = describe "Dfreview.Eval.Sheet.Reveal" $ do
       [(botLineId l, botLineText l) | l <- botLines (withUndecided rec), botLineKind l == EvidenceLine]
         `shouldBe` [("evidence:EC-G1", "The evidence check did not decide these. The delivered version: not decided. The report links acme/widget at what may be a branch, and a branch can change. Name a release.")]
 
-    it "shows an item that the evidence check dropped after those that code could not decide, with the title of its fold and the sources cited for it" $
+    it "shows an item that the evidence check dropped after those that code could not decide, with the title of its fold, why the report need not add it and the sources cited for that" $
       drop 1 [(botLineId l, botLineText l) | l <- botLines (withDropped (withUndecided shown)), botLineKind l == EvidenceLine]
-        `shouldBe` [("evidence:EC-12", "The evidence check found that the report need not add these. One hosted docs entry point: need not be added. Sources: [README.md says it runs](<https://example.test/readme>).")]
+        `shouldBe` [("evidence:EC-12", "The evidence check found that the report need not add these. One hosted docs entry point: need not be added. The README is the docs entry point. Sources: [README.md says it runs](<https://example.test/readme>).")]
 
     it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
       rec <- fixtureRecord

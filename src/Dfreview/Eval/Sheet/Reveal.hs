@@ -247,7 +247,7 @@ evidenceLines posted checks = \case
           <> [evidenceLine (checkedId item) (itemText item "can't verify") | item <- completenessItems completeness, checkedState item == CantVerify]
           <> [inFold alsoAskedTitle item (askText item "missing; it does not stop the review") | item <- alsoAskedItems completeness]
           <> [inFold undecidedTitle item (askText item "not decided") | item <- undecidedItems completeness]
-          <> [inFold droppedTitle item (itemText item "need not be added" <> " " <> droppedWords posted claims) | (item, claims) <- droppedAsks evidence]
+          <> [inFold droppedTitle item (itemText item "need not be added" <> " " <> droppedWords posted ask) | (item, ask) <- droppedAsks evidence]
     where
       completeness = evidenceCompleteness evidence
       -- the words are escaped and cut as the comment shows them ('plain')

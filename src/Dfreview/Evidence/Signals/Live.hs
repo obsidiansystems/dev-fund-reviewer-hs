@@ -9,7 +9,7 @@ module Dfreview.Evidence.Signals.Live
   ) where
 
 import Data.Text (Text)
-import Dfreview.Evidence.Kinds (docsWords, goesLive, sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, goesLive, publicOnNetwork, sharedNetworks)
 import Dfreview.Regex (Regex, matches, regexI)
 
 -- | A clause of a criterion says the delivery is live. One about docs, a
@@ -26,7 +26,9 @@ servicePattern :: Regex
 servicePattern =
   regexI
     ( "\\b(?:d?apps?|applications?|services?|products?|facilitators?|dashboards?|explorers?|portals?|web ?sites?|front-?ends?|apis?|servers?"
-        <> "|nodes?|bots?|bridges?|demos?|endpoints?|instances?|public deployment)\\b(?!\\s+"
+        <> "|nodes?|bots?|bridges?|demos?|endpoints?|instances?|public deployment|"
+        <> publicOnNetwork
+        <> ")\\b(?!\\s+"
         <> publications
         <> ")"
     )
@@ -55,7 +57,9 @@ livePattern =
         <> "|\\b(?:running|available|deployed) on "
         <> sharedNetworks
         <> "\\b"
-        <> "|\\bpublic (?:url|endpoint|instance|deployment)\\b"
+        <> "|\\b(?:public (?:url|endpoint|instance|deployment)|"
+        <> publicOnNetwork
+        <> ")\\b"
         <> "|\\b(?:deployed (?:to|on|at)|hosted (?:at|on))\\b(?! "
         <> noHost
         <> ")|\\bpublic(?:ly)? (?:available|accessible)\\b(?! "

@@ -19,12 +19,14 @@ import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo, shortPulls)
 import Dfreview.Evidence.Artifacts (showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, publicOnNetwork, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
 import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
-import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Text (firstWithin, lineRange, plural, sentenceList, upTo, wasWere)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Evidence (itemReason)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
@@ -111,10 +113,10 @@ nodeWords :: Text
 nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
 -- | A public URL of the deployment: a link, or an address in code marks,
--- whose line calls it live, deployed, hosted or a demo, on a host that
--- can serve it. It is missing only where the criteria say the delivery is
--- live, deployed or hosted, and a milestone whose criteria put it on
--- LocalNet, and do not say it is live, needs none, though one it links
+-- whose line calls it live, deployed, hosted, a demo or a public deployment,
+-- on a host that can serve it. It is missing only where the criteria say the
+-- delivery is live, deployed or hosted, and a milestone whose criteria put
+-- it on LocalNet, and do not say it is live, needs none, though one it links
 -- counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
@@ -135,10 +137,10 @@ deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
 -- | Each link of the text, and each address in code marks, that its line
--- calls live, deployed, hosted or a demo, with that line. The delivery's
--- code, a registry, a local address, a video, docs and the Fund's and the
--- network's own sites deploy nothing of it, and neither does a link whose
--- label calls it docs or a guide.
+-- calls live, deployed, hosted, a demo or a public deployment, with that
+-- line. The delivery's code, a registry, a local address, a video, docs and
+-- the Fund's and the network's own sites deploy nothing of it, and neither
+-- does a link whose label calls it docs or a guide.
 deploymentLinks :: Text -> [(Text, Text)]
 deploymentLinks text =
   [ (line, url)
@@ -154,7 +156,7 @@ deploymentLinks text =
 
 -- | The words that call a link the deployment.
 deployedWordPattern :: Regex
-deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
+deployedWordPattern = regexI ("\\b(?:live|deployed|hosted|demo|public deployment|" <> publicOnNetwork <> ")\\b")
 
 -- | An address of the delivery's code, a registry, a Google document, or the
 -- Fund's and the network's own sites, as the Featured App board.
@@ -179,13 +181,15 @@ guidePattern =
         <> "|doc|instructions?|how[- ]to|setup|walkthrough|quick[- ]?start|getting[- ]started)\\b"
     )
 
--- | One paragraph that says which wallet the flow was tested with, on
--- which network, and shows connect and sign or a recording.
+-- | Which wallet the flow was tested with, on which network, and connect or
+-- sign, all from the paragraphs that say the first. A recording shows the
+-- flow wherever the report links it, a picture only in these paragraphs. The
+-- answer names only what is missing.
 walletShown :: Facts -> Answer
 walletShown facts
-  | Just one <- firstMaybe good = Yes one
+  | null missing = Yes "the wallet, the network and the flow"
   | not (null naming) =
-      No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+      No ("The report says which wallet the flow was tested with, but the same paragraph does not " <> T.intercalate " or " missing <> ".")
   | matches walletWordPattern text =
       No "The report speaks of a wallet, but does not say which one the flow was tested with."
   | otherwise =
@@ -193,12 +197,10 @@ walletShown facts
   where
     text = allText facts
     naming = filter namesWallet (T.splitOn "\n\n" text)
-    good =
-      [ paragraph
-      | paragraph <- naming
-      , matches networkWordPattern paragraph
-      , matches flowStepPattern paragraph || matches videoPattern paragraph
-      ]
+    missing =
+      ["say on which network" | not (any (matches networkWordPattern) naming)]
+        <> ["show connect, sign and the result" | not (any showsFlow naming || any (matches videoPattern . linkUrl) (links text))]
+    showsFlow paragraph = matches flowStepPattern paragraph || matches videoPattern paragraph
 
 -- | Whether a paragraph says which wallet the flow was tested with. A name
 -- after the word for a wallet may be in bold, in code marks or linked, so
@@ -326,10 +328,29 @@ indexPagePattern = regexI ("(?<![\\w/.-])(?:\\.?/)?" <> docsIndexPage)
 docsIndexPage :: Text
 docsIndexPage = "docs/(?:README|index|SUMMARY)\\.md\\b"
 
--- | A pull request, full or short.
+-- | A pull request, full or short. Code cannot tell what replaced one that
+-- was closed without being merged, so the answer names those that the report
+-- does not itself call closed, as many as the item's line has room for, with
+-- the others counted.
 upstreamPrs :: Facts -> Answer
 upstreamPrs facts
+  | not (null unmerged) = Unclear (firstWithin itemReason (map naming [8, 7 .. 2]) (naming 1))
   | matches pullPattern text || not (null (shortPulls text)) = Yes "the pull requests"
   | otherwise = No "No pull request is linked."
   where
     text = allText facts
+    naming n =
+      "The report cites "
+        <> plural (length unmerged) "pull request"
+        <> " that "
+        <> wasWere (length unmerged)
+        <> " closed without being merged: "
+        <> upTo n (`plural` "more pull request") unmerged
+        <> "."
+    -- the check of one that the report calls closed passes
+    unmerged =
+      [ checkSubject check
+      | check <- checksOf facts "MS-EVIDENCE"
+      , checkCode check == Just ClosedUnmerged
+      , checkStatus check /= Pass
+      ]

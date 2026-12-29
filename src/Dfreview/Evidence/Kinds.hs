@@ -2,10 +2,10 @@
 -- its report: the checklist asks only the items of the kinds the
 -- milestone names. A word a negation stands before ("has not yet been
 -- audited") types nothing, nor does "production" said of other teams'
--- use, and the kinds a criterion can only be by its own words — an
--- audit, adoption, a period of upkeep, a performance run — are read from
--- the first clause of each item alone, so a remark after the semicolon
--- types no milestone.
+-- use or an audit of the team's own ("internal security audit"), and the
+-- kinds a criterion can only be by its own words — an audit, adoption, a
+-- period of upkeep, a performance run — are read from the first clause of
+-- each item alone, so a remark after the semicolon types no milestone.
 module Dfreview.Evidence.Kinds
   ( milestoneKinds
   , saidIn
@@ -14,9 +14,12 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , negationWords
   , sharedNetworks
+  , publicOnNetwork
   , goesLive
   , ledgerStep
   , docsWords
+  , auditWords
+  , notInternal
   , namesPackage
   , numeral
   , beforeNoun
@@ -51,7 +54,9 @@ kindPattern = \case
     regexI
       ( liveWord
           <> "|\\b(deployed|deployment of|hosted|production|web ?apps?|dapps?|portal|dashboard"
-          <> "|explorer|front-?end|user interface|ui|website|public (?:url|endpoint|instance|site))\\b"
+          <> "|explorer|front-?end|user interface|ui|website|public (?:url|endpoint|instance|site)|"
+          <> publicOnNetwork
+          <> ")\\b"
       )
   Docs ->
     regexI
@@ -63,10 +68,11 @@ kindPattern = \case
   Integration ->
     regexI "\\b(integrat\\w*|upstream|pull requests?|PRs?|CIP-?\\d+|CIPs?|contribut\\w* (?:to|into))\\b"
   Audit ->
+    -- an internal audit, review or test is the team's own, which EC-14 asks about
     regexI
-      ( "\\b(audit(?:s|ed)?(?![\\s-]+(?:trails?|logs?|logging|views?|metadata|records?|references?"
-          <> "|events?|entries|history|pipelines?|attestations?|schemas?|status(?:es)?|badges?)\\b)"
-          <> "|auditors?(?![\\s-]+(?:identit(?:y|ies)|signatures?|keys?|onboarding)\\b)"
+      ( notInternal
+          <> "\\b("
+          <> auditWords
           <> "|security review|penetration test\\w*|pen-?test\\w*)\\b"
       )
   Usage ->
@@ -125,6 +131,20 @@ ledgerStep =
 -- | The words for a delivery's docs.
 docsWords :: Text
 docsWords = "documentation|docs|guides?|tutorials?|readmes?"
+
+-- | Before a word for an audit: it is no internal one, which is the team's
+-- own, unless an external one is named with it, as in "external and internal
+-- audits".
+notInternal :: Text
+notInternal = "(?<!(?<!\\bexternal and )\\binternal |(?<!\\bexternal and )\\binternal security )"
+
+-- | The words for an audit and an auditor, but not where they name a
+-- feature of the delivery, as in an audit trail or an auditor's key.
+auditWords :: Text
+auditWords =
+  "audit(?:s|ed)?(?![\\s-]+(?:trails?|logs?|logging|views?|metadata|records?|references?"
+    <> "|events?|entries|history|pipelines?|attestations?|schemas?|status(?:es)?|badges?)\\b)"
+    <> "|auditors?(?![\\s-]+(?:identit(?:y|ies)|signatures?|keys?|onboarding)\\b)"
 
 -- | A negation up to three words before the word, also as "hasn't" and
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do
@@ -294,6 +314,16 @@ adoptionClause =
 -- the work can be looked up.
 sharedNetworks :: Text
 sharedNetworks = "(?:devnet|testnet|mainnet)"
+
+-- | A public deployment that names its network, as in "a public testnet
+-- deployment"; not "MainNet deployment" alone, which also says that a new
+-- version of the network, or an adopter's app, reaches it, and not one that
+-- the work is tested on or against.
+publicOnNetwork :: Text
+publicOnNetwork =
+  "(?<!against |against a |against the |tested on a |tested on the |pass on a |pass on the |tests run on a |tests run on the )public "
+    <> sharedNetworks
+    <> " (?:deployment|instance)"
 
 -- | Another clause after other teams' use, which says something of its
 -- own: a comma, "which", or "and" or "but" with a subject and a verb

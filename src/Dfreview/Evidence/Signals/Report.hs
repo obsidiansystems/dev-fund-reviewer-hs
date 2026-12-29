@@ -18,26 +18,29 @@ module Dfreview.Evidence.Signals.Report
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
-import Dfreview.Checks.Url (sameRepo)
+import Dfreview.Checks.Repos (isUpstream, upstreamOwners)
+import Dfreview.Checks.Url (classifyLink, isWeb, linkPath, linkRepo, sameRepo)
 import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
+import Dfreview.Evidence.Artifacts (cannotOpen)
+import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (sharedNetworks)
-import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
+import Dfreview.Evidence.Signals.Conditions (condition, namesPublishedVersion)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links)
+import Dfreview.Markdown (Link (..), codeTexts, links, withoutEndMarks)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Draft (Draft (..), proseDrafts)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
 import Dfreview.Spec.Reference (numKey)
 import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
-import Dfreview.Text (cut, plural, sentenceList)
+import Dfreview.Text (cut, firstWithin, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), needsEvidence)
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), itemReason, needsEvidence)
 import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
@@ -50,20 +53,24 @@ import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..)
 -- missing, and if no other is left the answer is 'Unclear' and names it.
 -- For a repository whose MS-REF check failed, linked at a branch or not,
 -- the answer gives that check's words, which name what the report cites
--- that the repository does not have.
+-- that the repository does not have. A repository that the report says was
+-- merged into another with a fixed version needs none of its own
+-- ('mergedInto').
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
   | null targets = Unclear "The review read no delivered repository."
-  | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unpinned = Yes (sentenceList fixed <> " at the delivered versions")
   | null missing =
       Unclear ("The report links " <> sentenceList unpinned <> " at what may be a branch, and a branch can change.")
   | otherwise = No (T.unwords missing)
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
-    unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    fixed = [repo | target <- targets, let repo = targetRepo target, not (targetGuessed target) || namedElsewhere repo]
+    unpinned = [repo | repo <- map targetRepo targets, repo `notElem` fixed, not (merged repo)]
+    merged repo = any (\other -> matches (mergedInto repo other) text) fixed
     failed = [check | check <- checksOf facts "MS-REF", checkStatus check == Fail, checkSubject check `elem` unpinned]
     unnamed = [repo | repo <- unpinned, repo `notElem` map checkSubject failed, not (linkedAtBranch repo text)]
     missing =
@@ -89,6 +96,26 @@ pullInto repo =
         <> "#\\d+\\b"
     )
 
+-- | Words that say that the first repository was merged into the second,
+-- each named with its own owner or with none. The first starts its line or
+-- its sentence, also as a link, and only marks and words such as @was@ may
+-- stand between it and @merged into@, so a plan to merge it does not count,
+-- nor does a part of it that was merged. Each @*+@ keeps a run of marks
+-- whole: the row of hyphens under a wide table's head can be split in more
+-- ways than PCRE tries before it gives up.
+mergedInto :: Text -> Text -> Regex
+mergedInto merged other =
+  regexI
+    ( "(?:^|[.;]\\s)[^\\w\\n]*+(?:the [^\\w\\n]*+)?(?:"
+        <> called merged
+        <> "`?\\]\\()?(?:\\S*github\\.com/)?"
+        <> called merged
+        <> "[^\\w\\n.;]+(?:(?:repository|repo|was|is|has been|now)[^\\w\\n.;]+)*merged into (?:the )?[^\\w\\n]*+(?:\\S*github\\.com/)?"
+        <> called other
+    )
+  where
+    called repo = let (owner, name) = T.breakOnEnd "/" repo in whole ("(?:" <> literal owner <> "|(?<!/))" <> literal name)
+
 -- | Whether the later comments give a version of the repository: a link
 -- to one of its releases or to a file of one, to a commit, or to a tree or
 -- file at a commit or a version; or its name and a version, or its name
@@ -110,10 +137,14 @@ versionInLater repo later =
     -- a full stop may end the sentence, but not continue a file name
     versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
 
--- | Whether the text names the repository or package, also as its clone
--- address ends, but not in a longer name, as acme/sdk in acme/sdk-cli.
+-- | Whether the text names the repository or package.
 namesWhole :: Text -> Text -> Bool
-namesWhole name = matches (regexI ("(?<![\\w-])" <> literal name <> "(?![\\w-]|\\.(?!git\\b)\\w)"))
+namesWhole name = matches (regexI (whole (literal name)))
+
+-- | The pattern of a repository's or package's name, also as its clone
+-- address ends, but not in a longer name, as acme/sdk in acme/sdk-cli.
+whole :: Text -> Text
+whole name = "(?<![\\w-])" <> name <> "(?![\\w-]|\\.(?!git\\b)\\w)"
 
 -- | Whether a full commit hash, outside a link, stands in the same
 -- paragraph as the repository's name. The code checks read versions from
@@ -158,20 +189,25 @@ evidenceMap facts
     undecided = criteriaIn [Undecided] facts
     count = T.pack . show . length
 
--- | No link the checks opened is closed to a reader: no failed or private
--- MS-EVIDENCE check, and none that found a file or a folder absent at a
--- guessed commit, where that is no failure ('namedFiles').
+-- | No link the checks opened is closed to a reader: none is gone, lies in a
+-- repository that GitHub does not show or asks for a sign-in, and none names
+-- a file or a folder that a guessed commit lacks, where that is no failure
+-- ('namedFiles'). A pull request that was closed still opens, and
+-- 'Dfreview.Evidence.Signals.Kinds.upstreamPrs' names it. The links that a
+-- check says the same of stand together, as many as the item's line has room
+-- for, with the others counted.
 linksOpen :: Facts -> Answer
-linksOpen facts = case problems of
-  [] -> Yes "links that open"
-  (first : _) -> No first
+linksOpen facts
+  | null shut = Yes "links that open"
+  | otherwise = No (firstWithin itemReason (map naming [8, 7 .. 2]) (naming 1))
   where
-    evidence = checksOf facts "MS-EVIDENCE"
-    problems = mapMaybe problem evidence
-    problem check@Check{checkSubject = address, checkCode = code}
-      | checkStatus check == Fail || code == Just Absent = Just (address <> ": " <> checkDetail check)
-      | code == Just SignIn = Just (address <> " asks for a sign-in")
-      | otherwise = Nothing
+    shut = [check | check <- checksOf facts "MS-EVIDENCE", checkCode check == Just Absent || cannotOpen check]
+    causes = [(why, [checkSubject check | check <- shut, checkDetail check == why]) | why <- nubOrd (map checkDetail shut)]
+    naming n =
+      T.unwords
+        [ upTo n (`plural` "more link") addresses <> ": " <> withoutEndMarks why <> "."
+        | (why, addresses) <- causes
+        ]
 
 -- | The report links the merged amendment to the proposal, or a pull
 -- request of the Fund other than the proposal's own.
@@ -224,24 +260,27 @@ docsSites facts = filter isDocs (map linkUrl (links (allText facts)))
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state. Daml code, which a report names by Daml, a DAR or
 -- dpm, needs a Daml SDK, Canton or Daml-LF version, so a toolchain's alone
--- does not answer for it, even where the report links a docs site. Code
--- cannot tell when they may be in docs it did not read that can hold the
--- delivery's versions, which no site of the network's own does: a README
--- ('unreadReadme'), a docs site the report links, or a compatibility
--- document it names. The reason names the README only when one was read.
+-- does not answer for it, even where the report links a docs site or the
+-- README names a guide for contributors. Code cannot tell when they may be
+-- in docs it did not read that can hold the delivery's versions, which no
+-- site of the network's own does: a README ('unreadReadme'), such a guide, a
+-- docs site the report links, or a compatibility document it names. Nor can
+-- it tell whether a change to the platform itself has versions to state. The
+-- reason names the README only when one was read.
 versionsStated :: Facts -> Answer
 versionsStated facts
   | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
-  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) = CannotTell
+  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) || changesPlatform facts = CannotTell
   | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
-  | any ownDocs (docsSites facts) = CannotTell
+  | any ownDocs (docsSites facts) || matches contributorGuidePattern readme = CannotTell
   | noReadmeRead facts = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     text = allText facts
+    readme = readmeText facts
     -- a version in bold, in backticks or in the cells of a table reads as
     -- one without the marks: "Rust **1.88**" and "| Rust | 1.88 |" are Rust 1.88
-    texts = map (T.replace "|" " " . withoutMarks) [text, readmeText facts]
+    texts = map (T.replace "|" " " . withoutMarks) [text, readme]
     -- each version once, on one line where the text wraps it
     versionsBy pattern = nubOrd [T.unwords (T.words version) | source <- texts, version <- allMatches pattern source]
     tools = take 3 (versionsBy toolchainPattern)
@@ -252,6 +291,35 @@ versionsStated facts
 -- @#v2-release-compatibility@.
 compatibilityPattern :: Regex
 compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*|\\b[\\w-]*compatibility[\\w-]*\\.md\\b"
+
+-- | A guide for contributors by its file, as @docs/CONTRIBUTING.md@ or
+-- @development-guide.md@, on a line that speaks of development, the set-up or
+-- the build, where versions may stand; "Pull requests are welcome, see
+-- CONTRIBUTING.md" names the rules for a pull request. A proposal to the Fund,
+-- whose file may be named @development-fund-acme.md@, is no such guide.
+contributorGuidePattern :: Regex
+contributorGuidePattern =
+  regexI
+    ( "^(?=[^\\n]*\\b(?:develop\\w*|set-?up|prerequisites?|requirements?|toolchains?|build(?:ing)?)\\b)"
+        <> "[^\\n]*\\b(?:contributing|development)(?:[_-]guide)?\\.md\\b"
+    )
+
+-- | Whether the delivery changes the platform itself: every repository the
+-- report links, the Fund's own left out, has the name of Canton's, Splice's
+-- or Daml's, and one is of the network's own organizations. Another may be a
+-- mirror of it. A report that names a package delivers more than that.
+changesPlatform :: Facts -> Bool
+changesPlatform facts =
+  any (isUpstream upstreamOwners) repos
+    && all (matches platformRepoPattern) repos
+    && not (matches packageClaimPattern text)
+  where
+    text = allText facts
+    repos = filter (not . sameRepo fundRepo) (mapMaybe (linkRepo . classifyLink . linkUrl) (links text))
+
+-- | A repository with the name of Canton's, Splice's or Daml's.
+platformRepoPattern :: Regex
+platformRepoPattern = regexI "/(?:canton|splice|daml)$"
 
 -- | The words by which a report names Daml code: Daml, a DAR or dpm.
 damlCodePattern :: Regex
@@ -303,25 +371,33 @@ namedFiles facts
 -- published: an MS-VERSION failure says which were not, and one pass says
 -- what was. Only the failure of a package the criteria name counts. When
 -- they name none of the packages, any may be theirs, so a failure counts
--- where no other version passed and the report links no release. Where the
--- checks decided nothing, the answer gives the words of one, of a package
--- the criteria name if there is one. With no check, registry page or
--- release, it says which of a registry URL and a version the report leaves
--- out, or that the review did not look the package up when it gives both.
+-- where no other version passed and the report links no release. A release
+-- counts without a check, and so does a package's page where the report gives
+-- any version, since code does not tell whose it is. Where the checks decided
+-- nothing, the answer gives the words of one, of a package the criteria name
+-- if there is one. With no check, it says which of a registry URL and a
+-- version the report leaves out, or that the review did not look the package
+-- up when it gives both. A page alone is left undecided where the criteria
+-- promise a version: the ask would stop the review there, and the page shows
+-- the versions.
 packagePublished :: Facts -> Answer
 packagePublished facts
   | Just why <- failureAmong promised = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
-  | null promised, not (matches releasePattern text), Just why <- failureAmong checks = No why
-  | matches registryPagePattern text = Yes "a registry page or release"
+  | null promised, not released, Just why <- failureAmong checks = No why
+  | released || (onPage && (hasVersion || matches anyVersionPattern text)) = Yes "a registry page or release"
   | Just undecided <- listToMaybe (promised <> checks) = Unclear (checkDetail undecided)
-  | otherwise = case (not (null addresses), hasVersion) of
+  | onPage && condition CondCriteriaPromiseVersion facts = Unclear noVersion
+  | otherwise = case (onPage || not (null addresses), hasVersion) of
       (False, False) -> No "No registry URL or package version is given."
       (False, True) -> No "A package version is given, but no registry URL."
-      (True, False) -> No "A registry URL is given, but no package version."
+      (True, False) -> No noVersion
       (True, True) -> Unclear "A registry URL and a package version are given, but the review did not look the package up."
   where
     text = allText facts
+    released = matches releasePattern text
+    onPage = matches packagePagePattern text
+    noVersion = "A registry URL is given, but no package version."
     checks = checksOf facts "MS-VERSION"
     promised = [check | check <- checks, Just package <- [checkPackage check], namesWhole package (criteriaText facts)]
     addresses = allMatches registryAddressPattern text
@@ -331,9 +407,13 @@ packagePublished facts
         || matches installedVersionPattern text
         || any (matches versionTagPattern) addresses
 
--- | A package page on a registry, or a release.
-registryPagePattern :: Regex
-registryPagePattern = regexI (registryPages <> "|" <> regexSource releasePattern)
+-- | The page of a package on a registry or on GitHub.
+packagePagePattern :: Regex
+packagePagePattern = regexI (registryPages <> "|github\\.com/(?:[\\w.-]+/[\\w.-]+/pkgs|(?:orgs|users)/[\\w.-]+/packages)/")
+
+-- | Any version: one of three parts, or of two after a v or the word version.
+anyVersionPattern :: Regex
+anyVersionPattern = regexI (regexSource semver <> "|\\bv(?:ersion\\s+)?\\d+\\.\\d+")
 
 -- | A release on GitHub, by its page, one of its files or the tree of its tag.
 releasePattern :: Regex
@@ -373,7 +453,7 @@ sampleOutput facts
         <> ["a screenshot" | matches picturePattern text]
 
 -- | Where the tests run, a count, or the tests by the path of a file, a
--- folder or a script.
+-- folder or a script, in code, in the words of a link or in its address.
 testsExplained :: Facts -> Answer
 testsExplained facts
   | not (null said) = Yes (sentenceList said)
@@ -385,33 +465,40 @@ testsExplained facts
         <> [ "a test count (" <> count <> ")"
            | Just count <- [firstMatch testCountPattern text]
            ]
-        <> ["test files by name" | matches testFilePattern text]
+        <> ["test files by name" | any (matches testFilePattern) (codeTexts text <> concatMap placesIn (links text))]
+    -- a bare address has no words of its own, words with a blank, as "Build/test
+    -- instructions", name no file, and those of a link into a repository may be
+    -- the name of a CI job, while its address tells the file; the slash before a
+    -- path makes a folder at the root read as one below another does
+    placesIn Link{linkUrl = url, linkLabel = label} =
+      [label | isNothing (linkRepo kind), not (isWeb label || T.any (== ' ') label)]
+        <> ["/" <> path | Just path <- [linkPath kind]]
+      where
+        kind = classifyLink url
 
 -- | A count of tests.
 testCountPattern :: Regex
 testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 
--- | A path of a test file, of a folder of tests or of a test script, in
--- backticks.
+-- | A path of a test file, of a folder of tests or of a test script.
 testFilePattern :: Regex
 testFilePattern =
   regexI
-    ( "`[^`]*(?:"
-        <> regexSource testPath
+    ( regexSource testPath
         <> "|/tests?(?![\\w.-])"
         <> "|(?:\\b|_)tests?\\.sh\\b"
         <> "|(?<![\\w.-])tests?[-_][\\w.-]*\\.sh\\b"
-        <> ")[^`]*`"
     )
 
 -- | The README agrees with the code: no sentence of a README that says a
 -- release or a milestone is still to come, and no failed MS-NAMES
 -- check. The reason gives all that is wrong: first the README's sentence,
--- with its line and quote, then a pointer to the failed checks, which the
--- comment lists as findings of their own. Names the docs give and the code
--- does not read are told apart from names the tests need and the docs
--- leave out. Code cannot tell when a check of the names is unverified, or
--- when it read no README and checked no names.
+-- with its line and quote, and with its repository when several READMEs
+-- were read, then a pointer to the failed checks, which the comment lists
+-- as findings of their own. Names the docs give and the code does not
+-- read are told apart from names the tests need and the docs leave out.
+-- Code cannot tell when a check of the names is unverified, or when it
+-- read no README and checked no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
@@ -420,14 +507,16 @@ docsMatch facts
   | otherwise = Yes "a README with no stale status line"
   where
     wrong =
-      [staleSaid | not (null stale)]
+      [staleSaid repo stale | (repo, readme) <- Map.toList readmes, let stale = staleLines readme, not (null stale)]
         <> ["The docs and the code do not agree on environment variable names; " <> see unlike | not (null unlike)]
         <> ["The README and the report leave out environment variables the tests need; " <> see leftOut | not (null leftOut)]
-    staleSaid = "The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
+    staleSaid repo stale = "The README" <> ofRepo repo <> " still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
+    -- one README alone needs no name
+    ofRepo repo = if Map.size readmes > 1 then " of " <> repo else ""
+    readmes = factsReadmes facts
     see failed = "see " <> plural (length failed) "MS-NAMES finding" <> "."
     names = checksOf facts "MS-NAMES"
     (leftOut, unlike) = partition ((== Just Undocumented) . checkCode) (filter ((== Fail) . checkStatus) names)
-    stale = concatMap staleLines (Map.elems (factsReadmes facts))
     unverified = (== Unverified) . checkStatus
     staleLines readme =
       [ T.pack (show line) <> ": \"" <> cut 160 sentence <> "\""

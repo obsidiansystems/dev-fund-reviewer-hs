@@ -80,17 +80,24 @@ spec = do
 
   describe "drop_ask" $ do
     let asked = (recorded ["aaa111", "bbb222"]){agentAsks = [Ask{askItem = docsEntry, askWhy = Nothing}]}
-        dropping item claims state = toolRun dropAskTool state (object ["item" .= String item, "claims" .= String claims])
+        because = "The README is the docs entry point."
+        dropping item reason claims state = toolRun dropAskTool state (object ["item" .= String item, "reason" .= String reason, "claims" .= String claims])
 
-    it "keeps the last answer for an ask of this review" $ do
-      (once, _) <- dropping "EC-12" "aaa111" asked
-      (twice, answer) <- dropping "EC-12" "bbb222" once
-      agentDropped twice `shouldBe` [DroppedAsk{droppedItem = "EC-12", droppedClaims = ["bbb222"]}]
+    it "keeps the last answer for an ask of this review, with its reason and its claims" $ do
+      (once, _) <- dropping "EC-12" "The milestone promises no docs." "aaa111" asked
+      (twice, answer) <- dropping "EC-12" because "bbb222" once
+      agentDropped twice `shouldBe` [DroppedAsk{droppedItem = "EC-12", droppedReason = because, droppedClaims = ["bbb222"]}]
       answer `shouldBe` accepted
 
-    it "refuses an item that this review does not ask for, and a drop with no claim" $
-      forM_ [("EC-02", "aaa111", "no ask EC-02 among those of this review"), ("EC-12", "", "cite at least one accepted claim that shows why the report need not add it")] $ \(item, claims, why) -> do
-        (state, answer) <- dropping item claims asked
+    it "refuses an item that this review does not ask for, a drop with no claim, and one with no reason or with a reason that the comment may not show" $ do
+      let refused =
+            [ ("EC-02", because, "aaa111", "no ask EC-02 among those of this review")
+            , ("EC-12", because, "", "cite at least one accepted claim that shows why the report need not add it")
+            , ("EC-12", "", "aaa111", "write one plain sentence that says what was found")
+            , ("EC-12", "The README is excellent.", "aaa111", "the word \"excellent\" praises the work: say what was found")
+            ]
+      forM_ refused $ \(item, reason, claims, why) -> do
+        (state, answer) <- dropping item reason claims asked
         agentDropped state `shouldBe` []
         answer `shouldBe` refusal why
 

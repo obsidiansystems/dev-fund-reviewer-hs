@@ -31,8 +31,8 @@ import Dfreview.Types.Artifacts
   , droppedAsks
   , judgingPasses
   )
-import Dfreview.Types.Claim (VerifiedClaim)
-import Dfreview.Types.Evidence (Completeness (..))
+import Dfreview.Types.Claim (VerifiedClaim (..))
+import Dfreview.Types.Evidence (Completeness (..), DroppedAsk (..), EvidenceMap (..))
 import Dfreview.Types.Milestone (contextDelivery)
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
@@ -76,8 +76,15 @@ assessmentOf review = reviewAssess review >>= assessAssessment
 -- and those that show why the evidence check dropped an ask.
 claimsToReread :: ReviewData -> [VerifiedClaim]
 claimsToReread review =
-  foldMap assessmentClaims (assessmentOf review)
-    <> foldMap (concatMap snd . droppedAsks) (reviewEvidence review)
+  foldMap assessmentClaims (assessmentOf review) <> foldMap ofDropped (reviewEvidence review)
+  where
+    ofDropped evidence =
+      [ claim
+      | (_, ask) <- droppedAsks evidence
+      , ident <- droppedClaims ask
+      , claim <- foldMap evidenceMapClaims (evidenceMap evidence)
+      , claimId claim == ident
+      ]
 
 -- | The board outcome of a run: a measurement moves nothing, a review the
 -- evidence check stopped for wants the evidence-incomplete column, and a

@@ -24,7 +24,7 @@ module Dfreview.Evidence.Decide
 
 import Data.List (find)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
 import Dfreview.Evidence.Checklist
@@ -36,7 +36,7 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaOf, criteriaTexts, mappingsOf)
+import Dfreview.Evidence.Signals.Facts (allText, checksOf, claimsOf, criteriaOf, criteriaTexts, failureAmong, mappingsOf)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (isAre, showText, upTo)
 import Dfreview.Types.Check (Check)
@@ -91,22 +91,26 @@ data Ask = Ask
   }
   deriving stock (Eq, Show)
 
--- | The asks of a decision, for the model to look at once more. One that a
--- code check settled is not among them.
-asksOf :: Checklist -> Completeness -> [Ask]
-asksOf checklist complete =
+-- | The asks of a decision on these facts, for the model to look at once
+-- more. One that a code check settled is not among them.
+asksOf :: Checklist -> Facts -> Completeness -> [Ask]
+asksOf checklist facts complete =
   [ Ask{askItem = item, askWhy = checkedWhy asked}
   | asked <- alsoAskedItems complete
   , item <- checklistItems checklist
   , itemId item == checkedId asked
-  , not (any (`elem` settledByChecks) (itemPresentIf item))
+  , not (any (`elem` settledByChecks facts) (itemPresentIf item))
   ]
 
 -- | What the code checks settle: whether the links open, whether the files
--- and packages that the report names exist, and whether the documents agree
--- with the code. The model has no say in these.
-settledByChecks :: [Signal]
-settledByChecks = [SignalLinksOpen, SignalNamedFiles, SignalPackagePublished, SignalDocsMatch]
+-- and packages that the report names exist, and that the documents and the
+-- code do not agree on environment variables. The model has no say in
+-- these. A README's sentence on work still to come settles nothing, since
+-- code cannot tell whose work it is about.
+settledByChecks :: Facts -> [Signal]
+settledByChecks facts =
+  [SignalLinksOpen, SignalNamedFiles, SignalPackagePublished]
+    <> [SignalDocsMatch | isJust (failureAmong (checksOf facts "MS-NAMES"))]
 
 -- | Whether the review stops at the evidence check: an item that blocks
 -- is missing, and the run is a review that was not forced. A forced run
