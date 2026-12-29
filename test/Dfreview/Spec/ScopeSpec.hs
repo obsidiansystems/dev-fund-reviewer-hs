@@ -21,6 +21,10 @@ spec = describe "Dfreview.Spec.Scope" $ do
   it "sets a sentence for every milestone when it says so" $ do
     scopeOf "Each milestone is accepted when its deliverables are merged." `shouldBe` Just Every
     scopeOf "All code of every milestone is published under Apache 2.0." `shouldBe` Just Every
+    scopeOf "A milestone is considered delivered when:" `shouldBe` Just Every
+    scopeOf "A milestone is delivered when:" `shouldBe` Just Every
+    scopeOf "Milestones will be deemed complete when:" `shouldBe` Just Every
+    scopeOf "The team says so when a milestone is delivered late." `shouldBe` Nothing
 
   it "gives no scope to a sentence that names no milestone" $
     scopeOf "The final report covers the whole grant." `shouldBe` Nothing
@@ -60,8 +64,17 @@ spec = describe "Dfreview.Spec.Scope" $ do
     isProcess "The Tech & Ops Committee accepts each milestone against the criteria above." `shouldBe` True
     isProcess "Payment is released upon acceptance." `shouldBe` True
     isProcess "Each milestone will be reviewed and accepted by the committee." `shouldBe` True
+    isProcess "Acceptance: The committee reviews each milestone." `shouldBe` True
     isProcess "The committee reviews the published SDK." `shouldBe` False
     isProcess "Each milestone is reviewed by an independent auditor." `shouldBe` False
+    isProcess "**M1, M2 and M4 (1,922,000 CC)** pay on delivery acceptance." `shouldBe` True
+    isProcess "Milestone 3 pays upon acceptance." `shouldBe` True
+    isProcess "Each milestone pays on committee acceptance." `shouldBe` True
+    isProcess "M1–M3 & M5.1 pay on acceptance." `shouldBe` True
+    isProcess "Milestones 1 through 3a pay on acceptance." `shouldBe` True
+    isProcess "Payment: M1/M2 and M4 to M6 pay on acceptance." `shouldBe` True
+    isProcess "M3 pays on acceptance of the release, and on 3 purchases on MainNet." `shouldBe` False
+    isProcess "M3 pays when the release is accepted and 3 purchases on MainNet are complete." `shouldBe` False
 
   it "tells a criterion that only asks for the deliverables from one that asks for more" $ do
     onlyDeliverables "All deliverables completed as specified for each milestone." `shouldBe` True

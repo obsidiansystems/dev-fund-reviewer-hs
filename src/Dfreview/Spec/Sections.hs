@@ -54,7 +54,8 @@ data Layout = Layout
   -- bold lines, then table rows, each in the page's order.
   , layoutWide :: [Block]
   -- ^ The proposal-wide acceptance sections: headings that start with
-  -- "Acceptance" outside every milestone section.
+  -- "Acceptance" or "Delivery and Acceptance" outside every milestone
+  -- section.
   , layoutAmendments :: [Block]
   -- ^ The sections whose heading names an amendment.
   }
@@ -199,7 +200,7 @@ sectionWord page s = case fmap T.toLower found of
 -- Patterns ---------------------------------------------------------------
 
 acceptHeading :: Regex
-acceptHeading = regexI "\\A(?:\\d+(?:\\.\\d+)*[.)]?\\s+)?acceptance\\b"
+acceptHeading = regexI "\\A(?:\\d+(?:\\.\\d+)*[.)]?\\s+)?(?:delivery\\s+(?:and|&)\\s+)?acceptance\\b"
 
 amendHeading :: Regex
 amendHeading = regexI "\\bamend(?:ment|ments|ed)?\\b"

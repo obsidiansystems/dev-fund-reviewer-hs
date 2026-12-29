@@ -329,6 +329,23 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     map (outsideFor doc) ["1", "2", "3"]
       `shouldBe` [Nothing, Just intent, Just (intent <> " The guide goes on from the one of Milestone 1.")]
 
+  it "judges each milestone by the list of a Delivery and Acceptance section that says when a milestone is delivered" $ do
+    let doc =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "## Delivery and Acceptance Model"
+            , "A milestone is considered delivered when:"
+            , "- CI checks pass on the accepted pull requests.\n- M1 and M2 (100,000 CC) pay on delivery acceptance."
+            ]
+    map (textsFor doc) ["1", "2"]
+      `shouldBe` [Just ["A wallet for every " <> who <> ".", "CI checks pass on the accepted pull requests."] | who <- ["user", "phone"]]
+
+  it "reads the list under a label Delivery and Acceptance in the milestone's own section as its acceptance criteria" $
+    [textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A wallet for every user.\n\n**" <> label <> ":**\n\n- CI checks pass on the accepted pull requests.") "1" | label <- ["Delivery and Acceptance", "Delivery & Acceptance"]]
+      `shouldBe` replicate 2 (Just ["A wallet for every user.", "CI checks pass on the accepted pull requests."])
+
   it "keeps a paragraph once where the milestone's section is in the proposal-wide one, and only its own where an amendment replaced the section" $ do
     outsideFor "## Acceptance Criteria\n\n### Milestone 1: Alpha\n\nA new user can run the wallet.\n\n- The wallet signs a transfer." "1"
       `shouldBe` Just "A new user can run the wallet."
