@@ -70,6 +70,8 @@ spec = describe "Findings" $ do
   it "refuses a claim of a web page, of a comment of another account or of a Scan answer" $ do
     faultOf (file [finding controller ["{\"type\": \"URL_TEXT\", \"url\": \"https://example.org/page\", \"quote\": \"uses the Widget daily\"}"]])
       `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite URL_TEXT"
+    faultOf (file [finding controller ["{\"type\": \"DELIVERED_PAGE\", \"url\": \"https://example.org/page\", \"quote\": \"uses the Widget daily\"}"]])
+      `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite DELIVERED_PAGE"
     faultOf (file [finding controller ["{\"type\": \"COMMENT_TEXT\", \"comment\": 3, \"start_line\": 1, \"end_line\": 1}"]])
       `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite COMMENT_TEXT"
     faultOf (file [finding controller ["{\"type\": \"SCAN_FACT\", \"path\": \"/v1/contracts/abc\", \"pointer\": \"/count\"}"]])

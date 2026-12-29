@@ -1,7 +1,7 @@
--- | Whose word a source is. Only a page that only a known third party can
--- write may carry a Met on its own; the team's report, their repositories
--- and the threads they can write are their word, and any other page is
--- just a page.
+-- | Whose word a source is. A page that only tells about the work may carry
+-- a Met on its own only when nobody but a known third party can write it;
+-- the team's report, their repositories and the threads they can write are
+-- their word, and any other page is just a page.
 module Dfreview.Verify.Trust (trustOfUrl, repoOwner, FileRef (..), fileRef, holdsRef, nameNow) where
 
 import Data.Aeson (FromJSON, Key, withObject, (.:))

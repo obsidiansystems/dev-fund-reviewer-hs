@@ -507,7 +507,7 @@ deadEvidence context checks cited
 -- | The claims the map may cite: report lines, a quote on a page it read,
 -- and a code check. Every other kind names a place no one re-reads.
 mapClaimKinds :: [Text]
-mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "CODE_CHECK"]
+mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "DELIVERED_PAGE", "CODE_CHECK"]
 
 -- | The rules whose pass is a fact about the delivered work, which a code
 -- check claim may cite as evidence. A check of the report itself names the
@@ -579,6 +579,7 @@ judgeMapping context checks accepted mapping
     holdsSomething claim = case claimInput claim of
       ReportText{} -> not (null (artifactsIn (citedWords claim)))
       UrlText{} -> True
+      DeliveredPage{} -> True
       CodeCheck ident -> case find ((== ident) . findingId) checks of
         Just check ->
           checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)

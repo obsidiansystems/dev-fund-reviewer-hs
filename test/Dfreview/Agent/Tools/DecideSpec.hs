@@ -33,6 +33,7 @@ spec = do
         `shouldBe` Right
           [ "CODE_CHECK"
           , "COMMENT_TEXT"
+          , "DELIVERED_PAGE"
           , "FILE_AT_REF"
           , "NAME_AT_REF"
           , "NOT_VERIFIABLE"

@@ -71,7 +71,7 @@ A claim is a place that code opens without a model, written as the model writes 
 - `CODE_CHECK`: a code check of `checks.json`, by its id;
 - `PACKAGE_AT_DATE`, `RELEASE_AT_DATE`: a version that a package registry has or lacks, a release or a tag on GitHub.
 
-A range of lines holds at most 60 lines, as the bot's claim checker reads it (`Verify.Claims.Common.lineSlice`). A finding does not cite `URL_TEXT` (a web page), `COMMENT_TEXT` (a comment of another account), `SCAN_FACT` (a Scan answer) or `NOT_VERIFIABLE`, which names no place.
+A range of lines holds at most 60 lines, as the bot's claim checker reads it (`Verify.Claims.Common.lineSlice`). A finding does not cite `URL_TEXT` or `DELIVERED_PAGE` (a web page), `COMMENT_TEXT` (a comment of another account), `SCAN_FACT` (a Scan answer) or `NOT_VERIFIABLE`, which names no place.
 
 These are the fields and limits of the form FTP's prototype published (`schemas/findings.schema.json`), but for four fields the bot's claims do not have: `path`, `line` and `operation` of a `NAME_AT_REF`, since the bot looks for the one name a claim gives in the whole delivered commit, and `release` of a `RELEASE_AT_DATE`, since it reads releases and tags together. A `RELEASE_AT_DATE` names its `tag` also when `present` is false. A `PACKAGE_AT_DATE` may have `present` too, which the prototype's form lacks. Without it the claim says that the registry has the version. An empty `version` stands for the package itself.
 

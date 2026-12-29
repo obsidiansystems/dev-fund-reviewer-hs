@@ -24,6 +24,7 @@ verifyClaim sources facts input = case input of
   RunResult runId -> verifyRunResult sources facts input runId
   RunLines runId from to -> verifyRunLines sources facts input runId from to
   UrlText url quote -> verifyUrlText sources facts input url quote
+  DeliveredPage url quote -> verifyUrlText sources facts input url quote
   ReportText commentId from to -> verifyReportText sources facts input commentId from to
   CommentText commentId from to -> verifyCommentText sources facts input commentId from to
   SpecText doc from to -> verifySpecText sources facts input doc from to

@@ -24,6 +24,7 @@ module Dfreview.Checks.Url
   , pagesRepo
   , sameRepo
   , linksInto
+  , linksRepo
 
     -- * An address in a text
   , bareUrlPattern
@@ -245,6 +246,10 @@ sameRepo a b = T.toLower a == T.toLower b
 -- | The links into a repository, its name read without case.
 linksInto :: Text -> [Text] -> [Text]
 linksInto repo = filter (maybe False (sameRepo repo) . repoOf)
+
+-- | Whether one of these links goes into the repository.
+linksRepo :: Text -> [Text] -> Bool
+linksRepo repo = not . null . linksInto repo
 
 kindOf :: Text -> [Text] -> Text -> LinkKind
 kindOf host segments fragment =

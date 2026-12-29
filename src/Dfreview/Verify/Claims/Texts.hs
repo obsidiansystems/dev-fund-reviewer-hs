@@ -2,7 +2,8 @@
 -- delivery comment or of another account's, lines of the issue or the
 -- proposal, and the claim that something cannot be verified. Report text and
 -- page text are the team's word unless the page can only be written by a
--- listed third party.
+-- listed third party. For a page that is itself what an item asks for, it is
+-- a fact that the bot read the words there.
 module Dfreview.Verify.Claims.Texts
   ( verifyUrlText
   , verifyReportText
@@ -14,13 +15,18 @@ module Dfreview.Verify.Claims.Texts
 
 import Data.Char (isDigit)
 import Data.List (find)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (linksRepo)
+import Dfreview.Config (fundRepo)
+import Dfreview.Http (plainAddress)
 import Dfreview.Markdown (ownText, shownChars, visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId, contextRepos)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Network.URI (URI (..), URIAuth (..))
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
 -- hold it, read with white space collapsed and case kept. Both are read
@@ -37,20 +43,37 @@ verifyUrlText sources facts input url quote
           Nothing -> pure (Left ("the quote is not on the page " <> url))
           Just span' -> do
             trust <- pageTrust sources facts url answered
-            let standing = if trust == Independent then Observed else Stated
-            pure
-              ( Right
-                  ( verified
-                      input
-                      trust
-                      standing
-                      ("the page holds the quoted words: " <> url)
-                      (quoteText span')
-                      [url]
-                  )
-              )
+            pure $ do
+              standing <- pageStanding facts input trust [url, answered]
+              pure (verified input trust standing ("the page holds the quoted words: " <> url) (quoteText span') [url])
   where
     shown = shownChars quote
+
+-- | What a quote can support on a page of these addresses, the one cited
+-- and the one that answered after redirects. On a page that only tells
+-- about the work it is a fact when the page is a known third party's. On a
+-- page that is itself what an item asks for, it is a fact that the bot read
+-- the words there. A page of the Fund's repository or of a delivered one is
+-- refused as such a page, since other claims read those.
+pageStanding :: Facts -> ClaimInput -> Trust -> [Text] -> Either Text Standing
+pageStanding facts input trust addresses = case input of
+  DeliveredPage{}
+    | any (`linksRepo` pages) (fundRepo : contextRepos (factsContext facts)) ->
+        Left "a DELIVERED_PAGE claim quotes no page of the Fund's repository or of a delivered one: cite a delivered file with TEXT_AT_REF, a release with RELEASE_AT_DATE and any other page there with URL_TEXT"
+    | otherwise -> Right Observed
+  _ -> Right (if trust == Independent then Observed else Stated)
+  where
+    -- GitHub serves a repository's raw files, the changes of a pull request and its API's answers from hosts of their own
+    pages = map (onSite . T.toLower) (mapMaybe hostAndPath addresses)
+    onSite =
+      T.replace "raw.githubusercontent.com" "github.com"
+        . T.replace "patch-diff.githubusercontent.com/raw/" "github.com/"
+        . T.replace "api.github.com/repos/" "github.com/"
+    -- without the user, the port or the last full stop that an address can add to its host
+    hostAndPath url = do
+      address <- plainAddress url
+      server <- uriAuthority address
+      pure (T.dropWhileEnd (== '.') (T.pack (uriRegName server)) <> T.pack (uriPath address))
 
 -- | Lines of a delivery comment, or of a later comment by the grantee. The
 -- summary names the comment by its 'commentName'.

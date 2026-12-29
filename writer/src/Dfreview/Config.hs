@@ -106,8 +106,9 @@ loadBoardConfig root = loadJson root "config/board.json"
 -- Third parties --------------------------------------------------------
 
 -- | @config/third-parties.json@: the GitHub accounts and web hosts whose
--- pages only a third party can write. Every other page is the grantee's
--- word, so a third party missing here gives Can't verify, never Met.
+-- pages only a third party can write. Every other page that only tells
+-- about the work is the grantee's word, so a third party missing here gives
+-- Can't verify, never Met.
 data ThirdParties = ThirdParties
   { thirdPartyOwners :: [Text]
   , thirdPartyHosts :: [Text]

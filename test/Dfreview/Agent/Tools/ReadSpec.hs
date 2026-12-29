@@ -204,14 +204,15 @@ spec = do
         `shouldReturn` object ["error" .= String "a read shows at most 400 lines: ask for a shorter range"]
 
   describe "record_claim" $ do
-    it "refuses a quote from a page that read_page does not open, and asks the source for a page that it opens" $ do
-      let quoted seen url = recorded seen ("{\"type\":\"URL_TEXT\",\"url\":\"" <> url <> "\",\"quote\":\"Install with npm.\"}")
-          page = "https://docs.acme.example/x"
-          unread = refusal "the page could not be read"
-      quoted [] page
-        `shouldReturn` refusal "a URL_TEXT claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read"
-      quoted [page] page `shouldReturn` unread
-      quoted [] "https://docs.acme.dev/guide" `shouldReturn` refusal "the quote is not on the page https://docs.acme.dev/guide"
+    it "refuses a quote from a page that read_page does not open, and asks the source for a page that it opens" $
+      forM_ ["URL_TEXT", "DELIVERED_PAGE"] $ \kind -> do
+        let quoted seen url = recorded seen ("{\"type\":\"" <> kind <> "\",\"url\":\"" <> url <> "\",\"quote\":\"Install with npm.\"}")
+            page = "https://docs.acme.example/x"
+            unread = refusal "the page could not be read"
+        quoted [] page
+          `shouldReturn` refusal ("a " <> kind <> " claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report, another account's comment before it or a page already read")
+        quoted [page] page `shouldReturn` unread
+        quoted [] "https://docs.acme.dev/guide" `shouldReturn` refusal "the quote is not on the page https://docs.acme.dev/guide"
 
     it "asks for no page when the claim quotes none" $
       recorded [] "{\"type\":\"RUN_RESULT\",\"run_id\":\"a9\"}" `shouldReturn` refusal "no run a9 in this review"

@@ -293,6 +293,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       evidenceAt 3 nested `shouldBe` Right ()
       evidenceAt 3 "The run:\n\n    42 passed" `shouldBe` Right ()
 
+    it "accepts as evidence a quote on a page, also on one that is itself what the item asks for" $
+      forM_ [UrlText, DeliveredPage] $ \quoted -> do
+        let accepted = Map.singleton "abc123" (aClaim "abc123" (quoted "https://acme.example/docs" "The guide."))
+        judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"]) `shouldBe` Right ()
+
     it "refuses a claim the code did not accept" $ do
       judgeMapping theContext [] Map.empty (Mapping "A1" MapEvidence ["zzz999"])
         `shouldSatisfy` refusedWith "not accepted claims"

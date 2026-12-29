@@ -13,7 +13,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, pagesRepo, sectionOf, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -54,6 +54,10 @@ spec = do
     it "takes the links into a repository, its name in any letter case, and no others" $
       linksInto "acme/tool" ["https://github.com/Acme/Tool/issues/7", "https://github.com/acme/cli", "https://acme.example/tool"]
         `shouldBe` ["https://github.com/Acme/Tool/issues/7"]
+  describe "linksRepo" $
+    it "says whether one of the links goes into the repository" $
+      map (linksRepo "acme/tool") [["https://acme.example/tool", "https://github.com/acme/tool"], ["https://github.com/acme/cli"], []]
+        `shouldBe` [True, False, False]
   describe "splitRef" $ do
     it "ends a ref that holds a slash where the repository's branch ends" $
       splitRef True ["review", "issue-554-regressions"] ["review/issue-554-regressions"]

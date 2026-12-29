@@ -142,7 +142,7 @@ Modules are under `src/Dfreview/`, and those that the writer imports under `writ
 
 **Each confirmed claim records what it can support.** When code confirms a claim, it also assigns the claim a *standing*:
 
-- `Observed`: a fact the bot read or ran itself, from a source that the team could not have changed after the report.
+- `Observed`: a fact the bot read or ran itself, from a source that the team could not have changed after the report. For a page that is itself what an item asks for, or another project's page that shows the integration or the use asked for (`DELIVERED_PAGE`), which can change after the report, the fact is that the bot read the quoted words there on the day of the review.
 - `Failed`: the source shows a failure, such as a failing test or a version published after the report.
 - `Stated`: somebody's word, such as a sentence in the delivery report or in a comment by another account (`COMMENT_TEXT`).
 - `Unverifiable`: the model's explanation of why something could not be checked.

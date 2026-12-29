@@ -8,6 +8,7 @@ module Dfreview.Http
   , httpGet
   , httpGetWith
   , redirectTarget
+  , plainAddress
   , escapedPart
   , escapedPath
   , isPublicAddress
@@ -22,6 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
+import Dfreview.Checks.Url (pathParts)
 import Dfreview.GitHub (logResent, retryStatuses, retrying, statusIn)
 import Dfreview.Text (failureLine)
 import GHC.Clock (getMonotonicTime)
@@ -30,7 +32,7 @@ import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
 import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
-import Network.URI (escapeURIString, isAllowedInURI, parseURI, parseURIReference, relativeTo, uriToString)
+import Network.URI (URI (..), escapeURIString, isAllowedInURI, normalizeEscape, normalizePathSegments, parseURI, parseURIReference, relativeTo, uriToString)
 import System.Timeout (timeout)
 
 data Http = Http
@@ -125,7 +127,21 @@ httpGetWith http waits address = do
 -- client's own reader of addresses takes a word in capitals before one for
 -- the request's method, so the address is parsed here.
 getRequest :: Text -> Maybe Client.Request
-getRequest url = parseURI (escapeURIString isAllowedInURI (T.unpack url)) >>= Client.requestFromURI
+getRequest url = readAddress url >>= Client.requestFromURI
+
+-- | An address in its parts, once every character that no address may hold is
+-- escaped; 'Nothing' when it is none.
+readAddress :: Text -> Maybe URI
+readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack
+
+-- | The same with the escapes of plain characters read, slashes that stand
+-- together made one and then the steps up the path taken, as a server reads
+-- it, to tell where an address leads.
+plainAddress :: Text -> Maybe URI
+plainAddress url = do
+  address <- readAddress url
+  let path = T.unpack (foldMap ("/" <>) (pathParts (T.pack (uriPath address))))
+  parseURI (normalizePathSegments (normalizeEscape (uriToString id address{uriPath = path} "")))
 
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
 readCapped limit response = do
