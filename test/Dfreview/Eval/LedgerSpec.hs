@@ -16,7 +16,7 @@ spec = describe "Dfreview.Eval.Ledger" $ do
       Right l -> do
         -- computed from eval/exclusions.json: the union of categories'
         -- issues, entries' issue/issues and grants' issues
-        Set.size (excludedIssues l) `shouldBe` 321
+        Set.size (excludedIssues l) `shouldBe` 345
         Map.member teamCategory (ledgerCategories l) `shouldBe` True
         Map.member outOfScopeCategory (ledgerCategories l) `shouldBe` True
 

@@ -11,6 +11,9 @@ module Dfreview.Sandbox.Plan.Common
   , emptyPlan
   , chain
   , exports
+  , writeLines
+  , shimsOnPath
+  , withShims
   , buildThen
   , afterBuild
   , setupDone
@@ -24,6 +27,7 @@ module Dfreview.Sandbox.Plan.Common
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output.Counts (buildBeforeScript)
+import Dfreview.Sandbox.Shell (shellQuote)
 
 -- | One language's plan for a repository, or for the package versions that
 -- the delivery report claims on its registry.
@@ -85,6 +89,20 @@ exports :: [(Text, Text)] -> [Text]
 exports = \case
   [] -> []
   variables -> ["export " <> T.unwords [name <> "=" <> value | (name, value) <- variables]]
+
+-- | The command that writes a file of these lines.
+writeLines :: Text -> [Text] -> Text
+writeLines file rows = "printf '%s\\n' " <> T.unwords (map shellQuote rows) <> " > " <> file
+
+-- | The command that puts @\/w\/shims@ first on the @PATH@: the folder of the
+-- programs that a script may call by name and the image does not have.
+shimsOnPath :: Text
+shimsOnPath = "export PATH=/w/shims:$PATH"
+
+-- | The commands that put programs into the folder of 'shimsOnPath', between
+-- the one that makes that folder and the one that puts it on the @PATH@.
+withShims :: [Text] -> [Text]
+withShims make = ["mkdir -p /w/shims"] <> make <> [shimsOnPath]
 
 -- | A line that the setup of phase 2 prints last. What follows it in the
 -- log is the project's own output.

@@ -8,7 +8,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Sandbox.Docker (InternalNetwork (..))
 import Dfreview.Sandbox.Localnet
 import Dfreview.Sandbox.Names (Labels (..))
-import Dfreview.Sandbox.Project (ProjectFiles (..))
+import Dfreview.Sandbox.Project (ProjectFiles (..), emptyFiles)
 import Test.Hspec
 
 spec :: Spec
@@ -119,7 +119,7 @@ config =
     }
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
-filesWith files = ProjectFiles (Map.fromList files) Nothing
+filesWith files = emptyFiles{projectMap = Map.fromList files}
 
 versions :: Versions
 versions =

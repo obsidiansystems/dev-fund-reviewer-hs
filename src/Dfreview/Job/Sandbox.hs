@@ -27,11 +27,12 @@ import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (cloneable, planAll, rerunPlaces, unbuilt)
-import Dfreview.Sandbox.Plan.Daml (packageFiles)
-import Dfreview.Sandbox.Project (ProjectFiles (..), emptyFiles, filesFound, folderFiles, wantedFiles)
+import Dfreview.Sandbox.Plan.Daml (neededPackages, packageFiles)
+import Dfreview.Sandbox.Project (ProjectFiles (..), emptyFiles, filesFound, folderFiles, hasFile, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Sandbox.Signing (planDigest, signResult)
+import Dfreview.Steps (andThen)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
@@ -64,7 +65,8 @@ planOf start checks queued =
 -- does not show. When GitHub gives no whole list, only the root's files and
 -- those of the packages its @multi-package.yaml@ lists are read. A file
 -- GitHub does not have is simply absent; any other failed read is an error
--- the target's record names.
+-- the target's record names. Last come, step by step, the packages whose DARs
+-- the others take ('neededPackages').
 filesAt :: GitHub -> Target -> IO (Either Text ProjectFiles)
 filesAt gh target = do
   answer <- getTree gh (targetRepo target) (targetSha target)
@@ -73,12 +75,16 @@ filesAt gh target = do
     Left problem ->
       Nothing <$ logUnread ("the list of the files of " <> targetRepo target) "the review runs no project in its folders" problem
   let listed = filter (\path -> maybe True (Set.member path) tree)
-  found <- readAll (listed wantedFiles <> maybe [] folderFiles tree)
-  packages <- either (pure . Left) (readAll . listed . packageFiles . filesFound) found
-  pure $ do
-    files <- (<>) <$> found <*> packages
-    pure (filesFound files){projectPaths = tree}
+  readAll (listed wantedFiles <> maybe [] folderFiles tree) `andThen` \found ->
+    readAll (listed (packageFiles (filesFound found))) `andThen` \packages ->
+      withNeeded (filesFound (found <> packages)){projectPaths = tree}
   where
+    withNeeded files = case neededPackages files of
+      [] -> pure (Right files)
+      needed ->
+        -- the file of a package past 'packageCap' was read before
+        readAll (filter (not . (`hasFile` files)) (map (</> "daml.yaml") needed)) `andThen` \found ->
+          withNeeded files{projectMap = projectMap files <> projectMap (filesFound found), projectNeeded = projectNeeded files <> needed}
     readAll paths = fmap (zip paths) . sequence <$> mapM readOne paths
     readOne path = do
       answer <- ghRaw gh (targetRepo target) (targetSha target) path

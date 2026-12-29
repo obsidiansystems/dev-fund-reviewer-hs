@@ -130,11 +130,14 @@ commonEnv =
 
 -- | The environment variables of a phase. In phase 1 they point every tool
 -- at the session's proxy; a tool that ignores them fails to connect, since
--- the network has no other route out. In phase 2 they tell the tools that
--- there is no network.
+-- the network has no other route out. The proxy lets only https through, so
+-- git reads GitHub's ssh addresses, by which a project may name a public
+-- package, as https. In phase 2 they tell the tools that there is no
+-- network.
 envOf :: Text -> Phase -> [(Text, Text)]
 envOf proxyUrl phase = commonEnv <> proxyVars
   where
+    overHttps = "url.https://github.com/.insteadOf"
     proxyVars = case phase of
       Fetch ->
         [ ("HTTPS_PROXY", proxyUrl)
@@ -147,6 +150,13 @@ envOf proxyUrl phase = commonEnv <> proxyVars
           ("NODE_USE_ENV_PROXY", "1")
         , -- Yarn 2 and later read the proxy only from their own setting
           ("YARN_HTTPS_PROXY", proxyUrl)
+        , ("GIT_CONFIG_COUNT", "2")
+        , ("GIT_CONFIG_KEY_0", overHttps)
+        , ("GIT_CONFIG_VALUE_0", "ssh://git@github.com/")
+        , ("GIT_CONFIG_KEY_1", overHttps)
+        , ("GIT_CONFIG_VALUE_1", "git@github.com:")
+        , -- cargo's own git library reads none of the five variables above, so cargo fetches with git
+          ("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
         ]
       Test -> [("COREPACK_ENABLE_NETWORK", "0"), ("CARGO_NET_OFFLINE", "true"), ("npm_config_offline", "true")]
 

@@ -41,7 +41,7 @@ investigateJob env = do
       sources <- passSources env start facts
       let budget = budgetFor (envLimits env) (startDeadline start) spend
           state0 = emptyState sources facts True
-      made <- investigatePass (envRoot env) model budget caps (envDir env </> "investigate.transcript.jsonl") state0
+      made <- investigatePass (envRoot env) model budget caps (envDir env </> "investigate.transcript.jsonl") (evidenceMap evidence) state0
       let state = maybe state0 resultState made
           artifact =
             InvestigateArtifact

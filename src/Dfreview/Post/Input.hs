@@ -31,8 +31,8 @@ import Dfreview.Types.Artifacts
   , droppedAsks
   , judgingPasses
   )
-import Dfreview.Types.Claim (VerifiedClaim (..))
-import Dfreview.Types.Evidence (Completeness (..), DroppedAsk (..), EvidenceMap (..))
+import Dfreview.Types.Claim (VerifiedClaim)
+import Dfreview.Types.Evidence (Completeness (..), DroppedAsk (..), claimsNamed)
 import Dfreview.Types.Milestone (contextDelivery)
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
@@ -80,10 +80,9 @@ claimsToReread review =
   where
     ofDropped evidence =
       [ claim
-      | (_, ask) <- droppedAsks evidence
-      , ident <- droppedClaims ask
-      , claim <- foldMap evidenceMapClaims (evidenceMap evidence)
-      , claimId claim == ident
+      | Just made <- [evidenceMap evidence]
+      , (_, ask) <- droppedAsks evidence
+      , claim <- claimsNamed made (droppedClaims ask)
       ]
 
 -- | The board outcome of a run: a measurement moves nothing, a review the

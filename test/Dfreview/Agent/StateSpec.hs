@@ -47,6 +47,13 @@ spec = do
       let state = addAddresses ["https://docs.acme.dev/next"] (addAddresses ["https://docs.acme.dev/guide"] emptyState')
        in agentAddresses state `shouldBe` Set.fromList ["https://docs.acme.dev/guide", "https://docs.acme.dev/next"]
 
+  describe "addQuotedPages" $
+    it "adds the pages that the claims quote to the addresses that were given before" $ do
+      let claimed input = verified input Web Stated "what code read there" Nothing []
+          claims = [claimed (UrlText "https://docs.acme.dev/guide" "Install with npm."), claimed (RunResult "a1")]
+      agentAddresses (addQuotedPages claims (addAddresses ["https://docs.acme.dev/next"] emptyState'))
+        `shouldBe` Set.fromList ["https://docs.acme.dev/guide", "https://docs.acme.dev/next"]
+
   describe "setVerdict and reviseVerdict" $ do
     it "records a verdict by item" $
       void (Map.lookup "D1" (agentVerdicts (setVerdict (verdictOf "D1") emptyState')))

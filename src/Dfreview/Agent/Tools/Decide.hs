@@ -37,7 +37,7 @@ import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Decide (Ask (..))
 import Dfreview.Json (enumWord)
 import Dfreview.Markdown (visible, withoutEndMarks)
-import Dfreview.Sandbox.Project (holds)
+import Dfreview.Sandbox.Project (folderCap, holds, packageCap)
 import Dfreview.Sandbox.Templates (checkLocalnet, describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (joinedLines, sentenceList)
@@ -73,7 +73,7 @@ claimForms =
   , (mostLinesOf "the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
   , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
   , ("A code check, by its finding id", "{\"type\":\"CODE_CHECK\",\"finding\":\"1e4bb1\"}")
-  , ("Why an item cannot be verified (reason: " <> reasons <> "), with the ids of the searches you made. NEEDS_CREDENTIALS says that an account or a key would show the item, also when the report links no repository. PRIVATE_REPOSITORY says that only code or a document would show it and that the review can read no repository for it", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
+  , ("Why an item cannot be verified (reason: " <> reasons <> "), with the ids of the searches you made. NEEDS_CREDENTIALS says that an account or a key would show the item, also when the report links no repository. PRIVATE_REPOSITORY says that only code or a document would show it and that the review can read no repository for it. NEEDS_BROWSER says that only a person with a browser can read or watch what would show it: a page that needs scripts, a recording or a picture", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
   ]
   where
     mostLinesOf source = "At most " <> T.pack (show lineLimit) <> " lines, both ends included, of " <> source
@@ -251,10 +251,12 @@ requestRunTool =
     ( "Build, test or run the delivered code in the test environment. "
         <> "The review runs the plain build and test commands of each delivered repository by itself, such as `cargo test --workspace`, "
         <> "`go test ./...` or `dpm build && dpm test` in its root, and for Daml in every package that multi-package.yaml lists, "
+        <> ("or in up to " <> T.pack (show packageCap) <> " packages in its folders when the root holds no Daml project, ")
+        <> ("and in up to " <> T.pack (show folderCap) <> " projects of the other kinds in its folders when the root holds no project, ")
         <> "so do not ask for one of these again. "
         <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, with localnet for tests that skip without a node, "
         <> "or for the tests that the review leaves out: when a root holds projects of two or more of Node.js, Rust, Python and Go, it runs only the first in this order. "
-        <> "Ask for the other steps the team describes. "
+        <> ("Ask for the other steps the team describes, at most " <> T.pack (show runLimit) <> " runs in all. ")
         <> "Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
         <> runNote
         <> ". The templates:\n"

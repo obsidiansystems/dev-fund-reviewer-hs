@@ -1,12 +1,15 @@
 -- | "Dfreview.Types.Evidence": which criteria need evidence of their own,
 -- which missing items the evidence check asks for without stopping the
--- review, which items code could not decide, and the evidence map and the
--- dropped asks of an older run.
+-- review, which items code could not decide, which claims of the evidence
+-- pass a list of ids names, and the evidence map and the dropped asks of an
+-- older run.
 module Dfreview.Types.EvidenceSpec (spec) where
 
 import Data.Aeson (decode, encode)
 import Data.Text (Text)
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..), alsoAskedItems, needsEvidence, undecidedItems)
+import Dfreview.Post.RenderSpec (claim, unfinished)
+import Dfreview.Types.Claim (VerifiedClaim (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..), alsoAskedItems, claimsNamed, needsEvidence, undecidedItems)
 import Test.Hspec
 
 spec :: Spec
@@ -22,6 +25,11 @@ spec = do
     it "gives the items that could stop the review and that code could not decide, in the checklist's order, but not EC-G2" $
       map checkedId (undecidedItems (completeness [("EC-G1", NotDecided, True), ("EC-G2", NotDecided, True), ("EC-02", NotDecided, False), ("EC-08", Missing, True), ("EC-16", NotDecided, True)]))
         `shouldBe` ["EC-G1", "EC-16"]
+
+  describe "claimsNamed" $
+    it "gives the claims in the order of the ids, and none for an id that the evidence pass has no claim for" $ do
+      let made = unfinished{evidenceMapClaims = [claim{claimId = ident} | ident <- ["c1", "c2"]]}
+      map claimId (claimsNamed made ["c2", "c3", "c1"]) `shouldBe` ["c2", "c1"]
 
   describe "DroppedAsk" $
     it "reads back the reason that it was written with, and an empty one where an older build wrote none" $ do

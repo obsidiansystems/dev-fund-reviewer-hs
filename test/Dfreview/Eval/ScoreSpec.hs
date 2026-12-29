@@ -76,7 +76,7 @@ spec = describe "Dfreview.Eval.Score" $ do
           caughtCiting cited reason = caughtBy problem ["A1"] [unverified reason] [cannotVerify{verdictClaims = cited}] Nothing
       map (caughtCiting ["c1"]) [PrivateRepository, LoginOrBotWall, NotFoundAfterSearch]
         `shouldBe` replicate 3 (Just "Can't verify on A1")
-      caughtCiting ["c1"] NeedsCredentials `shouldBe` Nothing
+      map (caughtCiting ["c1"]) [NeedsCredentials, NeedsBrowser] `shouldBe` [Nothing, Nothing]
       caughtCiting ["c2"] PrivateRepository `shouldBe` Nothing
 
     it "catches a criterion that the evidence check finds without evidence, and names only the verdict where that catches it too" $ do

@@ -12,6 +12,7 @@ module Dfreview.Agent.State
   , confirmVerdict
   , reviseVerdict
   , addAddresses
+  , addQuotedPages
   , queueRun
   , nextRunId
   ) where
@@ -79,16 +80,16 @@ emptyState sources facts runsOpen =
     , agentAddresses = Set.empty
     }
 
--- | Start from the claims and the verdicts of an earlier pass. The pages that
--- its claims quote may be opened, since that pass can have reached one by a
--- link or by a delivered file.
+-- | Start from the claims and the verdicts of an earlier pass, and let the
+-- pages that its claims quote be opened ('addQuotedPages').
 takeOver :: [VerifiedClaim] -> [ItemVerdict] -> AgentState -> AgentState
 takeOver claims verdicts state =
-  state
-    { agentClaims = Map.fromList [(claimId claim, claim) | claim <- claims]
-    , agentVerdicts = Map.fromList [(verdictItem verdict, verdict) | verdict <- verdicts]
-    , agentAddresses = Set.fromList (mapMaybe (quotedPage . claimInput) claims)
-    }
+  addQuotedPages
+    claims
+    state
+      { agentClaims = Map.fromList [(claimId claim, claim) | claim <- claims]
+      , agentVerdicts = Map.fromList [(verdictItem verdict, verdict) | verdict <- verdicts]
+      }
 
 -- | Record one item's mapping; a second answer for the item replaces the first.
 setEvidence :: Text -> Mapping -> AgentState -> AgentState
@@ -104,6 +105,11 @@ dropAsk dropped state =
 addAddresses :: [Text] -> AgentState -> AgentState
 addAddresses addresses state =
   state{agentAddresses = agentAddresses state <> Set.fromList addresses}
+
+-- | Record the pages that the claims of an earlier pass quote, since that pass
+-- can have reached one by a link or by a delivered file.
+addQuotedPages :: [VerifiedClaim] -> AgentState -> AgentState
+addQuotedPages = addAddresses . mapMaybe (quotedPage . claimInput)
 
 -- | Record a verdict.
 setVerdict :: ItemVerdict -> AgentState -> AgentState

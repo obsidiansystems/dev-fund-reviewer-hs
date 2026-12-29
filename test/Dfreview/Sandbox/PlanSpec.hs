@@ -14,9 +14,11 @@ import Dfreview.Job.Sandbox (filesAt)
 import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), emptyPlan)
-import Dfreview.Sandbox.Plan.Daml (damlPackages, fetchWords, folderPlan, foldersPlan, packageFiles, packageFolders, withDaml)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, shimsOnPath, withShims, writeLines)
+import Dfreview.Sandbox.Plan.Daml (damlPackages, fetchWords, folderPlan, foldersPlan, neededPackages, packageFiles, packageFolders, withDaml)
+import Dfreview.Sandbox.Plan.DamlNeededSpec (buildOf)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand, scriptsRun)
+import Dfreview.Sandbox.Plan.DamlShim (damlShim)
 import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
@@ -98,6 +100,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"test\": \"vitest\"}}"), ("pnpm-lock.yaml", "")])
       plannedFetch run `shouldSatisfy` T.isInfixOf "corepack enable --install-directory /w/shims"
       plannedFetch run `shouldSatisfy` T.isSuffixOf "corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
+      plannedTest run `shouldSatisfy` T.isInfixOf (" && " <> shimsOnPath <> " && corepack pnpm rebuild && ")
       plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && corepack pnpm test"
 
     it "installs with the Yarn release that .yarnrc.yml points at, through corepack, when package.json names none" $ do
@@ -182,6 +185,22 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isInfixOf "printf '%s\\n' 'packages:' '  - ./tests' '  - ./trading' > multi-package.yaml && dpm build --all"
       plannedTest run `shouldSatisfy` T.isInfixOf "(cd './trading' && dpm test)"
 
+    it "builds first the packages whose DARs the delivery's packages take, each after those it needs and with the SDK it pins, and neither lists nor tests them" $ do
+      let commands files = [(snd (T.breakOnEnd " && " (plannedFetch run)), snd (T.breakOnEnd "$PATH && " (plannedTest run))) | run <- planRepo ["3.6.3"] target files]
+          first package dar = buildOf package dar <> " && "
+          tested = "dpm build --all && dfr_failed=0 && { echo '[dfreview] dpm test in ./app'; (cd './app' && dpm test) || dfr_failed=1; } && [ \"$dfr_failed\" = 0 ]"
+      commands (needing ["vendor/b", "vendor/a"] [("app/daml.yaml", takes ["../vendor/b/.daml/dist/b-current.dar"]), ("vendor/a/daml.yaml", "sdk-version: 3.7.1\n"), ("vendor/b/daml.yaml", takes ["../a/.daml/dist/a-current.dar"])])
+        `shouldBe` [("dpm install 3.7.1", first "vendor/a" "a-current.dar" <> first "vendor/b" "b-current.dar" <> "printf '%s\\n' 'packages:' '  - ./app' > multi-package.yaml && " <> tested)]
+      commands (needing ["vendor/a"] [("daml.yaml", "sdk-version: 3.7.1\n" <> takes ["vendor/a/.daml/dist/a.dar"]), ("vendor/a/daml.yaml", "")])
+        `shouldBe` [("dpm install 3.7.1", first "vendor/a" "a.dar" <> "dpm build && dpm test")]
+
+    it "builds first also a package of the delivery whose DAR is taken by one that is built for its DAR alone, and else leaves the order to dpm" $ do
+      let files = needing ["vendor/b"] [("app/daml.yaml", takes ["../vendor/b/.daml/dist/b.dar"]), ("lib/daml.yaml", ""), ("vendor/b/daml.yaml", takes ["../../lib/.daml/dist/lib.dar"])]
+      langSetup <$> foldersPlan ["3.6.3"] files
+        `shouldBe` Just [buildOf "lib" "lib.dar", buildOf "vendor/b" "b.dar", "printf '%s\\n' 'packages:' '  - ./app' '  - ./lib' > multi-package.yaml"]
+      langSetup <$> foldersPlan ["3.6.3"] (needing [] [("app/daml.yaml", takes ["../lib/.daml/dist/lib.dar"]), ("lib/daml.yaml", "")])
+        `shouldBe` Just ["printf '%s\\n' 'packages:' '  - ./app' '  - ./lib' > multi-package.yaml"]
+
     it "does not run the Daml packages of folders when one takes a DAR that the repository does not hold, and says when a package left out builds it" $ do
       let absent dar = [Just ("a Daml package takes " <> dar <> ", which the repository does not hold at the delivered commit" <> fetchWords dar)]
           packages = ("a/daml.yaml", "data-dependencies:\n  - ../k/.daml/dist/k-1.0.0.dar\n") : [(name : "/daml.yaml", "") | name <- "bcdefghijk"]
@@ -191,6 +210,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSkip (listed [] [("a/daml.yaml", "dependencies:\n  - ../k/.daml/dist/k-1.0.0.dar\n")]) `shouldBe` absent "k/.daml/dist/k-1.0.0.dar"
       map plannedSkip (listed [] packages)
         `shouldBe` [Just "a Daml package takes k/.daml/dist/k-1.0.0.dar, which comes from a package that the review does not build"]
+      map plannedSkip (planRepo ["3.6.3"] target (needing ["vendor/b"] [("a/daml.yaml", takes ["../vendor/b/.daml/dist/b.dar"]), ("vendor/b/daml.yaml", takes ["token.dar"])]))
+        `shouldBe` absent "vendor/b/token.dar"
 
     it "does not run a Daml package whose source the repository does not hold, in the root or in a folder, when GitHub listed its paths" $ do
       let absent = [Just "a Daml package's source is daml, which the repository does not hold at the delivered commit"]
@@ -238,8 +259,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         [run] <- pure (planned [("pom.xml", "<project><maven.compiler.release>17</maven.compiler.release>\n<requireJavaVersion>\n  <version>" <> required <> "</version>\n</requireJavaVersion></project>")])
         plannedTest run `shouldSatisfy` T.isInfixOf "JAVA_HOME=/opt/toolchains/jdk21"
 
-    it "has Gradle print a failed test's exception in full" $ do
+    it "has Gradle take a Java of the image and download none, and print a failed test's exception in full" $ do
       [run] <- pure (planned [("build.gradle", "plugins { id 'java' }\n")])
+      plannedFetch run
+        `shouldSatisfy` T.isInfixOf "printf '%s\\n' 'org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25' 'org.gradle.java.installations.auto-download=false' > /w/gradle/gradle.properties"
       plannedFetch run `shouldSatisfy` T.isInfixOf "testLogging.exceptionFormat = \"full\" } }' > /w/gradle/init.d/dfreview.gradle"
 
     it "runs one project of a folder in that folder, with the folder's held files moved aside as the root's are, and apart from the folder's Daml package" $ do
@@ -261,21 +284,41 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
 
+  describe "writeLines" $
+    it "writes each line to the file as it stands, one with a quote too" $
+      writeLines "/w/notes" ["two words", "it's"] `shouldBe` "printf '%s\\n' 'two words' 'it'\\''s' > /w/notes"
+
+  describe "withShims" $
+    it "makes the folder before the commands that put programs there, and puts it first on the PATH after them" $
+      withShims ["chmod +x /w/shims/tool"] `shouldBe` ["mkdir -p /w/shims", "chmod +x /w/shims/tool", "export PATH=/w/shims:$PATH"]
+
   describe "foldersPlan" $
     it "builds the Daml packages of folders from a list of them that phase 2 writes, and plans nothing when the root is a Daml project or no folder holds a package" $ do
       let setupOf = fmap langSetup . foldersPlan ["3.6.3"] . filesWith
       setupOf [("tests/daml.yaml", ""), ("trading/daml.yaml", "")] `shouldBe` Just ["printf '%s\\n' 'packages:' '  - ./tests' '  - ./trading' > multi-package.yaml"]
       map setupOf [[("daml.yaml", ""), ("trading/daml.yaml", "")], [("web/package.json", "{}")]] `shouldBe` [Nothing, Nothing]
 
-  describe "folderPlan" $
+  describe "folderPlan" $ do
     it "plans one package with those that build the DARs it needs, whatever the other packages lack and however many they are, and nothing for a folder whose daml.yaml was not read" $ do
-      let takes dar = "data-dependencies:\n  - " <> dar <> "\n"
-          project = [("app/daml.yaml", takes "../lib/.daml/dist/lib-1.0.0.dar"), ("lib/daml.yaml", takes "../model/.daml/dist/model-1.0.0.dar"), ("model/daml.yaml", ""), ("other/daml.yaml", takes "token.dar")]
+      let project = [("app/daml.yaml", takes ["../lib/.daml/dist/lib-1.0.0.dar"]), ("lib/daml.yaml", takes ["../model/.daml/dist/model-1.0.0.dar"]), ("model/daml.yaml", ""), ("other/daml.yaml", takes ["token.dar"])]
           planOf = folderPlan ["3.6.3"] (filesWith (project <> [(name : "/daml.yaml", "") | name <- ['a' .. 'k']]))
           listing folders = Just [T.unwords ("printf '%s\\n' 'packages:'" : ["'  - ./" <> folder <> "'" | folder <- folders]) <> " > multi-package.yaml"]
       map (fmap langSetup . planOf) ["app", "./app/../lib/", "k"] `shouldBe` [listing ["app", "lib", "model"], listing ["lib", "model"], listing ["k"]]
       (langSkip =<< planOf "other") `shouldBe` Just ("a Daml package takes other/token.dar, which the repository does not hold at the delivered commit" <> fetchWords "other/token.dar")
       planOf "app/src" `shouldBe` Nothing
+
+    it "builds first only the packages whose DARs this one takes, and plans no command in one that is built for its DAR alone" $ do
+      let planOf = folderPlan ["3.6.3"] (needing ["vendor/a", "vendor/b"] [("app/daml.yaml", takes ["../vendor/a/.daml/dist/a.dar"]), ("other/daml.yaml", takes ["../vendor/b/.daml/dist/b.dar"]), ("vendor/a/daml.yaml", ""), ("vendor/b/daml.yaml", "")])
+      langSetup <$> planOf "app" `shouldBe` Just [buildOf "vendor/a" "a.dar", "printf '%s\\n' 'packages:' '  - ./app' > multi-package.yaml"]
+      (langSkip =<< planOf "./vendor/a") `shouldBe` Just "the review builds the package in vendor/a only for the packages that take its DAR"
+
+    it "plans a command in a package of the delivery past the ten that the review tests by itself, also when one of them takes its DAR" $ do
+      let names = [[name] | name <- ['a' .. 'k']]
+          listing = ("daml/multi-package.yaml", T.unlines ("packages:" : ["  - ./" <> T.pack name | name <- names]))
+          taker = ("daml/a/daml.yaml", takes ["../k/.daml/dist/k.dar"])
+          others = [("daml/" <> name <> "/daml.yaml", "") | name <- drop 1 names]
+      langSetup <$> folderPlan ["3.6.3"] (needing ["daml/k"] (listing : taker : others)) "daml/k"
+        `shouldBe` Just ["printf '%s\\n' 'packages:' '  - ./daml/k' > multi-package.yaml"]
 
   describe "fetchWords" $
     it "says that the project may fetch a DAR and what follows from that, and nothing of one that a package's build makes" $
@@ -374,7 +417,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "runs a script and a make target after the build of the Daml project in the root, and shows them alone" $ do
       let project = [("multi-package.yaml", "packages:\n  - ./main\n"), ("main/daml.yaml", "sdk-version: 3.6.3\n"), ("Makefile", "demo:\n\t./demo.sh\n")]
-          sdk = "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && "
+          sdk = chain ("export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH" : damlShim) <> " && "
           built = "{ dpm build --all; echo '[dfreview] the build before this script exited' $?; } && "
       map
         (fmap (\run -> (plannedCommand run, plannedTest run)) . uncurry (asked project))
@@ -394,7 +437,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
           onPath home = "npm_config_nodedir=/opt/toolchains/node22 && export DPM_HOME=" <> home <> " PATH=/opt/dpm/3.6.3/bin:$PATH && "
       fmap plannedTest (pinning "3.6.3") `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/opt/dpm/3.6.3"))
       fmap plannedTest (asked [("daml/main/daml.yaml", "sdk-version: 3.6.3\n")] RepoScript ["scripts/demo.sh"])
-        `shouldBe` Right (inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && bash './scripts/demo.sh'")
+        `shouldBe` Right (inRepository <> chain ("export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH" : damlShim <> ["bash './scripts/demo.sh'"]))
       fmap plannedTest (asked [node, ("daml.yaml", "sdk-version: 3.6.3\n")] RepoScript ["scripts/demo.sh"]) `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/opt/dpm/3.6.3"))
       fmap plannedTest (pinning "3.4.9") `shouldSatisfy` either (const False) (T.isInfixOf (onPath "/w/dpm"))
       fmap plannedFetch (pinning "3.4.9") `shouldSatisfy` either (const False) (T.isSuffixOf " && { dpm install 3.4.9 || true; }")
@@ -451,16 +494,16 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the review knows no delivered commit of this repository"]
 
   describe "withDaml" $
-    it "adds the Daml SDK that the packages of a repository pin, or the image's when they pin none, and leaves a plan as it is when it has one, when there is no package or no SDK in the image, and when a package pins one that the review does not run" $ do
+    it "adds the Daml SDK that the packages of a repository pin, or the image's when they pin none, and a daml for its scripts, that daml alone when the plan has an SDK, and nothing when there is no package or no SDK in the image, or when a package pins one that the review does not run" $ do
       let pinning pins = filesWith [("daml/" <> folder <> "/daml.yaml", "sdk-version: " <> pin <> "\n") | (folder, pin) <- zip ["main", "test"] pins]
           added pins = withDaml ["3.6.3"] (pinning pins) emptyPlan
           onPath home = "export DPM_HOME=" <> home <> " PATH=/opt/dpm/3.6.3/bin:$PATH"
-          hasSdk = emptyPlan{langEnv = [("DPM_HOME", "/w/dpm")]}
-      added ["3.6.3"] `shouldBe` emptyPlan{langFetch = [onPath "/opt/dpm/3.6.3"], langSetup = [onPath "/opt/dpm/3.6.3"]}
-      added ["3.4.9"] `shouldBe` emptyPlan{langSources = ["daml"], langFetch = [onPath "/w/dpm", "{ dpm install 3.4.9 || true; }"], langSetup = [onPath "/w/dpm"]}
-      langSetup (withDaml ["3.6.3"] (filesWith [("daml/daml.yaml", "name: demo\n")]) emptyPlan) `shouldBe` ["export DPM_HOME=/opt/dpm/3.6.3 DPM_SDK_VERSION=3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH"]
+          hasSdk = emptyPlan{langEnv = [("DPM_HOME", "/w/dpm")], langSetup = ["echo ready"]}
+      added ["3.6.3"] `shouldBe` emptyPlan{langFetch = [onPath "/opt/dpm/3.6.3"], langSetup = onPath "/opt/dpm/3.6.3" : damlShim}
+      added ["3.4.9"] `shouldBe` emptyPlan{langSources = ["daml"], langFetch = [onPath "/w/dpm", "{ dpm install 3.4.9 || true; }"], langSetup = onPath "/w/dpm" : damlShim}
+      langSetup (withDaml ["3.6.3"] (filesWith [("daml/daml.yaml", "name: demo\n")]) emptyPlan) `shouldBe` "export DPM_HOME=/opt/dpm/3.6.3 DPM_SDK_VERSION=3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH" : damlShim
       map added [["2.10.0"], ["3.6.3;x"], ["3.6.3", "2.10.0"]] `shouldBe` [emptyPlan, emptyPlan, emptyPlan]
-      withDaml ["3.6.3"] (pinning ["3.6.3"]) hasSdk `shouldBe` hasSdk
+      map (\pin -> withDaml ["3.6.3"] (pinning [pin]) hasSdk) ["3.4.9", "2.10.0"] `shouldBe` [hasSdk{langSetup = damlShim <> ["echo ready"]}, hasSdk]
       [withDaml ["3.6.3"] emptyFiles emptyPlan, withDaml [] (pinning ["3.6.3"]) emptyPlan] `shouldBe` [emptyPlan, emptyPlan]
 
   describe "scriptRun" $
@@ -481,20 +524,36 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"
 
-  describe "filesAt" $
+  describe "filesAt" $ do
+    let list = "/repos/example/repo/git/trees/" <> targetSha target <> "?recursive=1"
+        raw = "/example/repo/" <> targetSha target <> "/"
+        answers held cutShort call = case T.stripPrefix raw (callPath call) of
+          Just path -> maybe (404, Null) ((200,) . String) (lookup (T.unpack path) held)
+          Nothing -> (200, object ["truncated" .= cutShort, "tree" .= [object ["path" .= path] | (path, _) <- held]])
+
     it "asks for the build files that GitHub's list of the repository shows and then for those of the packages that a multi-package.yaml lists, or for the files of the root alone when GitHub cut that list short" $ do
-      let list = "/repos/example/repo/git/trees/" <> targetSha target <> "?recursive=1"
-          raw = "/example/repo/" <> targetSha target <> "/"
-          held = [("api/go.mod", "module api\n"), ("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("daml/main/daml.yaml", "")]
-          answers cutShort call = case T.stripPrefix raw (callPath call) of
-            Just path -> maybe (404, Null) ((200,) . String) (lookup (T.unpack path) held)
-            Nothing -> (200, object ["truncated" .= cutShort, "tree" .= [object ["path" .= path] | (path, _) <- held]])
-      (files, paths) <- asking (answers False) (`filesAt` target)
+      let held = [("api/go.mod", "module api\n"), ("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("daml/main/daml.yaml", "")]
+      (files, paths) <- asking (answers held False) (`filesAt` target)
       files `shouldBe` Right (filesWith held){projectPaths = Just (Set.fromList (map fst held))}
       paths `shouldBe` list : map (raw <>) ["daml/multi-package.yaml", "api/go.mod", "daml/main/daml.yaml"]
-      (rootFiles, asked) <- asking (answers True) (`filesAt` target)
+      (rootFiles, asked) <- asking (answers held True) (`filesAt` target)
       rootFiles `shouldBe` Right emptyFiles
       asked `shouldBe` list : map ((raw <>) . T.pack) wantedFiles
+
+    it "asks last, step by step, for the daml.yaml of the packages whose DARs the others take" $ do
+      let held = [("app/daml.yaml", takes ["../vendor/b/.daml/dist/b.dar"]), ("vendor/a/daml.yaml", ""), ("vendor/b/daml.yaml", takes ["../a/.daml/dist/a.dar"])]
+      (files, paths) <- asking (answers held False) (`filesAt` target)
+      files `shouldBe` Right (needing ["vendor/b", "vendor/a"] held)
+      paths `shouldBe` list : map (raw <>) ["app/daml.yaml", "vendor/b/daml.yaml", "vendor/a/daml.yaml"]
+
+    it "asks only once for the daml.yaml of a package past the ten whose DAR one of them takes" $ do
+      let names = ['a' .. 'k']
+          listing = T.unlines ("packages:" : ["  - ./" <> T.singleton name | name <- names])
+          taker = ("daml/a/daml.yaml", takes ["../k/.daml/dist/k.dar"])
+          held = ("daml/multi-package.yaml", listing) : taker : [("daml/" <> [name] <> "/daml.yaml", "") | name <- drop 1 names]
+      (files, paths) <- asking (answers held False) (`filesAt` target)
+      files `shouldBe` Right (needing ["daml/k"] held)
+      paths `shouldBe` list : map ((raw <>) . T.pack . fst) held
 
   it "reads at most ten Daml packages of folders when the root holds none, a folder's multi-package.yaml for the packages it lists, and none of other people's code, of a template or of a folder whose name is not safe on a command line" $ do
     folderFiles (Set.fromList ["README.md", "daml/multi-package.yaml", "daml/main/daml.yaml", "daml/scratch/daml.yaml", "examples/pool/daml.yaml", "vendor/splice/daml.yaml", "templates/app/daml.yaml", ".daml/x/daml.yaml"])
@@ -516,12 +575,41 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       [damlInRoot (filesWith [(path, "")]) | path <- ["daml.yaml", "multi-package.yaml", "daml/daml.yaml"]] `shouldBe` [True, True, False]
 
   describe "packageFolders" $
-    it "takes at most ten Daml packages of folders, and every one that a Daml project in the root lists" $ do
+    it "takes at most ten Daml packages of folders, and every one that a Daml project in the root lists, but none that is built for its DAR alone" $ do
       let taken root = length (packageFolders (filesWith [(path, "") | path <- root <> [name : "/daml.yaml" | name <- ['a' .. 'k']]]))
       map taken [[], ["multi-package.yaml"]] `shouldBe` [10, 11]
+      packageFolders (needing ["vendor/a"] [("app/daml.yaml", ""), ("vendor/a/daml.yaml", "")]) `shouldBe` ["app"]
+
+  describe "neededPackages" $ do
+    let dar package name = "../vendor/" <> package <> "/.daml/dist/" <> name
+        app dars = ("app/daml.yaml", takes dars)
+        -- these files, read of a repository with these paths
+        reading files paths = (filesWith files){projectPaths = Just (Set.fromList paths)}
+
+    it "names each package once that builds a DAR which a package takes, as the DARs come, and none when no DAR is taken" $ do
+      let next dars = neededPackages (reading [app dars] ["vendor/a/daml.yaml", "vendor/b/daml.yaml"])
+      next [dar "b" "b.dar", dar "a" "a-1.dar", dar "a" "a-2.dar"] `shouldBe` ["vendor/b", "vendor/a"]
+      next [] `shouldBe` []
+
+    it "names none for a DAR that the repository holds, that no package of it builds or whose path is not safe on a command line, nor when GitHub did not list the paths" $ do
+      neededPackages (reading [app [dar "a" "a.dar"]] ["vendor/a/daml.yaml", "vendor/a/.daml/dist/a.dar"]) `shouldBe` []
+      neededPackages (reading [app [dar "b" "b.dar", dar "a" "my a.dar"]] ["vendor/a/daml.yaml"]) `shouldBe` []
+      neededPackages (filesWith [app [dar "a" "a.dar"]]) `shouldBe` []
+
+    it "names a package past the ten that the review builds by itself when one of them takes its DAR, and none that only such a package takes" $ do
+      let ten = [(name : "/daml.yaml", "") | name <- ['a' .. 'j']]
+      neededPackages (reading (("k/daml.yaml", takes [dar "a" "a.dar"]) : ten) ["vendor/a/daml.yaml"]) `shouldBe` []
+      neededPackages (reading (("a/daml.yaml", takes ["../k/.daml/dist/k.dar"]) : ("k/daml.yaml", "") : drop 1 ten) ["k/daml.yaml"]) `shouldBe` ["k"]
+
+    it "names no package that the review builds by itself or that was named before, and at most twenty with those named before" $ do
+      let names = [[name] | name <- ['a' .. 'u']]
+          many = reading [app [dar (T.pack name) "x.dar" | name <- names]] ["vendor/" <> name <> "/daml.yaml" | name <- names]
+      length (neededPackages many) `shouldBe` 20
+      neededPackages many{projectNeeded = map ("vendor/" <>) (take 19 names)} `shouldBe` ["vendor/t"]
+      neededPackages (needing [] [app [dar "a" "a.dar"], ("vendor/a/daml.yaml", "")]) `shouldBe` []
 
   describe "foldersNotBuilt" $ do
-    it "gives each folder once whose Daml package or other project the review does not build by itself, and none of the same kind as the root, whose own build may take it in, but for a Go module and a Node project with a lock file" $ do
+    it "gives each folder once whose Daml package or other project the review does not build and test by itself, and none of the same kind as the root, whose own build may take it in, but for a Go module and a Node project with a lock file" $ do
       let left built = foldersNotBuilt built . Set.fromList
       left ["app"] ["app/daml.yaml", "api/go.mod"] `shouldBe` []
       left ["app"] ["app/daml.yaml", "lib/daml.yaml", "lib/go.mod", "a/go.mod", "b/go.mod", "c/go.mod", "d/go.mod"] `shouldBe` ["lib", "d"]
@@ -559,11 +647,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         built = [("go.mod", "module x\n"), ("app/daml.yaml", "")]
         beside paths = (filesWith built){projectPaths = Just (Set.fromList (map fst built <> paths))}
         unlisted = "any other project in the folders of the repository, which GitHub did not list"
-        notBuilt names = " of the repository (" <> names <> "), which the review does not build by itself"
+        notBuilt names = " of the repository (" <> names <> "), which the review does not build and test by itself"
         three = filesWith [("go.mod", "module x\n"), ("daml.yaml", ""), ("pom.xml", "")]
         requested = planAll limits{testPlannedRuns = 0} versions [] (const (Just three)) (planWith [target] [] [queued GoTest []])
     left (beside ["README.md"]) `shouldBe` Nothing
     left (beside ["cli/Cargo.toml"]) `shouldBe` Just ("1 project" <> notBuilt "cli")
+    left (needing ["lib"] [("app/daml.yaml", takes ["../lib/.daml/dist/lib.dar"]), ("lib/daml.yaml", "")]) `shouldBe` Just ("1 project" <> notBuilt "lib")
     left (beside [name : "/Cargo.toml" | name <- ['a' .. 'e']]) `shouldBe` Just ("5 projects" <> notBuilt "a, b, c and 2 more")
     left three `shouldBe` Just unlisted
     leftAfterOneRun three `shouldBe` Just (unlisted <> "; 2 projects" <> notBuilt "Daml and Maven")
@@ -680,7 +769,16 @@ queued :: RunTemplate -> [Text] -> QueuedRun
 queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
-filesWith files = ProjectFiles (Map.fromList files) Nothing
+filesWith files = emptyFiles{projectMap = Map.fromList files}
+
+-- | A repository of these files, the paths of which GitHub listed, with these
+-- folders of Daml packages read only for their DARs.
+needing :: [FilePath] -> [(FilePath, Text)] -> ProjectFiles
+needing needed files = (filesWith files){projectPaths = Just (Set.fromList (map fst files)), projectNeeded = needed}
+
+-- | A @daml.yaml@ that takes these DARs.
+takes :: [Text] -> Text
+takes dars = T.unlines ("data-dependencies:" : ["  - " <> dar | dar <- dars])
 
 -- | The plan of a review of two cargo repositories, which makes at most this
 -- many runs by itself, for these claimed packages and requested runs.

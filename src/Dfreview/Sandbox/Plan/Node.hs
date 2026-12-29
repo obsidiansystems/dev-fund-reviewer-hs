@@ -102,7 +102,7 @@ nodePlan files = do
       { langEnv = nodeToolchain (nodeMajor fields)
       , langSources = if manager == Npm || manager == Pnpm then ["npm"] else ["npm", "yarn"]
       , langFetch = shims manager <> [keepLayout, install manager files]
-      , langSetup = shimsOnPath manager <> offlineSetup manager files <> [setupDone]
+      , langSetup = [shimsOnPath | manager /= Npm] <> offlineSetup manager files <> [setupDone]
       , langBuild = if hasBuild then buildScript manager else ""
       , langTest = own
       , langCommand = shown
@@ -117,14 +117,8 @@ shims :: Manager -> [Text]
 shims = \case
   Npm -> []
   manager ->
-    ["mkdir -p /w/shims", "corepack enable --install-directory /w/shims"]
-      <> shimsOnPath manager
+    withShims ["corepack enable --install-directory /w/shims"]
       <> ["corepack install -g yarn@" <> release | Yarn _ (Just release) <- [manager]]
-
-shimsOnPath :: Manager -> [Text]
-shimsOnPath = \case
-  Npm -> []
-  _ -> ["export PATH=/w/shims:$PATH"]
 
 -- | Write the layout settings of the project's held @.npmrc@ in its place
 -- for the install of phase 1. Without them the install can fail, or lay out

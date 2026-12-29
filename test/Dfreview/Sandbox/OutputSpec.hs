@@ -334,6 +334,15 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
       ended 0 (leftOut "demo" "demo-cli") `shouldBe` (Pass, "the project's own command exited 0")
 
+    it "takes Rust's NotPresent for a missing credential where an error ends in it, not where a build script printed it before its download failed" $ do
+      let needing what line = (Unverified, "the run needs " <> what <> ", which the test environment does not provide: " <> line)
+          unset = "called `Result::unwrap()` on an `Err` value: NotPresent"
+          wrapped = "Error: Env(NotPresent)"
+          offline = "curl: (6) Could not resolve host: github.com"
+      ended 101 unset `shouldBe` needing "credentials" unset
+      ended 1 wrapped `shouldBe` needing "credentials" wrapped
+      ended 101 ("reqwest feature: Err(NotPresent)\n" <> offline) `shouldBe` needing "the network" offline
+
     it "cannot verify a run of a Daml package's scripts whose sandbox did not start or stopped answering, whose log shows no script, or where another script had made the party, and judges any other by its scripts" $ do
       let failing = "Main:pays FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed)"
           taken = "Main:swaps FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Party already exists: party Alice::1220d42e4dc9... is already allocated"

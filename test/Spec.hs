@@ -130,7 +130,9 @@ import Dfreview.Sandbox.Output.Reports.JvmSpec qualified
 import Dfreview.Sandbox.Output.Reports.NodeTestSpec qualified
 import Dfreview.Sandbox.Output.ReportsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
+import Dfreview.Sandbox.Plan.DamlNeededSpec qualified
 import Dfreview.Sandbox.Plan.DamlScriptSpec qualified
+import Dfreview.Sandbox.Plan.DamlShimSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.Proxy.LogsSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
@@ -309,7 +311,9 @@ main = hspec $ do
   Dfreview.Sandbox.Output.Reports.NodeTestSpec.spec
   Dfreview.Sandbox.Output.ReportsSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
+  Dfreview.Sandbox.Plan.DamlNeededSpec.spec
   Dfreview.Sandbox.Plan.DamlScriptSpec.spec
+  Dfreview.Sandbox.Plan.DamlShimSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.Proxy.LogsSpec.spec
   Dfreview.Sandbox.ProxySpec.spec

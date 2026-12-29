@@ -139,6 +139,18 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
   it "has Yarn send no telemetry, whose host is not an approved package source" $
     argsOf Fetch `shouldSatisfy` hasPair "-e" "YARN_ENABLE_TELEMETRY=0"
 
+  it "has git read both forms of GitHub's ssh address as https in phase 1 only, and cargo fetch with git there" $ do
+    let variables =
+          [ "GIT_CONFIG_COUNT=2"
+          , "GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf"
+          , "GIT_CONFIG_VALUE_0=ssh://git@github.com/"
+          , "GIT_CONFIG_KEY_1=url.https://github.com/.insteadOf"
+          , "GIT_CONFIG_VALUE_1=git@github.com:"
+          , "CARGO_NET_GIT_FETCH_WITH_CLI=true"
+          ]
+    filter (\variable -> hasPair "-e" variable (argsOf Fetch)) variables `shouldBe` variables
+    filter (`elem` argsOf Test) variables `shouldBe` []
+
   it "lets corepack run the package manager the plan picked, and leave package.json as it was delivered" $ do
     argsOf Fetch `shouldSatisfy` hasPair "-e" "COREPACK_ENABLE_STRICT=0"
     argsOf Fetch `shouldSatisfy` hasPair "-e" "COREPACK_ENABLE_AUTO_PIN=0"
