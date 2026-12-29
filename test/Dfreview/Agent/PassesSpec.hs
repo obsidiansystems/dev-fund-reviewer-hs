@@ -16,7 +16,8 @@
 -- evidence pass maps the milestone's criteria and nothing else, is shown the
 -- asks and hands over those it dropped, and ends only once each criterion
 -- that needs evidence has a status; a run is queued only for a delivered
--- repository, with the line that its step cites.
+-- repository, with the line that its step cites, and takes the place of the
+-- same run asked for before.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
@@ -27,6 +28,7 @@ import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
+import Data.Traversable (mapAccumM)
 import Dfreview.Agent.Canned (holding, noSources)
 import Dfreview.Agent.EvidencePass (evidenceTools, firstMessage, runEvidencePass)
 import Dfreview.Agent.Pass (PassResult (..), Tool (..))
@@ -498,6 +500,17 @@ spec = do
       state <- request [("template", "make_target"), ("args", "tour"), ("step", said (TextAtRef "acme/widget" "docs/tour.md" 1 1))]
       map queuedArgs (agentQueued state) `shouldBe` [["tour"]]
 
+    it "lets the same run, asked for again with other variables, take the place and the id of the first, also once it refuses another run for the limit of four, and says so" $ do
+      let live env = [("template", "cargo_test"), ("localnet", "true"), ("env", env)]
+          others = [[("template", name)] | name <- ["cargo_test", "cargo_build", "go_test", "daml_build"]]
+      (state, answers) <- requestAll ([live ""] <> others <> [live "WIDGET_URL=LOCALNET_APP_PROVIDER_GRPC_URL"])
+      map queuedId (agentQueued state) `shouldBe` ["a1", "a2", "a3", "a4"]
+      map queuedEnv (agentQueued state) `shouldBe` [[("WIDGET_URL", "LOCALNET_APP_PROVIDER_GRPC_URL")], [], [], []]
+      let queuedAs ident note = object ["run_id" .= (ident :: Text), "note" .= (note <> "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT; this pass cannot." :: Text)]
+      answers
+        `shouldBe` [queuedAs ident "" | ident <- ["a1", "a2", "a3", "a4"]]
+          <> [failure "at most 4 runs per review", queuedAs "a1" "This takes the place of the same run that you asked for before. "]
+
 criteria :: [Criterion]
 criteria =
   [ Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 1}
@@ -615,7 +628,11 @@ callTool tools name state fields =
 -- repository the fields name, in a review of acme/widget whose files,
 -- report, later comment and proposal name make targets.
 request :: [(Key, Text)] -> IO AgentState
-request fields = fst <$> toolRun requestRunTool state (object [key .= value | (key, value) <- ("repo", "acme/widget") : fields])
+request fields = fst <$> requestAll [fields]
+
+-- | The same after several such requests, with the answer to each.
+requestAll :: [[(Key, Text)]] -> IO (AgentState, [Value])
+requestAll asked = mapAccumM (toolRun requestRunTool) state [object [key .= value | (key, value) <- ("repo", "acme/widget") : fields] | fields <- asked]
   where
     state = emptyState (holding [("acme/widget", files)]) facts{factsContext = delivered} True
     delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal <!-- or make deploy -->"}}, contextDelivery = [reportComment 1 "make report <!-- or make deploy -->"], contextLater = [reportComment 2 "make later"], contextTargets = [widget]}
