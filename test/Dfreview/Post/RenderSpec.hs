@@ -478,10 +478,10 @@ spec = do
       let asked = CheckedItem{checkedId = "EC-02", checkedTitle = "Which versions are supported?", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report states none.", checkedAsk = "State the versions"}
       withEvidence [asked] [] `shouldSatisfy` T.isInfixOf "` **Which versions are supported?** The report states none."
 
-    it "lists the items asked only for criteria whose evidence went to the committee" $ do
+    it "lists the items asked only for criteria whose evidence went to the committee or is offered on request" $ do
       let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
           held = withEvidence [nodeSteps] []
-      held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
+      held `shouldSatisfy` T.isInfixOf "These are asked for only for criteria whose evidence went to the committee or is offered on request, so they are Can't verify and do not stop the review:\n"
       held `shouldSatisfy` T.isInfixOf "**Steps that need a node, and proof they ran.** No network, steps, log or update IDs are given for the steps that need a node."
 
     it "says the evidence check is partly done when the evidence map was not made" $

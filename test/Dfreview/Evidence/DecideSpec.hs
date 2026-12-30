@@ -310,7 +310,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     decidedBy (mapped MapNone) `shouldBe` [(NoEvidence, Just "the report gives no link, file, package version, pull request or test log that shows it")]
     decidedBy (mapped MapStatement) `shouldBe` [(NoEvidence, Just "the report gives only a statement for it, with nothing a reviewer can open")]
     decidedBy (mapped MapNotDelivered) `shouldBe` [(NotDelivered, Just "the report says it was deferred, changed or not delivered")]
-    decidedBy (mapped MapPrivate) `shouldBe` [(PrivateEvidence, Just "the report says its evidence went to the committee only or is private")]
+    decidedBy (mapped MapPrivate) `shouldBe` [(PrivateEvidence, Just "the report says its evidence went to the committee only, is private or is offered on request")]
 
   it "decides a criterion that only says how the Fund decides, which the map leaves out: nothing blocks" $ do
     list <- theChecklist

@@ -680,6 +680,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes a video attached to a GitHub comment, and no sentence that only says what the app does" $ do
       answerTo SignalRecording "Demo of the install flow: https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f"
         `shouldBe` Yes "a recording"
+      answerTo SignalRecording "The recording is available on request: https://youtu.be/abc123"
+        `shouldBe` No "No video or screenshot of the flows is given."
       answerTo SignalRecording "The app installs on iOS and Android and sends push notifications."
         `shouldBe` No "No video or screenshot of the flows is given."
 

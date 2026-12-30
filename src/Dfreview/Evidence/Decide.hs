@@ -172,7 +172,7 @@ criterionStates facts = map stateOf criteria
       Just MapNone -> (NoEvidence, Just "the report gives no link, file, package version, pull request or test log that shows it")
       Just MapStatement -> (NoEvidence, Just "the report gives only a statement for it, with nothing a reviewer can open")
       Just MapNotDelivered -> (NotDelivered, Just "the report says it was deferred, changed or not delivered")
-      Just MapPrivate -> (PrivateEvidence, Just "the report says its evidence went to the committee only or is private")
+      Just MapPrivate -> (PrivateEvidence, Just "the report says its evidence went to the committee only, is private or is offered on request")
       Just MapEvidence
         | null gone -> (HasEvidence, Nothing)
         | otherwise -> (NoEvidence, Just ("the only evidence given does not exist: " <> upTo 1 moreGone gone))
@@ -189,10 +189,10 @@ criterionStates facts = map stateOf criteria
 -- that, the first that finds it missing; failing that, code cannot tell,
 -- and the first that says what is unclear gives the reason. Only a missing
 -- or undecided item can block the review. A missing item that would block
--- only for criteria whose evidence went to the committee is Can't verify,
--- and blocks nothing. The item that asks the report to declare such
--- evidence is never missing: with none declared, it does not apply. Nor is
--- one that blocks nothing and that the model's pass dropped.
+-- only for criteria whose evidence went to the committee or is offered on
+-- request is Can't verify, and blocks nothing. The item that asks the report
+-- to declare such evidence is never missing: with none declared, it does not
+-- apply. Nor is one that blocks nothing and that the model's pass dropped.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False

@@ -184,13 +184,14 @@ missingLine issue item = T.stripEnd (itemLine issue item) <> " " <> askWords ite
 itemStart :: Int -> CheckedItem -> Text
 itemStart issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` **" <> sentence (plain 160 (checkedTitle item)) <> "** "
 
--- | The items asked only for criteria whose evidence went to the
--- committee, which are Can't verify and do not stop the review.
+-- | The items asked only for criteria whose evidence went to the committee
+-- or is offered on request, which are Can't verify and do not stop the
+-- review.
 cantVerifyLines :: Int -> Completeness -> [Text]
 cantVerifyLines issue completeness
   | null held = []
   | otherwise =
-      ["These are asked for only for criteria whose evidence went to the committee, so they are Can't verify and do not stop the review:", ""]
+      ["These are asked for only for criteria whose evidence went to the committee or is offered on request, so they are Can't verify and do not stop the review:", ""]
         <> map (itemLine issue) held
         <> [""]
   where

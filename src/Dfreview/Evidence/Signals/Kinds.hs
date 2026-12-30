@@ -17,7 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo, shortPulls)
-import Dfreview.Evidence.Artifacts (showsTestLog, updatePattern)
+import Dfreview.Evidence.Artifacts (offersOnRequest, showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, publicOnNetwork, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
@@ -271,21 +271,17 @@ walletWordPattern = regexI "\\bwallets?\\b"
 networkWordPattern :: Regex
 networkWordPattern = regexI "\\b(?:LocalNet|DevNet|TestNet|MainNet)\\b"
 
--- | A video or screenshot of the flows, on a line that does not say it is
--- available on request.
+-- | A video or screenshot of the flows, on a line that does not offer it on
+-- request, which gives nothing to anyone yet.
 recording :: Facts -> Answer
 recording facts
   | not (null said) = Yes (sentenceList said)
   | otherwise = No "No video or screenshot of the flows is given."
   where
-    text = T.unlines [line | line <- T.lines (allText facts), not (matches onRequestPattern line)]
+    text = T.unlines (filter (not . offersOnRequest) (T.lines (allText facts)))
     said =
       ["a recording" | matches videoPattern text]
         <> ["a screenshot" | matches picturePattern text]
-
--- | "Available on request" gives nothing to anyone yet.
-onRequestPattern :: Regex
-onRequestPattern = regexI "\\bon request\\b|\\bupon request\\b"
 
 -- | The delivery's docs: a docs site or a docs page of a site that is not
 -- the network's own, or the docs folder or index page of a delivered

@@ -279,6 +279,12 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 9 9))
       judgeMapping theContext [] accepted (Mapping "A1" MapPrivate ["abc123"]) `shouldBe` Right ()
 
+    it "takes lines that offer the evidence on request for private, and refuses them for a statement" $ do
+      let offered = theContext{contextDelivery = [aComment 0 10 "The signed letter is available on request."]}
+          judged status = judgeMapping offered [] (Map.singleton "abc123" (aClaim "abc123" (comment0 1 1))) (Mapping "A1" status ["abc123"])
+      judged MapPrivate `shouldBe` Right ()
+      judged MapStatement `shouldSatisfy` refusedWith "set private if they say so of all that the item asks for"
+
     it "accepts evidence whose lines hold a link" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 2 2))
       judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"]) `shouldBe` Right ()
@@ -337,6 +343,12 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       forM_ [MapPrivate, MapEvidence] $ \status ->
         judgeMapping theContext [] (Map.singleton "abc123" (aClaim "abc123" (CodeCheck "abc123"))) (Mapping "A1" status ["abc123"])
           `shouldSatisfy` isLeft
+
+  describe "offersOnRequest" $
+    it "finds what is available, given, disclosed, granted, provided, shared, sent or supplied on request, or available on demand, with up to eight words between, and not what runs or is built, loaded or sent on demand, nor what an API answers on request" $ do
+      let offers = ["The signed letter is available on request.", "The findings are available to the Fund's security sub-committee on demand.", "Access to the team\8217s sheet is granted upon request.", "We provide the report on request.", "The report can be provided on request.", "We share the contracts on request.", "The contracts can be shared\nwith the committee on request.", "We send the letter on request.", "The letter is sent to Tech & Ops on request.", "The letter can be given to the committee, on request.", "The report is supplied **on request**.", "The findings are disclosed to a reviewer (on request)."]
+          others = ["The suite runs daily and on demand.", "The provided image is built on demand.", "We provide a CLI that loads the contracts on demand.", "The faucet can send test tokens on demand.", "We share an API that answers on request.", "The report is available. The index is built on demand.", "The report is available to every reader of the site whose index is built on demand."]
+      filter offersOnRequest (offers <> others) `shouldBe` offers
 
   describe "judgeDrop" $
     it "takes accepted claims on the report, a page, a code check or the milestone's own words, those on a file's lines only for the item whose ask quotes a README, and at least one" $ do
