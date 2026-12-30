@@ -44,6 +44,7 @@ module Dfreview.Checks.Delivered
   , branchAt
   ) where
 
+import Control.Monad (guard)
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.Char (isAlpha)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
@@ -431,24 +432,25 @@ data BranchHead = BranchHead
 
 -- | The head at the report of the branch that the report links, if it links
 -- one, or else of the default branch. 'Nothing' when GitHub lists no commit up
--- to then, or when its list could not be read, and then the log says why.
-headAtReport :: GitHub -> Text -> Maybe Text -> UTCTime -> IO (Maybe BranchHead)
+-- to then, and GitHub's error, which the log has too, when its list could not
+-- be read: 'GhNotFound' where GitHub does not show the repository.
+headAtReport :: GitHub -> Text -> Maybe Text -> UTCTime -> IO (Either GhError (Maybe BranchHead))
 headAtReport gh repo linked reportAt = do
   (branch, name) <- maybe (orDefault <$> defaultBranch gh repo) (\name -> pure (LinkedBranch name, name)) linked
   pushes <- fromRight [] <$> branchPushes gh repo name reportAt
   let headOf sha = BranchHead{headSha = sha, headBranch = branch, headPushed = True, headShown = True, headReportAt = reportAt}
   case pushedHead reportAt pushes of
-    Just sha -> pure (Just (headOf sha))
+    Just sha -> pure (Right (Just (headOf sha)))
     Nothing -> do
       answer <- ghGet gh ("repos/" <> repo <> "/commits?" <> foldMap ofBranch linked <> "until=" <> isoOf reportAt <> "&per_page=1")
       case answer of
         Right (commit : _) -> do
           let sha = commitAnswerSha commit
           shown <- suiteShows gh repo sha reportAt
-          pure (Just (headOf sha){headPushed = False, headShown = shown == Right True})
-        Right [] -> pure Nothing
+          pure (Right (Just (headOf sha){headPushed = False, headShown = shown == Right True}))
+        Right [] -> pure (Right Nothing)
         Left err ->
-          Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its branch then is not known" err
+          Left err <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its branch then is not known" err
   where
     orDefault = either (const (DefaultBranch Nothing, "HEAD")) (\name -> (DefaultBranch (Just name), name))
     ofBranch name = "sha=" <> escapedPart name <> "&"
@@ -625,7 +627,12 @@ instance FromJSON SuitePage where
 -- A citation GitHub could not be read for may be the delivered one: the
 -- check is then unverified and names it, and no branch head is guessed in
 -- its place.
-deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
+--
+-- A repository that GitHub does not show has no commit. When the report links
+-- it, it has no check here either, as the checks of its links say that GitHub
+-- does not show it. One that only its site on GitHub Pages names has no such
+-- links, and keeps its check.
+deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Maybe Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   let sections = sectionsOf reportText
       cited = citedRefs repo reportLinks sections
@@ -637,17 +644,19 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       let sha = resolvedSha pick
       shownBy <- if reportNamesSha reports sha then pure (Right (Just FullHash)) else shownByGitHub gh reportAt repo sha
       let (target, refCheck) = citedTarget rules repo unread pick shownBy
-      pure (target{targetAlsoNamed = namedBeside sha resolved}, refCheck)
+      pure (target{targetAlsoNamed = namedBeside sha resolved}, Just refCheck)
     Nothing
       | null unread -> do
           branch <- linkedBranch gh repo reportLinks
-          (target, refCheck) <- guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo branch reportAt
-          releases <- if checkStatus refCheck == Fail then pure [] else releasesOf gh repo
-          pure (target, nameRelease reportAt releases refCheck)
-      | otherwise -> pure (unreadTarget rules repo unread)
+          branchHead <- headAtReport gh repo branch reportAt
+          let (target, refCheck) = guessedTarget rules repo cited (foundCited cited resolved) (fromRight Nothing branchHead)
+              shown = branchHead /= Left GhNotFound
+          releases <- if shown && checkStatus refCheck /= Fail then releasesOf gh repo else pure []
+          pure (target, nameRelease reportAt releases refCheck <$ guard (shown || not (linksRepo repo reportLinks)))
+      | otherwise -> pure (Just <$> unreadTarget rules repo unread)
   where
     -- the check links the code that was taken as delivered
-    linked (target, refCheck) = (target, refCheck{checkUrl = Just (targetUrl target)})
+    linked (target, refCheck) = (target, (\c -> c{checkUrl = Just (targetUrl target)}) <$> refCheck)
 
 -- | The other commits among the citations the repository has, each once, by
 -- the first words the report has for it.
@@ -763,8 +772,8 @@ notLookedUp repo unread consequence =
 -- only that, and the evidence check quotes them. A release link to a tag
 -- the repository lacks is a link that does not open, which MS-EVIDENCE
 -- fails, so the check neither fails on such links alone nor names them
--- when it fails. When no commit of the repository could be read either,
--- GitHub may not show the repository at all, so the check is unverified.
+-- when it fails. When no commit of the repository could be read either, it
+-- is not known what the repository has, so the check is unverified.
 guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe BranchHead -> (Target, Check)
 guessedTarget rules repo cited resolved = \case
   Nothing ->

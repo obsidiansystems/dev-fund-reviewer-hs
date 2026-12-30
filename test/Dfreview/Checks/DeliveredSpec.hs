@@ -307,19 +307,19 @@ spec = do
     it "takes the commit that the last push by the report left on the default branch, or else the last one that GitHub lists up to then, which no push shows, and none when GitHub lists none or its list cannot be read" $ do
       let headAt (reportAt, commits) = fst <$> asking (listing commits) (\gh -> headAtReport gh "acme/widget" Nothing reportAt)
       mapM headAt [(posted, lastCommit), (beforePushes, lastCommit), (beforePushes, (200, recorded "[]")), (beforePushes, (500, Null))]
-        `shouldReturn` [Just (BranchHead pushedSha (DefaultBranch (Just "main")) True True posted), Just (BranchHead (whole "aaa") (DefaultBranch (Just "main")) False False beforePushes), Nothing, Nothing]
+        `shouldReturn` [Right (Just (BranchHead pushedSha (DefaultBranch (Just "main")) True True posted)), Right (Just (BranchHead (whole "aaa") (DefaultBranch (Just "main")) False False beforePushes)), Right Nothing, Left (GhStatus 500 "")]
 
     it "shows that the last commit GitHub lists was there by the report when GitHub created a check suite for it by then, but not when the suite came later" $ do
       let checkedAt created call
             | "/check-suites" `T.isInfixOf` callPath call = (200, object ["check_suites" .= [object ["created_at" .= (created :: Text)]]])
             | otherwise = listing lastCommit call
-          shownBy created = fmap headShown . fst <$> asking (checkedAt created) (\gh -> headAtReport gh "acme/widget" Nothing beforePushes)
-      mapM shownBy ["2026-01-01T12:00:00Z", "2026-01-01T12:00:01Z"] `shouldReturn` [Just True, Just False]
+          shownBy created = fmap (fmap headShown) . fst <$> asking (checkedAt created) (\gh -> headAtReport gh "acme/widget" Nothing beforePushes)
+      mapM shownBy ["2026-01-01T12:00:00Z", "2026-01-01T12:00:01Z"] `shouldReturn` [Right (Just True), Right (Just False)]
 
     it "takes the last commit GitHub lists when its record of pushes or the branch's name cannot be read, and gives the name when it was read" $ do
       let headWithout path = fst <$> asking (\call -> if path == callPath call then (500, Null) else listing lastCommit call) (\gh -> headAtReport gh "acme/widget" Nothing posted)
       mapM headWithout ["/repos/acme/widget/activity?ref=refs%2Fheads%2Fmain&per_page=100", "/repos/acme/widget"]
-        `shouldReturn` [Just (BranchHead (whole "aaa") (DefaultBranch name) False False posted) | name <- [Just "main", Nothing]]
+        `shouldReturn` [Right (Just (BranchHead (whole "aaa") (DefaultBranch name) False False posted)) | name <- [Just "main", Nothing]]
 
     it "takes the head of the branch that the report links, also when only GitHub's list of its commits gives one" $ do
       let ofBranch call = case callPath call of
@@ -327,7 +327,7 @@ spec = do
             "/repos/acme/widget/commits?sha=m4&until=2026-01-01T12:00:01Z&per_page=1" -> lastCommit
             _ -> (404, Null)
       mapM (fmap fst . asking ofBranch . (\reportAt gh -> headAtReport gh "acme/widget" (Just "m4") reportAt)) [posted, beforePushes]
-        `shouldReturn` [Just (BranchHead pushedSha (LinkedBranch "m4") True True posted), Just (BranchHead (whole "aaa") (LinkedBranch "m4") False False beforePushes)]
+        `shouldReturn` [Right (Just (BranchHead pushedSha (LinkedBranch "m4") True True posted)), Right (Just (BranchHead (whole "aaa") (LinkedBranch "m4") False False beforePushes))]
 
   describe "pushedHead" $ do
     it "takes the commit the last push before the report left on the branch, whatever a later push did" $
@@ -353,7 +353,7 @@ spec = do
 
   describe "deliveredTarget" $ do
     it "delivers the commit of the release the report links, and passes on a check suite GitHub created for it before the report, without reading the pushes" $ do
-      ((target, refCheck), paths) <- delivering (commitAt "2026-01-02T00:00:00Z") "2026-01-05T00:00:00Z"
+      ((target, Just refCheck), paths) <- delivering (commitAt "2026-01-02T00:00:00Z") "2026-01-05T00:00:00Z"
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
       paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0", "/repos/acme/widget/commits/" <> suiteSha <> "/check-suites?per_page=100"]
 
@@ -368,14 +368,14 @@ spec = do
       beside ["releases/tag/v1.2.0"] `shouldReturn` []
 
     it "leaves the check unverified for a commit its committer dated before the report but GitHub first saw after it, by a check suite and a push, as when a tag is moved" $ do
-      ((target, refCheck), _) <- delivering (commitAt "2026-01-01T00:00:00Z") "2026-01-02T12:00:00Z"
+      ((target, Just refCheck), _) <- delivering (commitAt "2026-01-01T00:00:00Z") "2026-01-02T12:00:00Z"
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, False, Unverified)
 
     it "passes on a push before the report when GitHub created no check suite for the commit" $ do
       let noSuite call
             | "/check-suites" `T.isInfixOf` callPath call = (200, recorded "{\"total_count\": 0, \"check_suites\": []}")
             | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
-      ((target, refCheck), _) <- linking noSuite [] "2026-01-08T00:00:00Z"
+      ((target, Just refCheck), _) <- linking noSuite [] "2026-01-08T00:00:00Z"
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
 
     it "gives GitHub's answer when the check suites or the pushes could not be read, unless the other of the two shows that the commit was there" $ do
@@ -383,7 +383,7 @@ spec = do
             | "/check-suites" `T.isInfixOf` callPath call = checkSuites
             | "/activity" `T.isInfixOf` callPath call = activity
             | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
-          said reportAt records = outcome . snd . fst <$> linking (answers records) [] reportAt
+          said reportAt records = fmap outcome . snd . fst <$> linking (answers records) [] reportAt
           noSuites = (200, object ["check_suites" .= ([] :: [Value])])
           pushed = (200, recorded pushes)
           refused = (403, object ["message" .= ("API rate limit exceeded." :: Text)])
@@ -392,18 +392,18 @@ spec = do
             , "release v1.2.0 of acme/widget is commit abc012345678, but the review could not read all of GitHub's records of it, so it is not known whether it was there by the report's last change: " <> why <> "."
             )
       mapM (said "2026-01-05T00:00:00Z") [((500, Null), pushed), (noSuites, refused), ((500, Null), refused)]
-        `shouldReturn` map notKnown ["GitHub answered 500", "GitHub answered 403: API rate limit exceeded", "GitHub answered 403: API rate limit exceeded"]
-      fst <$> said "2026-01-08T00:00:00Z" ((500, Null), pushed) `shouldReturn` Pass
+        `shouldReturn` map (Just . notKnown) ["GitHub answered 500", "GitHub answered 403: API rate limit exceeded", "GitHub answered 403: API rate limit exceeded"]
+      fmap fst <$> said "2026-01-08T00:00:00Z" ((500, Null), pushed) `shouldReturn` Just Pass
 
     it "passes on the commit's full hash in the report, and asks GitHub for no check suite or push" $ do
       let said = ReportComment{reportId = 1, reportAuthor = "grantee-one", reportCreatedAt = at "2026-01-02T12:00:00Z", reportEditedAt = Nothing, reportUrl = "", reportBody = "Built from " <> suiteSha <> "."}
-      ((target, refCheck), paths) <- linking (widget (commitAt "2026-01-02T00:00:00Z")) [said] "2026-01-02T12:00:00Z"
+      ((target, Just refCheck), paths) <- linking (widget (commitAt "2026-01-02T00:00:00Z")) [said] "2026-01-02T12:00:00Z"
       (targetBeforeReport target, outcome refCheck)
         `shouldBe` (True, (Pass, "release v1.2.0 of acme/widget is commit " <> T.take 12 suiteSha <> ", and the report holds its full hash, so it was there by the report's last change."))
       paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0"]
 
     it "guesses the head the last push before the report left when the release's commit is later or GitHub has no such tag, and guesses none when GitHub answers 500" $ do
-      ((later, refCheck), _) <- delivering (commitAt "2026-01-06T00:00:00Z") "2026-01-05T00:00:00Z"
+      ((later, Just refCheck), _) <- delivering (commitAt "2026-01-06T00:00:00Z") "2026-01-05T00:00:00Z"
       ((missing, _), _) <- delivering (404, Null) "2026-01-05T00:00:00Z"
       ((failed, _), paths) <- delivering (500, Null) "2026-01-05T00:00:00Z"
       checkDetail refCheck `shouldBe` "The delivery report names release v1.2.0, but the commit there was made after the report. Checks use the head of the default branch main at the delivery report's last change on 2026-01-05, bbb012345678."
@@ -423,31 +423,39 @@ spec = do
       let releasing answer call = if "/releases?" `T.isInfixOf` callPath call then answer else widget (404, Null) call
           listed = (200, recorded "[{\"tag_name\": \"v1.1.0\", \"published_at\": \"2026-01-04T00:00:00Z\"}]")
           noted answer report = do
-            ((_, refCheck), paths) <- asking (releasing answer) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] report [])
+            ((_, Just refCheck), paths) <- asking (releasing answer) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] report [])
             pure (snd (T.breakOn " The newest" (checkDetail refCheck)), any ("/releases?" `T.isInfixOf`) paths)
       noted listed "It is at https://github.com/acme/widget." `shouldReturn` (" The newest release by then is v1.1.0, published on 2026-01-04.", True)
       noted (500, Null) "It is at https://github.com/acme/widget." `shouldReturn` ("", True)
       noted listed "Released v1.3.0 of https://github.com/acme/widget." `shouldReturn` ("", False)
       -- GitHub gives the releases, and no commit up to the report
-      outcome . snd . fst <$> asking (\call -> if "/releases?" `T.isInfixOf` callPath call then listed else (404, Null)) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] "" [])
-        `shouldReturn` (Unverified, "No commit of the repository before the delivery report could be read. The newest release by then is v1.1.0, published on 2026-01-04.")
+      fmap outcome . snd . fst <$> asking (\call -> if "/releases?" `T.isInfixOf` callPath call then listed else (200, recorded "[]")) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] "" [])
+        `shouldReturn` Just (Unverified, "No commit of the repository before the delivery report could be read. The newest release by then is v1.1.0, published on 2026-01-04.")
+
+    it "has no commit of a repository that GitHub does not show, asks for no releases of it, and has a check of it only when the report names it by its site alone" $ do
+      let notShown url = asking (const (404, Null)) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [url] "" [])
+      ((target, refCheck), paths) <- notShown "https://github.com/acme/widget"
+      (targetSha target, refCheck) `shouldBe` ("", Nothing)
+      paths `shouldSatisfy` (not . any (T.isInfixOf "/releases?"))
+      ((_, ofSite), _) <- notShown "https://acme.github.io/widget/"
+      fmap outcome ofSite `shouldBe` Just (Unverified, "No commit of the repository before the delivery report could be read.")
 
     it "delivers the commit of a version the report says is published, and fails nothing when the repository has no tag for it" $ do
       (target, _) <- stating "" (commitAt "2026-01-02T00:00:00Z")
-      (guessed, refCheck) <- stating "" (404, Null)
+      (guessed, Just refCheck) <- stating "" (404, Null)
       (targetSha target, targetHow target) `shouldBe` (suiteSha, "version 1.2.0 named in the delivery report")
       (targetSha guessed, checkStatus refCheck) `shouldBe` (pushedSha, Unverified)
 
     it "links the code it takes as delivered, or the repository when no commit of it could be read" $ do
       (_, cited) <- stating "" (commitAt "2026-01-02T00:00:00Z")
       (_, guessed) <- stating "" (404, Null)
-      ((_, unknown), _) <- asking (const (404, Null)) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] "" [])
+      ((_, unknown), _) <- asking (const (200, recorded "[]")) (\gh -> deliveredTarget Map.empty gh posted "acme/widget" [] "" [])
       (_, failed) <- stating "" (500, Null)
-      map checkUrl [cited, guessed, unknown, failed]
+      map (>>= checkUrl) [cited, guessed, unknown, failed]
         `shouldBe` map (Just . ("https://github.com/acme/widget" <>)) ["/tree/" <> suiteSha, "/tree/" <> pushedSha, "", ""]
 
     it "fails the check for a tag the report cites that the repository does not have, though a version the report says is published has a commit after the report" $ do
-      (_, refCheck) <- stating "Released v1.3.0. " (commitAt "2026-01-06T00:00:00Z")
+      (_, Just refCheck) <- stating "Released v1.3.0. " (commitAt "2026-01-06T00:00:00Z")
       outcome refCheck `shouldBe` (Fail, "The delivery report names tag v1.3.0, which acme/widget does not have.")
 
     it "fixes the code at a version of two numbers that the report only states, and leaves the check unverified when the repository has no tag for it" $ do
@@ -455,7 +463,7 @@ spec = do
             | callPath call == "/repos/acme/widget/commits/v1.2" = commitAt "2026-01-02T00:00:00Z"
             | otherwise = widget (404, Null) call
           delivered version = do
-            ((target, refCheck), _) <- asking tagged (\gh -> deliveredTarget Map.empty gh (at "2026-01-05T00:00:00Z") "acme/widget" [] ("Release " <> version <> " of https://github.com/acme/widget is out.") [])
+            ((target, Just refCheck), _) <- asking tagged (\gh -> deliveredTarget Map.empty gh (at "2026-01-05T00:00:00Z") "acme/widget" [] ("Release " <> version <> " of https://github.com/acme/widget is out.") [])
             pure (targetSha target, checkStatus refCheck)
       delivered "1.2" `shouldReturn` (suiteSha, Pass)
       delivered "1.3" `shouldReturn` (pushedSha, Unverified)
@@ -465,7 +473,7 @@ spec = do
             "/repos/acme/widget/git/matching-refs/heads/m4" -> (200, recorded "[{\"ref\": \"refs/heads/m4\"}]")
             "/repos/acme/widget/activity?ref=refs%2Fheads%2Fm4&per_page=100" -> (200, recorded pushes)
             _ -> (404, Null)
-      ((target, refCheck), _) <- asking branches (\gh -> deliveredTarget Map.empty gh posted "acme/widget" ["https://github.com/acme/widget/tree/m4/examples"] "" [])
+      ((target, Just refCheck), _) <- asking branches (\gh -> deliveredTarget Map.empty gh posted "acme/widget" ["https://github.com/acme/widget/tree/m4/examples"] "" [])
       (targetSha target, targetHow target, targetGuessed target)
         `shouldBe` (pushedSha, "head of the branch m4, which the report links, at the delivery report's last change on 2026-01-05", True)
       checkDetail refCheck
