@@ -47,7 +47,7 @@ import CMarkGFM (NodeType (..))
 import Data.Char (isDigit, isLetter)
 import Data.Ix (inRange)
 import Data.List (group, nub, sort, tails)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Blocks
@@ -67,23 +67,71 @@ import Dfreview.Markdown.Blocks
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, htmlTextOf, isHiddenChar, markdownPath, renderedPath, shownChars, shownFile, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
-import Dfreview.Text (lineRange)
-import Text.HTML.TagSoup (Tag (..), canonicalizeTags, innerText, isTagCloseName, parseTags)
+import Dfreview.Text (lineRange, oneLine)
+import Text.HTML.TagSoup (ParseOptions (..), Tag (..), canonicalizeTags, innerText, isTagCloseName, isTagOpenName, parseOptions, parseTagsOptions)
 
--- | A link a reader can follow, which is a Markdown link, an autolink or a
--- bare address ('links'), or an image that a text embeds ('images'). An
--- address inside code is neither.
+-- | A link a reader can follow, which is a Markdown link, an autolink, a
+-- bare address or a link in HTML ('links'), or an image that a text embeds
+-- ('images'). An address that Markdown shows as code is neither.
 data Link = Link {linkUrl :: Text, linkLabel :: Text, linkLine :: Int}
   deriving stock (Eq, Show)
 
 -- | Every followable link, in document order, with the line it starts on.
+-- GitHub shows a link in HTML as one too, and links no bare address inside an
+-- HTML block.
 links :: Text -> [Link]
-links text = [linkTo url node | node <- followable (parse text), LINK url _ <- [typeOf node]]
+links = linksIn . pure . parse
+
+-- | The links of nodes that follow each other, and of the nodes under them.
+linksIn :: [Node] -> [Link]
+linksIn nodes = concat (zipWith linksAt nodes (drop 1 (tails nodes)))
+
+-- | The links that start at a node, given the nodes after it, in which the
+-- label of a link in inline HTML stands. The inside of an image has none.
+linksAt :: Node -> [Node] -> [Link]
+linksAt node after = case typeOf node of
+  IMAGE _ _ -> []
+  LINK url _ -> linkTo url node : inside
+  HTML_BLOCK _ -> htmlLinks node
+  HTML_INLINE _ -> map labelled (htmlLinks node)
+  _ -> inside
+  where
+    inside = linksIn (childrenOf node)
+    labelled link = link{linkLabel = T.strip (inlineText (takeWhile (not . endsLink) after))}
+    -- a browser ends an open link where the next one starts
+    endsLink = any (\tag -> isTagCloseName "a" tag || isTagOpenName "a" tag) . tagsOf
+
+-- | The links in the HTML of a node.
+htmlLinks :: Node -> [Link]
+htmlLinks node =
+  [ Link{linkUrl = url, linkLabel = textUpTo "a" inside, linkLine = line}
+  | (line, TagOpen "a" attributes : inside) <- tagsOnLines node
+  , Just url <- [attributeOf "href" attributes]
+  ]
 
 -- | Every image in Markdown, in document order, with its alternative text as
 -- the label and the line it starts on. One in HTML is left out.
 images :: Text -> [Link]
 images text = [linkTo url node | node <- everyNode (parse text), IMAGE url _ <- [typeOf node]]
+
+-- | The value of an attribute, without the blanks around it.
+attributeOf :: Text -> [(Text, Text)] -> Maybe Text
+attributeOf name = fmap T.strip . lookup name
+
+-- | The tags of the HTML of a node, from each of them to the last, with the
+-- line of the whole text on which the first of them starts.
+tagsOnLines :: Node -> [(Int, [Tag Text])]
+tagsOnLines node = [(lineOf node + row - 1, tags) | TagPosition row _ : tags <- tails (tagsOf node)]
+
+-- | The tags of the HTML of a node, their names in lower case, each after its
+-- place there. A node that is no HTML has none.
+tagsOf :: Node -> [Tag Text]
+tagsOf = foldMap (canonicalizeTags . parseTagsOptions parseOptions{optTagPosition = True}) . htmlTextOf
+
+-- | What tags show before the next closing tag of this name, on one line, as a
+-- reader sees it.
+textUpTo :: Text -> [Tag Text] -> Text
+textUpTo name = oneLine . innerText . takeWhile (not . isTagCloseName name)
 
 -- | The link or the image that a node is, with this address.
 linkTo :: Text -> Node -> Link
@@ -92,13 +140,6 @@ linkTo url node = Link{linkUrl = url, linkLabel = T.strip (inlineText (childrenO
 -- | The line of a text on which one of its links starts.
 lineOfLink :: Text -> Link -> Text
 lineOfLink text link = fromMaybe "" (lineRange (linkLine link) (linkLine link) text)
-
--- | The nodes a reader can follow: everything but the inside of an image.
-followable :: Node -> [Node]
-followable node = case typeOf node of
-  IMAGE _ _ -> []
-  LINK _ _ -> node : concatMap followable (childrenOf node)
-  _ -> concatMap followable (childrenOf node)
 
 -- | An address, a word or a sentence without the full stops, commas,
 -- colons, semicolons, question marks, exclamation marks and marks of
@@ -135,7 +176,7 @@ htmlNames :: Node -> [Text]
 htmlNames root = headingTexts <> anchors
   where
     headingTexts =
-      [ innerText (takeWhile (not . isTagCloseName name) inside)
+      [ textUpTo name inside
       | (TagOpen name _ : inside) <- tails tags
       , name `elem` headingTags
       ]
@@ -145,7 +186,7 @@ htmlNames root = headingTexts <> anchors
       , (attribute, value) <- attributes
       , attribute == "id" || attribute == "name"
       ]
-    tags = concatMap (canonicalizeTags . parseTags) (mapMaybe htmlTextOf (everyNode root))
+    tags = concatMap tagsOf (everyNode root)
 
 -- | The tags of a heading in HTML.
 headingTags :: [Text]

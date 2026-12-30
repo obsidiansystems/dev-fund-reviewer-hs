@@ -9,7 +9,7 @@ module Dfreview.Marks.Command
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, regexI)
-import Dfreview.Text (cut, linesOf)
+import Dfreview.Text (cut, linesOf, oneLine)
 
 -- | One @\/wrong@ mark: the line it names, and why.
 data Mark = Mark
@@ -29,7 +29,7 @@ parseMark body = do
   where
     reasonOf first rest = trim (T.intercalate " " (first : filter (not . isQuoted) rest))
     isQuoted line = T.isPrefixOf ">" (T.stripStart line)
-    trim = cut 1000 . T.unwords . T.words
+    trim = cut 1000 . oneLine
 
 -- | A line id in lower case, a criterion label in upper case.
 normalTarget :: Text -> Text

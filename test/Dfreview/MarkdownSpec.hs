@@ -21,6 +21,28 @@ spec = do
     it "leaves out an address inside a code span, a code block or an image" $
       map linkUrl (links sampleLinks)
         `shouldBe` ["https://a.example/x", "https://b.example/y", "https://c.example/z"]
+    it "finds a link in HTML, in a block and inside a sentence, with the text it shows, on its line" $
+      links "<p>See https://a.example/one and\n<a href=\"https://a.example/two?a=1&amp;b=2\">the <b>second</b> page</a>.</p>\n\nThen <A HREF=' https://a.example/three '>the *third*</A> and [four](https://a.example/four).\n"
+        `shouldBe` [ Link "https://a.example/two?a=1&b=2" "the second page" 2
+                   , Link "https://a.example/three" "the third" 4
+                   , Link "https://a.example/four" "four" 4
+                   ]
+    it "gives the text of a link in HTML on one line, also where the HTML breaks it" $
+      links "<p>The <a href=\"https://a.example/one\">letter of\n  support</a></p>\n"
+        `shouldBe` [Link "https://a.example/one" "letter of support" 1]
+    it "leaves out an HTML tag without an address, and a link that a comment or code holds" $
+      links "<a name=\"one\">one</a>\n\n<!-- <a href=\"https://a.example/two\">two</a> -->\n\n`<a href=\"https://a.example/three\">three</a>`\n"
+        `shouldBe` []
+    it "takes no link from the text of a picture" $
+      links "![see [the notes](https://a.example/notes)](https://a.example/p.png)" `shouldBe` []
+    it "finds a link in HTML in a list and in a table, with no quotes, over two lines and never closed" $
+      links "- <a href=https://a.example/one>one</a>\n- <a\n  href=\"https://a.example/two\">two</a>\n\n| A |\n|---|\n| <a href=\"https://a.example/three\">three |\n\n<a href=\"https://a.example/four\">four <a href=\"https://a.example/five\">five</a>\n"
+        `shouldBe` [ Link "https://a.example/one" "one" 1
+                   , Link "https://a.example/two" "two" 2
+                   , Link "https://a.example/three" "three" 7
+                   , Link "https://a.example/four" "four" 9
+                   , Link "https://a.example/five" "five" 9
+                   ]
 
   describe "images" $ do
     it "finds an image with its alternative text and its line, and no link" $

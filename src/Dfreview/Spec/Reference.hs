@@ -25,6 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, allCaptures, capture, captures, firstGroups, matches, regex, regexI, replaceAll)
+import Dfreview.Text (oneLine)
 import Text.Read (readMaybe)
 
 -- | The PRs an issue names: the @#N@ of its title first, then every
@@ -210,7 +211,7 @@ titleFrom rest = T.strip (unlead named)
 -- | A text as titles are compared: in small letters, with every run of
 -- other characters than letters and digits as one blank.
 norm :: Text -> Text
-norm = T.unwords . T.words . T.map (\c -> if isAsciiLower c || isDigit c then c else ' ') . T.toLower . Md.plain
+norm = oneLine . T.map (\c -> if isAsciiLower c || isDigit c then c else ' ') . T.toLower . Md.plain
 
 -- | Whether two titles name the same thing: they are the same, or the
 -- shorter, of at least six characters, stands in the longer as whole words.

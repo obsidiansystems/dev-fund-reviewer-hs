@@ -89,6 +89,8 @@ spec = do
     let plain = T.replace "We delivered milestone 2 of the grant." "We worked on the grant." (T.replace "the acceptance criteria" "the points we set" oneLinkReport)
     it "takes a comment long enough to be a report, with a delivery word and one link, also beside one that leads to no web page" $
       map commentLooksLikeReport [oneLinkReport, oneLinkReport <> "See [docs/guide.md](docs/guide.md)."] `shouldBe` [True, True]
+    it "takes a report that is written in HTML, with its one link there" $
+      commentLooksLikeReport ("<p>" <> T.replace "https://github.com/acme/sdk/tree/v1.2.0" "<a href=\"https://github.com/acme/sdk/tree/v1.2.0\">v1.2.0</a>" oneLinkReport <> "</p>") `shouldBe` True
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
     it "takes a comment from 301 characters on" $ do

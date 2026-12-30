@@ -5,7 +5,7 @@ module Dfreview.TextSpec (spec) where
 
 import Control.Exception (toException)
 import Control.Monad (forM_)
-import Dfreview.Text (cutMiddle, failureLine, isFence, joinedLines, more, squashedLines, upTo)
+import Dfreview.Text (cutMiddle, failureLine, isFence, joinedLines, more, oneLine, squashedLines, upTo)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -25,6 +25,10 @@ spec = do
   describe "squashedLines" $
     it "makes one space of a run of white space, and leaves out a line that holds nothing else" $
       squashedLines " a \t b\n\n \xa0\nc\r\n" `shouldBe` "a b\nc"
+
+  describe "oneLine" $
+    it "puts a text on one line, with one blank between its words and none around them" $
+      oneLine " a \t b\n\n \xa0\nc\r\n" `shouldBe` "a b c"
 
   describe "cutMiddle" $
     it "puts an ellipsis in place of the middle of a text that is too long, and leaves any other whole" $
