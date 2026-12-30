@@ -22,7 +22,7 @@ module Dfreview.Spec.Sections
   ) where
 
 import Control.Applicative ((<|>))
-import Data.List (findIndex, mapAccumR)
+import Data.List (elemIndex, findIndex, mapAccumR)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
@@ -153,7 +153,7 @@ rowSections page =
   , let otherHeaders = [h | (i, h) <- zip [0 :: Int ..] (Md.tableHeader table), i /= at]
   , any (isJust . columnKind) otherHeaders
   , row <- Md.tableRows table
-  , Just [word, number, after] <- [captures rowLabel (fromMaybe "" (listToMaybe (drop at (Md.rowCells row))))]
+  , Just [word, number, after] <- [captures rowLabel (cellAt at row) <|> numberedApart table at row]
   , let list = namedAfter number after ("s" `T.isSuffixOf` T.toLower word)
   , let template =
           Section
@@ -167,6 +167,19 @@ rowSections page =
             }
   , made <- copies (maybe [number] (fromMaybe [] . severalNumbers) list) template
   ]
+
+-- | What 'rowLabel' gives for a row whose milestone has its number in a
+-- column of its own, under the header @#@: the word, the number, and what
+-- follows it, with the milestone's name after a colon.
+numberedApart :: Md.Table -> Int -> Md.Row -> Maybe [Text]
+numberedApart table at row = do
+  column <- elemIndex "#" (Md.tableHeader table)
+  [word, number, after] <- captures rowLabel (cellAt column row)
+  pure [word, number, after <> ": " <> cellAt at row]
+
+-- | The text of a row's cell, by its place; empty where the row is shorter.
+cellAt :: Int -> Md.Row -> Text
+cellAt at row = fromMaybe "" (listToMaybe (drop at (Md.rowCells row)))
 
 -- | "phase", "stage" or "tranche" where a section is written with that
 -- word in its heading, its bold line or its row; else nothing.
@@ -182,7 +195,7 @@ sectionWord page s = case fmap T.toLower found of
       table <- Map.lookup (sectionStart s) (pageTableLines page)
       at <- findIndex (matches milestoneColumn) (Md.tableHeader table)
       row <- listToMaybe [r | r <- Md.tableRows table, Md.rowLine r == sectionStart s]
-      let inRow = case captures rowLabel (fromMaybe "" (listToMaybe (drop at (Md.rowCells row)))) of
+      let inRow = case captures rowLabel (cellAt at row) of
             Just (word : _) | not (T.null word) -> Just word
             _ -> Nothing
           inHeader = fmap fst (firstGroups milestoneColumn (fromMaybe "" (listToMaybe (drop at (Md.tableHeader table)))))

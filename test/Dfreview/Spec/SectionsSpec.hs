@@ -36,6 +36,14 @@ spec = describe "Dfreview.Spec.Sections" $ do
                  , ("3", "Gamma", 12, OtherHeading)
                  ]
 
+  it "reads the number of a table's row from the column headed #, where the milestone column has none" $
+    map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionStyle s)) (sectionsOf "| # | Milestone | Deliverables |\n|---|---|---|\n| **M1** | Wallet | A wallet. |\n| M2 | Guide | A guide. |\n")
+      `shouldBe` [("1", "Wallet", 3, TableRow), ("2", "Guide", 4, TableRow)]
+
+  it "gives a row to each milestone of a range under #, and to the number in the milestone's own cell before one under #" $ do
+    let table = T.unlines ["| # | Milestone | Deliverables |", "|---|---|---|", "| 3-4 | App | An app. |", "| 9 | M5: Watch | A watch. |"]
+    map (\s -> (sectionNumber s, sectionTitle s)) (sectionsOf table) `shouldBe` [("3", "App"), ("4", "App"), ("5", "Watch")]
+
   it "ties the first of two headings with one number, unless the title says which" $ do
     let twice = "## Milestone 1: One\n\nText.\n\n## Milestone 1: Two\n\nText.\n"
     fmap (\f -> (sectionStart (foundSection f), foundMatched f)) (tied twice "Milestone 1") `shouldBe` Just (1, Number)
