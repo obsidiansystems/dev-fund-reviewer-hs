@@ -54,7 +54,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Provision" $ do
         `shouldBe` Left "provisioning reported no party id for bob"
 
   describe "localnetEnv" $
-    it "writes plain NAME=value lines with the parties, tokens, loopback endpoints and the name of the uploaded package" $
+    it "writes plain NAME=value lines with the parties, users, tokens, loopback endpoints and the name of the uploaded package" $
       case parseProvision printed of
         Left why -> expectationFailure (T.unpack why)
         Right provisioned -> do
@@ -65,6 +65,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Provision" $ do
           rows `shouldSatisfy` elem "LOCALNET_APP_PROVIDER_JSON_API_URL=http://localhost:3975"
           rows `shouldSatisfy` elem "LOCALNET_TOKEN_URL=http://localhost:3980/token"
           rows `shouldSatisfy` elem ("LOCALNET_ALICE_TOKEN=" <> jwt "alice")
+          rows `shouldSatisfy` elem "LOCALNET_ALICE_USER=alice"
           rows `shouldSatisfy` elem "LOCALNET_LICENSING_PACKAGE=#quickstart-licensing"
           -- nothing a shell would read as more than an assignment
           filter (not . T.isPrefixOf "#") rows `shouldSatisfy` all (T.all (`notElem` (" $`;&|<>()'\"" :: String)))

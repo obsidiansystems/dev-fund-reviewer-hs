@@ -57,17 +57,20 @@ adminUser :: Text
 adminUser = "ledger-api-user"
 
 -- | The users provisioning acts as, by the name its variables use: the
--- participants' admin, the three validator operators and the test wallets.
+-- participants' admin, the three validator operators and 'testUsers'.
 users :: [(Text, Text)]
 users =
   [ ("ADMIN", adminUser)
   , ("APP_PROVIDER", "app-provider")
   , ("APP_USER", "app-user")
   , ("SV", "sv")
-  , ("ALICE", "alice")
-  , ("BOB", "bob")
-  , ("CAROL", "carol")
   ]
+    <> testUsers
+
+-- | The users of the test parties: Alice and Bob with a wallet, and Carol
+-- without one.
+testUsers :: [(Text, Text)]
+testUsers = [("ALICE", "alice"), ("BOB", "bob"), ("CAROL", "carol")]
 
 -- | The environment of the probe and provisioning containers: one token
 -- for each user, as @LN_JWT_\<NAME\>@.
@@ -111,13 +114,13 @@ plainId :: Text -> Bool
 plainId ident = not (T.null ident) && T.length ident <= 300 && T.all (\c -> isAlphaNum c || c `elem` ("_.:@+=-" :: String)) ident
 
 -- | The text of @localnet.env@ for a run on LocalNet: the endpoints as a
--- run sees them through its loopback forwarders, the party ids, the
--- tokens, where a client with client credentials fetches the admin's
--- token, and the name of the package that provisioning uploads. The
--- variables are @LOCALNET_*@ and the @CANTON_*@ names that the Rust SDK's
--- @canton_core::localnet@ reads. The lines are plain @NAME=value@, for a
--- shell (@set -a; . localnet.env@). The number sign of the package's name
--- starts no comment there, since it stands inside a word.
+-- run sees them through its loopback forwarders, the party ids, the users
+-- of the test parties, the tokens, where a client with client credentials
+-- fetches the admin's token, and the name of the package that provisioning
+-- uploads. The variables are @LOCALNET_*@ and the @CANTON_*@ names that the
+-- Rust SDK's @canton_core::localnet@ reads. The lines are plain
+-- @NAME=value@, for a shell (@set -a; . localnet.env@). The number sign of
+-- the package's name starts no comment there, since it stands inside a word.
 localnetEnv :: Text -> Provisioned -> Text
 localnetEnv version provisioned =
   T.unlines
@@ -162,10 +165,9 @@ variablesOf version provisioned = variables
            , ("LOCALNET_APP_PROVIDER_WALLET_TOKEN", jwt "app-provider")
            , ("LOCALNET_APP_USER_WALLET_TOKEN", jwt "app-user")
            , ("LOCALNET_SV_WALLET_TOKEN", jwt "sv")
-           , ("LOCALNET_ALICE_TOKEN", jwt "alice")
-           , ("LOCALNET_BOB_TOKEN", jwt "bob")
-           , ("LOCALNET_CAROL_TOKEN", jwt "carol")
-           , ("LOCALNET_ISSUER_URL", "http://localhost:3980")
+           ]
+        <> [("LOCALNET_" <> name <> suffix, value) | (name, user) <- testUsers, (suffix, value) <- [("_USER", user), ("_TOKEN", jwt user)]]
+        <> [ ("LOCALNET_ISSUER_URL", "http://localhost:3980")
            , ("LOCALNET_TOKEN_URL", "http://localhost:3980/token")
            , ("LOCALNET_CLIENT_ID", adminUser)
            , ("LOCALNET_CLIENT_SECRET", "unsafe")
