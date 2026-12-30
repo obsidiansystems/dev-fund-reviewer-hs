@@ -231,6 +231,12 @@ spec = do
       it "matches without case and accents" $
         sameOrg "Zürich Labs" "Zurich Labs" `shouldBe` True
 
+      it "matches the initials of a name of three words or more to it, and of no shorter one" $ do
+        sameOrg "FCS" "Finoa Consensus Services GmbH" `shouldBe` True
+        sameOrg "Finoa Consensus Services" "FCS" `shouldBe` True
+        sameOrg "FC" "Finoa Consensus Services" `shouldBe` False
+        sameOrg "DA" "Digital Asset" `shouldBe` False
+
       it "reads the parts of a name that names two organizations" $ do
         sameOrg "Obsidian Systems and FTP" "FTP" `shouldBe` True
         sameOrg "Denex / Cumberland" "Cumberland" `shouldBe` True
