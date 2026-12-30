@@ -3,9 +3,9 @@ module Dfreview.Spec.CriteriaSpec (spec) where
 import Control.Exception (evaluate)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Spec.Draft (append, draft, finish, points, wrap)
+import Dfreview.Spec.Draft (append, draft, finish, names, points, wrap)
 import Dfreview.Spec.Find (findSection)
-import Dfreview.Spec.Labels (isOutOfScope)
+import Dfreview.Spec.Labels (isField, isOutOfScope)
 import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections (layoutOf)
@@ -35,13 +35,21 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     fmap (map criterionId . readingItems) reading `shouldBe` Just ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
     fmap (map criterionId . readingGeneral) reading `shouldBe` Just ["A9"]
 
-  it "reads labelled bullets, joins nested bullets and drops short items" $ do
+  it "reads labelled bullets and joins nested bullets" $ do
     let criteria = criteriaOf headingStyle "1"
     map criterionId criteria `shouldBe` ["D1", "A1"]
     map criterionText criteria
       `shouldBe` [ "A wallet for the Canton Network.; It works on MainNet."
                  , "The wallet signs a transfer to another account.; It does so in under two seconds."
                  ]
+
+  it "takes an item of one short word for a criterion, but no number, no word for nothing and no name of a field" $ do
+    textsFor "### Milestone 1: Alpha\n\n**Deliverables:**\n\n- SDK\n- N/A\n- None\n- TBD\n- TBA\n- TBC\n- TODO\n- Vaults" "1" `shouldBe` Just ["SDK", "Vaults"]
+    let row field = "| " <> field <> " | 2 |\n"
+    textsFor ("### Milestone 1: Alpha\n\n| Deliverable | Month |\n|---|---|\n" <> foldMap row ["1.", "**Estimated Delivery**", "Focus", "Release notes"]) "1"
+      `shouldBe` Just ["Release notes"]
+    textsFor "### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A wallet for every user.\n\n## Acceptance Criteria\n\n- Audit\n- TBD\n- All code is published." "1"
+      `shouldBe` Just ["A wallet for every user.", "Audit", "All code is published."]
 
   it "keeps on a line of its own each point of a criterion that the milestone is not judged by, also one that wraps onto a second line" $ do
     let doc =
@@ -376,10 +384,20 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             ]
     outsideFor amended "1" `shouldBe` Just "The wallet is a web page now."
 
+  describe "isField" $
+    it "knows the name of a field, also with the word delivery or date after it, and no longer text that starts with one" $
+      filter isField ["Focus", "Estimated Delivery", "Due date", "Notes:", "Release notes", "SDK"]
+        `shouldBe` ["Focus", "Estimated Delivery", "Due date", "Notes:"]
+
   describe "isOutOfScope" $
     it "knows a label of what is out of scope, also with words after it, and no label of the scope and no name of a field" $
       filter isOutOfScope ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Scope", "Focus"]
         `shouldBe` ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals"]
+
+  describe "names" $
+    it "takes a text with a word of three letters in any script, and no number, no amount, no word for nothing and no field's name" $
+      filter names ["SDK", "Πορτοφόλι", "1.", "N/A", "300,000 CC", "None", "TBD", "", "Estimated Delivery"]
+        `shouldBe` ["SDK", "Πορτοφόλι"]
 
   describe "points" $
     it "gives a draft with nothing under it as its one point, and else its own words and each item nested under it, with the line that the item wraps onto" $ do
@@ -435,7 +453,6 @@ headingStyle =
     , "**Deliverables:**"
     , "- A wallet for the Canton Network."
     , "  - It works on MainNet."
-    , "- Tiny."
     , ""
     , "**Acceptance Criteria:**"
     , "- The wallet signs a transfer to another account."

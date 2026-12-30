@@ -18,18 +18,21 @@ module Dfreview.Spec.Draft
   , finish
   , points
   , kept
+  , names
   , numbered
   , firstOver
   , ranges
   , joinRanges
   ) where
 
+import Data.Char (isAlpha)
 import Data.List (sortOn)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
 import Dfreview.Markdown qualified as Md
+import Dfreview.Spec.Labels (isField)
 import Dfreview.Spec.Reference (norm)
 import Dfreview.Spec.Sentences (sentencesAt)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
@@ -172,12 +175,25 @@ points d = case draftParts d of
   [] -> [draftText d]
   parts -> map partText (reverse parts)
 
--- | The drafts that are criteria: one shorter than eight characters, or
--- one that only says the milestone's title again, is left out.
+-- | The drafts that are criteria: one that names nothing, or one that only
+-- says the milestone's title again, is left out.
 kept :: Maybe Text -> [Draft] -> [Draft]
-kept title = filter (\d -> T.length (draftText d) >= 8 && (T.null wanted || norm (draftText d) /= wanted))
+kept title = filter (criterion . draftText)
   where
     wanted = maybe "" norm title
+    criterion text = names text && (T.null wanted || norm text /= wanted)
+
+-- | Whether a text names something, in however few words (@Vaults@). A text
+-- without a word of three letters does not (@1.@, @N/A@), nor do a word for
+-- nothing and the name of a milestone's field (@Estimated Delivery@).
+names :: Text -> Bool
+names text = any named (T.split (not . isAlpha) (T.toLower text)) && not (isField text)
+  where
+    named word = T.length word >= 3 && word `notElem` wordsForNothing
+
+-- | The words that stand in an item's place where there is none, or none yet.
+wordsForNothing :: [Text]
+wordsForNothing = ["none", "tba", "tbc", "tbd", "todo"]
 
 -- | The criteria of some drafts: deliverables @D1@, @D2@, ... first, then
 -- acceptance criteria. The acceptance criteria are numbered on from the

@@ -35,5 +35,13 @@
   "cases": [
    "94ace9bc"
   ]
+ },
+ {
+  "reason": "A deliverable of one short word. The bot takes it for a criterion, here \"SDK\". The prototype's reader drops every item of fewer than eight characters.",
+  "cases": [
+   "f948ec8d",
+   "2e7235a2",
+   "afdea9c5"
+  ]
  }
 ]

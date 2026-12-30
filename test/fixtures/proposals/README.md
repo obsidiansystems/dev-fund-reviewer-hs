@@ -53,6 +53,6 @@ The test therefore compares two readers; it does not say what the right reading 
 |---|---|---|---|
 | The named files | 36 | 36 | 0 |
 | `cases-proposals.json` | 392 milestones | 392 | 0 |
-| `cases-bodies.json` | 123 bodies | 111 | 12 |
+| `cases-bodies.json` | 123 bodies | 108 | 15 |
 
-`docs/review-notes.md` says how the reader came to agree, and gives the reasons for the 12 in plain words.
+`docs/review-notes.md` says how the reader came to agree, and gives the reasons for the 15 in plain words.

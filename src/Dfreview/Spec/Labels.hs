@@ -27,6 +27,7 @@ module Dfreview.Spec.Labels
   , closing
   , isPrior
   , isOutOfScope
+  , isField
   , columnKind
   , describesRow
   ) where
@@ -128,6 +129,11 @@ isPrior = matches priorStart
 isOutOfScope :: Text -> Bool
 isOutOfScope = matches outOfScopeStart
 
+-- | Whether a text is the name of a milestone's field and nothing more,
+-- such as @Focus@ or @Estimated Delivery@.
+isField :: Text -> Bool
+isField = matches fieldAlone
+
 -- | Whether a table column holds criteria, by its header: deliverables,
 -- or acceptance criteria. A column of payments, amounts or dates holds
 -- none, whatever else its header says.
@@ -166,6 +172,9 @@ startingWith wanted = regexI ("^(?:" <> wanted <> ")\\b")
 
 closingLabel :: Regex
 closingLabel = startingWith (fieldWords <> "|" <> outOfScope <> "|" <> priorWork)
+
+fieldAlone :: Regex
+fieldAlone = regexI ("^(?:" <> fieldWords <> ")(?: delivery| date)?\\W*$")
 
 -- | The words that the name of a milestone's field starts with: a date, an
 -- amount, a description or the like. As a pattern, to be matched without
