@@ -1,7 +1,8 @@
 -- | The rules a verdict must pass before it is posted, and the rules for
 -- the wording of its sentence. Code looks at the standing of every claim
--- the verdict cites, and at the record of a run whose outcome it cites,
--- and decides whether those claims support it.
+-- the verdict cites, at the record of a run whose outcome it cites, and at
+-- whether the review read a delivery report, and decides whether those
+-- claims support it.
 module Dfreview.Verify.Verdicts (checkVerdict, checkSentence) where
 
 import Data.List (find)
@@ -12,15 +13,18 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isReportText, isRunLimit, reasonOf)
-import Dfreview.Types.Milestone (Criterion (..))
+import Dfreview.Types.Milestone (Context (contextDelivery), Criterion (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..))
 import Dfreview.Verify.Wording (checkSentence)
 
 -- | Whether the claims a verdict cites support it, or why not. The answer
 -- names the first rule that fails and tells the model what to do instead.
-checkVerdict :: [Criterion] -> [RunRecord] -> Map Text VerifiedClaim -> ItemVerdict -> Either Text ()
-checkVerdict criteria runs accepted verdict
+-- Nothing is Not met without a delivery report, since nobody has then said
+-- what was delivered.
+checkVerdict :: [Criterion] -> Facts -> Map Text VerifiedClaim -> ItemVerdict -> Either Text ()
+checkVerdict criteria Facts{factsContext = context, factsRuns = runs} accepted verdict
   | not (any ((== verdictItem verdict) . criterionId) criteria) = Left ("no criterion " <> verdictItem verdict)
   | null (verdictClaims verdict) = Left "a verdict needs at least one claim: cite the claims that show what you say"
   | not (null missing) = Left ("not claims code accepted: " <> T.intercalate ", " missing)
@@ -28,6 +32,9 @@ checkVerdict criteria runs accepted verdict
   where
     ownRule = case verdictVerdict verdict of
       Met -> checkMet cited
+      NotMet
+        | null (contextDelivery context) ->
+            Left "Not met needs a delivery report, and the review read none: give the item Can't verify, and say in its reason that no report was read"
       CannotVerify | not (any (isJust . reasonOf) cited) -> Left "Can't verify needs a NOT_VERIFIABLE claim saying why"
       _ -> Right ()
     cited = [asCited runs claim | ident <- verdictClaims verdict, Just claim <- [Map.lookup ident accepted]]

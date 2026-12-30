@@ -27,6 +27,7 @@ module Dfreview.Markdown
   , Outline (..)
   , outline
   , linesOutsideCode
+  , shownLines
   , codeSpans
   , codeBlocks
   , codeTexts
@@ -249,6 +250,10 @@ linesOutsideCode text = filter (not . inCode . fst) (zip [1 ..] (T.lines text))
   where
     inCode number = any (`inRange` number) ranges
     ranges = outlineCodeBlocks (outline text)
+
+-- | The lines of a text that a reader sees outside code, with their numbers.
+shownLines :: Text -> [(Int, Text)]
+shownLines = linesOutsideCode . visible
 
 -- | What a reader sees of a piece of Markdown, and the same with its
 -- inline code blanked ('Seen').

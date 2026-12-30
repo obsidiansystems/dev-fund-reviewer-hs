@@ -9,6 +9,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (GhError (..), newGitHub)
@@ -18,7 +19,7 @@ import Dfreview.Post.Recheck
 import Dfreview.StandIn (errorStarting)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..), notReached)
@@ -258,13 +259,28 @@ spec = do
         droppedAfter (GhStatus 503 "") (onCode (TextAtRef "acme/lib" "README.md" 1 2)) `shouldReturn` []
         droppedAfter (GhStatus 503 "") (scanClaim "3") `shouldReturn` []
 
-    it "turns a Not met that rests on a run that could show nothing into Can't verify" $ do
+    it "turns a Not met or a Partly met that rests on a run that could show nothing into Can't verify" $ do
       let known = withRun ""
-          stopped = known{factsRuns = [run{recordStatus = Unverified} | run <- factsRuns known]}
-          notMet = (verdict (Just Confirmed)){verdictVerdict = NotMet, verdictClaims = [claimId runResult]}
-      rechecked <- recheck (scanSources 3) stopped [criterion] (citing runResult){assessmentVerdicts = [notMet]}
-      recheckedDropped rechecked `shouldBe` []
-      map verdictVerdict (recheckedVerdicts rechecked) `shouldBe` [CannotVerify]
+          report =
+            ReportComment
+              { reportId = 0
+              , reportAuthor = "acme"
+              , reportCreatedAt = posixSecondsToUTCTime 0
+              , reportEditedAt = Nothing
+              , reportUrl = ""
+              , reportBody = "The widget is delivered."
+              }
+          stopped =
+            known
+              { factsContext = (factsContext known){contextDelivery = [report]}
+              , factsRuns = [run{recordStatus = Unverified} | run <- factsRuns known]
+              }
+          becomes kind = do
+            let held = (verdict (Just Confirmed)){verdictVerdict = kind, verdictClaims = [claimId runResult]}
+            rechecked <- recheck (scanSources 3) stopped [criterion] (citing runResult){assessmentVerdicts = [held]}
+            pure (recheckedDropped rechecked, map verdictVerdict (recheckedVerdicts rechecked))
+      becomes NotMet `shouldReturn` ([], [CannotVerify])
+      becomes Partly `shouldReturn` ([], [CannotVerify])
 
     it "drops lines of a log whose bytes do not have the digest the test host signed" $
       withSystemTempDirectory "dfreview-recheck" $ \dir -> do

@@ -5,7 +5,7 @@
 -- LocalNet and run's folder it made, also when a step fails or throws. The
 -- stand-in answers in the forms of Docker, Squid and LocalNet's probe and
 -- provisioning scripts, unless a rule of the example says otherwise.
-module Dfreview.Sandbox.SessionSpec (spec, cantonWas, planned, sessionIn, standIn) where
+module Dfreview.Sandbox.SessionSpec (spec, cantonWas, cargoStopped, planned, sessionIn, standIn) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
@@ -340,6 +340,24 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), composeUp (answer 1 "no space left on device")] (own "repo-1" : runs)
       unstarted records `shouldBe` withoutLocalnet why <> [("repo-1-localnet", "not run: its LocalNet 0.9.3 could not be used: " <> why <> "; a rerun of repo-1, whose tests needed a running service")]
 
+    it "tests a workspace again, after the other runs and with or without a LocalNet, without the package that did not build, and once more without a second one while a place is left, but not once a test ran" $ \dir -> do
+      let stopping = [container "-repo-1-test" (answer 101 (cargoStopped "acme-cli")), container "-repo-1-rest-test" (answer 101 (cargoStopped "acme-core"))]
+          workspace = (planned "repo-1" Nothing){plannedMembers = ["acme-cli", "acme-core", "acme-ledger"]}
+          reruns places localnet = do
+            (records, _) <- sessionWith (\config -> config{sessionReruns = places}) dir stopping [workspace, planned "a1" localnet]
+            pure [(recordId record, snd (T.breakOnEnd "; " (recordDetail record))) | record <- drop 2 records]
+          first = ("repo-1-rest", "a rerun of repo-1, whose build stopped at acme-cli")
+          second = ("repo-1-rest-rest", "a rerun of repo-1-rest, whose build stopped at acme-core")
+      mapM (uncurry reruns) [(2, Nothing), (2, Just "0.9.3"), (1, Nothing)] `shouldReturn` [[first, second], [first, second], [first]]
+      (tested, _) <- session dir [container "-repo-1-test" (answer 101 (cargoFailed <> cargoStopped "acme-cli"))] [workspace]
+      map recordId tested `shouldBe` ["repo-1"]
+
+    it "runs a workspace once more on it when its tests lacked a node, also those of the rerun without a package that did not build" $ \dir -> do
+      let failing suffix printed = container suffix (answer 101 printed)
+          ids rules = map recordId . fst <$> session dir rules [(own "repo-1"){plannedMembers = ["acme-cli", "acme-core"]}]
+      ids [failing "-repo-1-test" cargoNeededNode] `shouldReturn` ["repo-1", "repo-1-localnet"]
+      ids [failing "-repo-1-test" (cargoStopped "acme-cli"), failing "-repo-1-rest-test" cargoNeededNode] `shouldReturn` ["repo-1", "repo-1-rest", "repo-1-rest-localnet"]
+
     it "starts no LocalNet for a rerun once the session has used up the CPU time of one review, and names the limit" $ \dir -> do
       used <- newIORef 500
       let busy = container "-repo-1-test" (modifyIORef' used (+ 240) >> answer 101 cargoNeededNode)
@@ -586,6 +604,7 @@ planned ident localnet =
     , plannedSources = ["source", "rust"]
     , plannedLocalnet = localnet
     , plannedRerun = Nothing
+    , plannedMembers = []
     , plannedSkip = Nothing
     }
 
@@ -873,6 +892,10 @@ cargoFailed =
     , "failures:"
     , "test result: FAILED. 0 passed; 1 failed; 0 ignored"
     ]
+
+-- | What phase 2 of a Rust run printed last when this package did not compile.
+cargoStopped :: Text -> Text
+cargoStopped package = "error: could not compile `" <> package <> "` (lib) due to 1 previous error\n"
 
 -- | What phase 2 of a Rust run printed when its three tests passed.
 cargoPassed :: Text

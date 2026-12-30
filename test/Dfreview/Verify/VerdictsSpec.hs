@@ -1,14 +1,18 @@
 -- | The verdict rules a consumer notices: what a Met may rest on, what a
--- Can't verify needs, and what a Partly met may not blame on the review.
+-- Can't verify needs, what a Partly met may not blame on the review, and
+-- that nothing is Not met when no delivery report was read.
 module Dfreview.Verify.VerdictsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Agent.Canned (facts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), ReportComment (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..))
 import Dfreview.Verify.Verdicts (checkSentence, checkVerdict)
 import Test.Hspec
 
@@ -16,13 +20,13 @@ spec :: Spec
 spec = do
   describe "checkVerdict" $ do
     it "refuses a criterion it does not know" $
-      checkVerdict criteria runs claims ((item Met [claimId observedClaim]){verdictItem = "D9"}) `shouldSatisfy` refused
+      checkVerdict criteria known claims ((item Met [claimId observedClaim]){verdictItem = "D9"}) `shouldSatisfy` refused
 
     it "refuses a verdict that cites no claim" $
       verdict Met [] `shouldBe` Left "a verdict needs at least one claim: cite the claims that show what you say"
 
     it "refuses a claim id that was not accepted" $
-      checkVerdict criteria runs claims (item Met [claimId observedClaim, "nope"]) `shouldSatisfy` refused
+      checkVerdict criteria known claims (item Met [claimId observedClaim, "nope"]) `shouldSatisfy` refused
 
     it "refuses a Met that rests only on the report" $
       verdict Met [reportClaim] `shouldSatisfy` refused
@@ -53,6 +57,12 @@ spec = do
 
     it "accepts a Partly met that also cites a claim with a location" $
       verdict Partly [notFoundClaim, observedClaim] `shouldBe` Right ()
+
+    it "refuses a Not met when the review read no delivery report, and takes the other verdicts then" $ do
+      let unreported kind cited = checkVerdict criteria facts claims (item kind (map claimId cited))
+      unreported NotMet [observedClaim]
+        `shouldBe` Left "Not met needs a delivery report, and the review read none: give the item Can't verify, and say in its reason that no report was read"
+      [unreported kind cited | (kind, cited) <- [(Met, [observedClaim]), (Partly, [observedClaim]), (CannotVerify, [notFoundClaim])]] `shouldBe` replicate 3 (Right ())
 
     it "refuses a Partly met that cites a reason the review could not run" $
       verdict Partly [runLimitClaim, observedClaim] `shouldSatisfy` refused
@@ -142,14 +152,14 @@ criteria :: [Criterion]
 criteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 1}]
 
 verdict :: Verdict -> [VerifiedClaim] -> Either Text ()
-verdict kind cited = checkVerdict criteria runs claims (item kind (map claimId cited))
+verdict kind cited = checkVerdict criteria known claims (item kind (map claimId cited))
 
 verdictWith :: Verdict -> [VerifiedClaim] -> Text -> Either Text ()
-verdictWith kind cited reason = checkVerdict criteria runs claims ((item kind (map claimId cited)){verdictReason = reason})
+verdictWith kind cited reason = checkVerdict criteria known claims ((item kind (map claimId cited)){verdictReason = reason})
 
 -- | A heads-up that cites these claims and says this of what was checked.
 headsUp :: [VerifiedClaim] -> Maybe Text -> Either Text ()
-headsUp cited checked = checkVerdict criteria runs claims ((item HeadsUp (map claimId cited)){verdictChecked = checked})
+headsUp cited checked = checkVerdict criteria known claims ((item HeadsUp (map claimId cited)){verdictChecked = checked})
 
 item :: Verdict -> [Text] -> ItemVerdict
 item kind ids =
@@ -183,6 +193,12 @@ claims =
         , localnetLacksClaim
         ]
     ]
+
+-- | What the review knew: a delivery report and the runs below.
+known :: Facts
+known = facts{factsContext = (factsContext facts){contextDelivery = [report]}, factsRuns = runs}
+  where
+    report = ReportComment{reportId = 0, reportAuthor = "acme", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = "The widget is delivered."}
 
 -- | The runs of the review: one it had to stop, one that passed, one that
 -- failed, and one that failed with no network.

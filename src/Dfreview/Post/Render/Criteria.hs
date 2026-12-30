@@ -20,13 +20,12 @@ import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (Source, numberedSources, sourceWords, sourcesEnd)
+import Dfreview.Post.Render.Sources (Source, lineOfProposal, numberedSources, sourceWords, sourcesEnd)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
-import Dfreview.Verify.Claims.Common (linesWords, proposalUrl)
 
 -- | The section, as lines. A criterion has no verdict when the AI review
 -- did not run or did not finish; the notices or the evidence section above
@@ -104,12 +103,7 @@ criterionTextLine issue spec rechecked criterion verdict = case verdict of
 -- | Where a reader finds the whole text of a criterion: the line of the
 -- proposal on which it starts. One read from the issue has no such page.
 criterionSources :: Spec -> Criterion -> [Source]
-criterionSources spec criterion =
-  [ (linesWords line line <> " of the proposal", Just (proposalUrl proposal (Just (line, line))))
-  | Just proposal <- [specProposal spec]
-  ]
-  where
-    line = criterionLine criterion
+criterionSources spec criterion = [lineOfProposal proposal (criterionLine criterion) | Just proposal <- [specProposal spec]]
 
 -- | A criterion that is not judged here, as an item of a list with each of
 -- its further lines nested under it, every one cut by itself.

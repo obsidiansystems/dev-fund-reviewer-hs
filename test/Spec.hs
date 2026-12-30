@@ -21,6 +21,7 @@ import Dfreview.Board.GitHub.AnswersSpec qualified
 import Dfreview.Board.GitHubSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
+import Dfreview.Checks.AmountsSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
 import Dfreview.Checks.CiSpec qualified
 import Dfreview.Checks.DeliveredSpec qualified
@@ -136,6 +137,7 @@ import Dfreview.Sandbox.Output.Reports.NodeTestSpec qualified
 import Dfreview.Sandbox.Output.ReportsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.Plan.CabalSpec qualified
+import Dfreview.Sandbox.Plan.CommonSpec qualified
 import Dfreview.Sandbox.Plan.DamlNeededSpec qualified
 import Dfreview.Sandbox.Plan.DamlPackagesSpec qualified
 import Dfreview.Sandbox.Plan.DamlScriptSpec qualified
@@ -162,6 +164,7 @@ import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.StepsSpec qualified
 import Dfreview.TextSpec qualified
+import Dfreview.TomlSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.FactsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
@@ -209,6 +212,7 @@ main = hspec $ do
   Dfreview.Board.GitHubSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
+  Dfreview.Checks.AmountsSpec.spec
   Dfreview.Checks.AttestationsSpec.spec
   Dfreview.Checks.CiSpec.spec
   Dfreview.Checks.DeliveredSpec.spec
@@ -324,6 +328,7 @@ main = hspec $ do
   Dfreview.Sandbox.Output.ReportsSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
   Dfreview.Sandbox.Plan.CabalSpec.spec
+  Dfreview.Sandbox.Plan.CommonSpec.spec
   Dfreview.Sandbox.Plan.DamlNeededSpec.spec
   Dfreview.Sandbox.Plan.DamlPackagesSpec.spec
   Dfreview.Sandbox.Plan.DamlScriptSpec.spec
@@ -350,6 +355,7 @@ main = hspec $ do
   Dfreview.StateSpec.spec
   Dfreview.StepsSpec.spec
   Dfreview.TextSpec.spec
+  Dfreview.TomlSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.FactsSpec.spec
   Dfreview.Trigger.HistorySpec.spec

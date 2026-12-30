@@ -76,6 +76,7 @@ library
     Dfreview.Agent.Wire
     Dfreview.AsOf
     Dfreview.Champion
+    Dfreview.Checks.Amounts
     Dfreview.Checks.Attestations
     Dfreview.Checks.Ci
     Dfreview.Checks.Delivered
@@ -379,6 +380,7 @@ test-suite spec
     Dfreview.Board.TestAnswers
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
+    Dfreview.Checks.AmountsSpec
     Dfreview.Checks.AttestationsSpec
     Dfreview.Checks.CiSpec
     Dfreview.Checks.DeliveredSpec
@@ -501,6 +503,7 @@ test-suite spec
     Dfreview.Sandbox.Output.ReportsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.Plan.CabalSpec
+    Dfreview.Sandbox.Plan.CommonSpec
     Dfreview.Sandbox.Plan.DamlNeededSpec
     Dfreview.Sandbox.Plan.DamlPackagesSpec
     Dfreview.Sandbox.Plan.DamlScriptSpec
@@ -529,6 +532,7 @@ test-suite spec
     Dfreview.StepsSpec
     Dfreview.TestPdf
     Dfreview.TextSpec
+    Dfreview.TomlSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.FactsSpec
     Dfreview.Trigger.HistorySpec

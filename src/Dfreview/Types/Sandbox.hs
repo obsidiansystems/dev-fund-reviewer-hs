@@ -167,6 +167,10 @@ data PlannedRun = PlannedRun
   -- ^ The Splice version of the LocalNet that phase 2 runs on, if any.
   , plannedRerun :: Maybe Rerun
   -- ^ Only a run that the review makes by itself has one.
+  , plannedMembers :: [Text]
+  -- ^ The packages of a Rust workspace that a rerun may leave out when they do
+  -- not build, by names that are safe in a command. Only a run that the review
+  -- makes by itself has them.
   , plannedSkip :: Maybe Text
   -- ^ Why the run is not started at all, if it is not: for example a
   -- project that needs a toolchain the test environment does not have.
