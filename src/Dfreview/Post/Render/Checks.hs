@@ -1,7 +1,8 @@
 -- | The @### Findings from the code checks@ section: the checks that did
 -- not pass, grouped by severity, each with its finding id; then the other
 -- checks in folds of their own, so the findings stay at the top. A fold
--- leaves out a check whose words an ask of the evidence check gives.
+-- leaves out a check whose words an ask of the evidence check gives, and says
+-- once, over its lines, what those that say that a link opens leave open.
 module Dfreview.Post.Render.Checks
   ( findingsSection
   , failedChecks
@@ -24,7 +25,7 @@ import Dfreview.Post.Render.Sources (Source, sourcesEnd)
 import Dfreview.Regex (matches)
 import Dfreview.Text (cut)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail, linkOpens)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
 import Dfreview.Types.Milestone (contextTargets)
 
@@ -59,7 +60,11 @@ findingsSection review = ["### " <> title, ""] <> maybe [] (\why -> [why, ""]) g
     undecided = listed (filter (not . checkAtGuess) unverified)
     folds = concatMap fold [guessedChecks review, undecided, listed passed]
     fold [] = []
-    fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
+    fold cs@(c : _) = folded (counted (checkGroup c) cs) (onLinks cs <> map line cs)
+    onLinks cs
+      | any ((== linkOpens) . checkDetail) cs =
+          ["`" <> linkOpens <> "` says only that the address answered: the check did not look at what the page shows.", ""]
+      | otherwise = []
     line check = "- `" <> findingId check <> "` " <> checkWords check
 
 -- | The checks that failed, which are the review's findings.

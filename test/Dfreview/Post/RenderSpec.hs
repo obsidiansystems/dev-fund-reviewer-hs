@@ -523,6 +523,15 @@ spec = do
       shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
       withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
 
+    it "says once, over the passed checks, that a check which says that a link opens did not look at the page, and says it only where one does" $ do
+      let page name = check Map.empty "MS-EVIDENCE" Pass ("https://docs.example.org/" <> name)
+          withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
+          note = "`link opens` says only that the address answered: the check did not look at what the page shows."
+          shown = withChecks [page "guide" "the page opens, but the review did not try out what runs there", page "faq" "link opens", page "api" "link opens"]
+      shown `shouldSatisfy` T.isInfixOf ("<details><summary>Passed checks (3)</summary>\n\n" <> note <> "\n\n- `")
+      T.count note shown `shouldBe` 1
+      withChecks [page "guide" "the page opens, but the review did not try out what runs there"] `shouldSatisfy` (not . T.isInfixOf "link opens")
+
     it "states the test counts of a run" $ do
       body `shouldSatisfy` T.isInfixOf "2 passed"
       body `shouldSatisfy` T.isInfixOf "1 failed"
