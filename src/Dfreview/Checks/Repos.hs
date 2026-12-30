@@ -33,6 +33,7 @@ import Dfreview.People.Org (sameOrg)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Spec.Reference (sameTitle)
 import Dfreview.Types.Milestone (IssueRef (..), Proposal (..), Spec (..))
+import Dfreview.Verify.Trust (repoOwner)
 
 -- | The organizations the ecosystem itself delivers through. A repository
 -- of one is upstream code, in most reports not the grantee's delivery.
@@ -130,6 +131,18 @@ linksFile = matches fileView . githubPath
 fileView :: Regex
 fileView = regex "^[^/]+/[^/]+/(?:blob|tree|raw|blame)/"
 
+-- | Whether links into a repository only quote it: they give one address in
+-- its code, and that one names lines of a file, as a report quotes another
+-- project's code.
+quotesOnly :: [Text] -> Bool
+quotesOnly intoRepo = case nubOrd (filter isCodeLink intoRepo) of
+  [link] -> matches linesOfFile link
+  _ -> False
+
+-- | What stands in an address that names lines of a file, as in @#L10-L20@.
+linesOfFile :: Regex
+linesOfFile = regex "#L\\d"
+
 -- | Whether a title names a repository by its own name, read as titles are
 -- compared ('sameTitle'): @Acme DevKit@ names @acme-labs/acme-devkit@. Only
 -- a name whose words a hyphen or an underscore joins counts, since a title
@@ -160,6 +173,10 @@ namedIn title repo = T.any (\c -> c == '-' || c == '_') name && sameTitle (Just 
 --    ('namedIn'). A link to its page alone is not enough: a report also
 --    links other parties' code as its evidence, and the proposal's text
 --    names such code too, so only the title's words count.
+--  * A report that links a repository's code once, by lines of a file
+--    ('quotesOnly'), quotes it. That repository then counts as not linked,
+--    unless the proposal or the issue names it, or its owner makes it the
+--    delivery or is the grant's organization.
 --  * When no linked repository is the delivery, a link to a site on GitHub
 --    Pages stands for the repository that publishes it ('pagesRepo'), when
 --    the owner or the issue's title ties that one to the grant in the same
@@ -181,21 +198,29 @@ deliveredRepos upstreams spec issue reportLinks grantees = case filter isDeliver
   [] -> filter (\repo -> ownerIn owners repo || named repo) published
   delivered -> delivered
   where
-    linked = codeRepos reportLinks
-    published = filter (not . isUpstream upstreams) (nubOrdOn T.toLower (mapMaybe pagesRepo reportLinks))
+    linked = filter (not . isQuoted) (codeRepos reportLinks)
+    upstream = isUpstream upstreams
+    published = filter (not . upstream) (nubOrdOn T.toLower (mapMaybe pagesRepo reportLinks))
     named = namedIn (issueRefTitle issue)
-    outsideUpstream = filter (not . isUpstream upstreams) linked
+    outsideUpstream = filter (not . upstream) linked
     proposal = maybe "" proposalText (specProposal spec)
+    proposed = inProposal proposal (issueRefBody issue)
     owners = grantees <> proposalOwners proposal
-    upstreamGrant = maybe False (\org -> any (sameOrg org) upstreams) (specOrganization spec)
+    -- whether the owner alone makes a repository the delivery
+    owned repo = ownerIn (if upstream repo then grantees else owners) repo
+    ofGrant login = maybe False (sameOrg login) (specOrganization spec)
+    upstreamGrant = any ofGrant upstreams
+    isQuoted repo =
+      quotesOnly (linksInto repo reportLinks)
+        && not (proposed repo || named repo || owned repo || ofGrant (repoOwner repo))
     isDelivered repo
-      | isUpstream upstreams repo =
-          inProposal proposal (issueRefBody issue) repo
-            || ownerIn grantees repo
+      | upstream repo =
+          proposed repo
+            || owned repo
             || linked == [repo]
             || (upstreamGrant && null outsideUpstream && (filesLinked || pinned))
       | otherwise =
-          ownerIn owners repo
+          owned repo
             || pinned
             || (outsideUpstream == [repo] && (filesLinked || named repo))
       where
