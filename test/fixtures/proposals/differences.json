@@ -43,5 +43,11 @@
    "2e7235a2",
    "afdea9c5"
   ]
+ },
+ {
+  "reason": "A list under another title. Where the labels of a milestone name acceptance criteria and no deliverable, the bot reads the lists under its other titles, here \"Maintenance covers:\", as the deliverables. The prototype's reader passes over them.",
+  "cases": [
+   "bitsafe-decentralization-manager/4"
+  ]
  }
 ]

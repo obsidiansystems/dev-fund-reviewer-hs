@@ -51,8 +51,8 @@ The test therefore compares two readers; it does not say what the right reading 
 
 | Fixtures | Cases | Agree | Listed in `differences.json` |
 |---|---|---|---|
-| The named files | 36 | 36 | 0 |
+| The named files | 36 | 35 | 1 |
 | `cases-proposals.json` | 392 milestones | 392 | 0 |
 | `cases-bodies.json` | 123 bodies | 108 | 15 |
 
-`docs/review-notes.md` says how the reader came to agree, and gives the reasons for the 15 in plain words.
+`docs/review-notes.md` says how the reader came to agree, and gives the reasons for the 16 in plain words.

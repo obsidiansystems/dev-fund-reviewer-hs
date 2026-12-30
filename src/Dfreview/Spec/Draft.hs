@@ -17,6 +17,7 @@ module Dfreview.Spec.Draft
   , wrap
   , finish
   , points
+  , draftLines
   , kept
   , names
   , numbered
@@ -28,6 +29,8 @@ module Dfreview.Spec.Draft
 import Data.Char (isAlpha)
 import Data.List (sortOn)
 import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
@@ -174,6 +177,10 @@ points :: Draft -> [Text]
 points d = case draftParts d of
   [] -> [draftText d]
   parts -> map partText (reverse parts)
+
+-- | Every line that some drafts take.
+draftLines :: [Draft] -> Set Int
+draftLines drafts = Set.fromList [n | d <- drafts, n <- [draftLine d .. draftEnd d]]
 
 -- | The drafts that are criteria: one that names nothing, or one that only
 -- says the milestone's title again, is left out.

@@ -39,7 +39,7 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 
 - **Open points that stand in other files.** A person still has to read the knowledge pack before it is used for any measured run (`knowledge/README.md`). The limits of a review other than the model's are provisional until measured ones replace them (`docs/design.md`, section 7). The model's price is to be read again when the milestone is filed (`config/prices.json`).
 - **Model credentials.** The prototype used workload identity federation and stored no API key. This version reads `ANTHROPIC_API_KEY` from the `dfreview-model` environment.
-- **The proposal reader agrees with the prototype's on 536 of 551 recorded cases** (`Spec.RealProposalsSpec`, `test/fixtures/proposals/`). `docs/review-notes.md` lists the 15 that differ. Still open in the reader:
+- **The proposal reader agrees with the prototype's on 535 of 551 recorded cases** (`Spec.RealProposalsSpec`, `test/fixtures/proposals/`). `docs/review-notes.md` lists the 16 that differ. Still open in the reader:
   - A link or an image written with a reference (`[text][name]`) keeps its brackets in a criterion's words, because each paragraph of criteria is read without the page's link definitions.
   - The loader (`Spec.loadSpec`) and the removal of hidden text (`Markdown.visible`) have not been compared with the prototype's case by case.
   - The sizes that the reader accepts are bounded only by GitHub's limit on an issue body and by the cap on a fetched file. A text of 32,000 lines takes about 2 s.

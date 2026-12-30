@@ -143,7 +143,7 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 
 Criteria are extracted from a section by one of three strategies in `sectionDrafts`:
 
-- **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list).
+- **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list). Where the labels name acceptance criteria and no deliverable, `withTitled` reads the lists under the section's other titles as the deliverables.
 - **`Dfreview.Spec.Bare`** — the plain-list fallback, used when `Walk` finds nothing.
 - **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table. The row's description, scope or details join its deliverable.
 

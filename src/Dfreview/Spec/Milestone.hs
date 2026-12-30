@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, regexI)
 import Dfreview.Spec.Criteria (bodyDrafts, outsideLists, sectionDrafts)
-import Dfreview.Spec.Draft (Draft (..), firstOver, kept, numbered, points, ranges)
+import Dfreview.Spec.Draft (Draft (..), draftLines, firstOver, kept, numbered, points, ranges)
 import Dfreview.Spec.Find (Found (..), Matched (..))
 import Dfreview.Spec.Leads (leadScopes)
 import Dfreview.Spec.Notes (NotJudged (..), capital, linesText, notJudgedNote, overNote)
@@ -203,7 +203,7 @@ milestoneReading page layout found
     outside = case nubOrd (outsideOf (sectionStart section + 1, sectionEnd section) <> outsideWide) of
       [] -> Nothing
       said -> Just (T.unwords (map snd said))
-    outsideOf = outsideLists page (Set.fromList [n | d <- drafts <> allShared, n <- [draftLine d .. draftEnd d]])
+    outsideOf = outsideLists page (draftLines (drafts <> allShared))
     outsideWide =
       [ paragraph
       | not replacement

@@ -78,7 +78,7 @@ The prototype's reader was run on three sets of texts, and its output is the exp
 
 | Texts | Cases | Agree | Differ, with a listed reason |
 |---|---|---|---|
-| Seven proposals among the prototype's fixtures, and two issue bodies | 36 | 36 | 0 |
+| Seven proposals among the prototype's fixtures, and two issue bodies | 36 | 35 | 1 |
 | Every proposal text that the prototype's own tests give its reader | 392 milestones | 392 | 0 |
 | Every issue body that those tests give it | 123 | 108 | 15 |
 
@@ -96,15 +96,16 @@ Before the rewrite, 160 of the 515 recorded cases differed. Adding rules one at 
 - **An issue body is read whole.** The first reader read only the body's section for the issue's milestone.
 - **The dependency gate now reads more of the proposal** (`Gates.Facts.sectionTextOf`, `Proposal.proposalParts`). The milestone's text is its section together with the lines of the proposal-wide acceptance section that it is judged by. So a pull request that is named only in such a line now counts as a dependency.
 
-### The fifteen cases that still differ
+### The sixteen cases that still differ
 
-`test/fixtures/proposals/differences.json` lists them in six groups. In four groups the bot follows what GitHub shows, and I think it is right. In one it reads what the prototype passes over. The last is a shortcoming of the bot.
+`test/fixtures/proposals/differences.json` lists them in seven groups. In four groups the bot follows what GitHub shows, and I think it is right. In two it reads what the prototype passes over. The last is a shortcoming of the bot.
 
 - **Raw HTML (8 cases).** The bot reads the words that GitHub shows for raw HTML, and never the tags. The prototype keeps the tags as words of the criterion, so `<p>Release notes</p>` is a criterion that starts with `<p>`.
 - **An image (1 case).** The bot leaves an image out of a criterion. The prototype keeps the image's alternative text.
 - **A link whose address holds brackets (1 case).** The prototype ends the address at the first closing bracket.
 - **A table row broken over two lines (1 case).** GitHub shows the second line as a row, and the bot reads it as one.
 - **A deliverable of one short word (3 cases).** The bot takes "SDK" in a table for a deliverable. The prototype drops every item of fewer than eight characters.
+- **A list under another title (1 case).** Milestone 4 of BitSafe's proposal lists its work under "Maintenance covers:", and none of its labels names deliverables. The bot reads that list as the deliverables. The prototype gives the acceptance criterion alone.
 - **A link written with a reference, `[text][name]` (1 case, a shortcoming).** The bot reads each paragraph of criteria on its own, without the link definitions of the rest of the page. The brackets therefore stay in the criterion's words. Nothing is lost, but the text reads badly.
 
 ### Not carried over, or not compared

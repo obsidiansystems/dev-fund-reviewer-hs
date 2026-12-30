@@ -1,12 +1,13 @@
 module Dfreview.Spec.CriteriaSpec (spec) where
 
 import Control.Exception (evaluate)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Spec.Draft (append, draft, finish, names, points, wrap)
+import Dfreview.Spec.Draft (append, draft, draftLines, finish, names, points, wrap)
 import Dfreview.Spec.Find (findSection)
 import Dfreview.Spec.Labels (isField, isOutOfScope)
-import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), milestoneReading, readingCriteria)
+import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), bodyReading, milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections (layoutOf)
 import Dfreview.Spec.Title (milestoneOf)
@@ -73,6 +74,21 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     map criterionId criteria `shouldBe` ["D1", "D2"]
     map criterionKind criteria `shouldBe` [Deliverable, Deliverable]
 
+  it "reads the lists under other titles as deliverables where no label names any, but no payment, nothing out of scope, no words after a title and no list before the first one" $ do
+    let titled = "### Milestone 1: Alpha\n\nA library for vaults.\n\n- **Scope:** a library for every team\n\n**Team:** Acme and two partners\n\n**Contracts Library:**\n\n- A vault with two owners\n\n**Payment:**\n\n- Half of it on delivery\n\n**Out of scope:**\n\n- A mobile app for the vault\n\n**Security:**\n\n- An audit of the vault\n\n**Acceptance Criteria:**\n\n- The library passes its tests"
+    map criterionId (criteriaOf titled "1") `shouldBe` ["D1", "D2", "A1"]
+    textsFor titled "1" `shouldBe` Just ["A vault with two owners", "An audit of the vault", "The library passes its tests"]
+    textsFor (titled <> "\n\n**Deliverables:**\n\n- A release of the library") "1"
+      `shouldBe` Just ["A release of the library", "The library passes its tests"]
+
+  it "takes a heading and a table for such a title too, and reads no item twice" $ do
+    textsFor "### Milestone 1: Alpha\n\n#### Contracts library\n\n- A vault with two owners\n\n#### Acceptance criteria\n\n- The library passes its tests" "1"
+      `shouldBe` Just ["A vault with two owners", "The library passes its tests"]
+    textsFor "### Milestone 1: Upkeep\n\n| Field | Details |\n|---|---|\n| Team | Acme |\n\nTwo people work on it for a year. This covers:\n\n- Security patches within 7 days\n\n**Acceptance Criteria.** The repository stays green." "1"
+      `shouldBe` Just ["Security patches within 7 days", "The repository stays green."]
+    textsFor "### Milestone 1: Pages\n\n- **Definition of done:** the pull requests are merged.\n\n**Pull requests submitted for:**\n\n- The layout of each page" "1"
+      `shouldBe` Just ["the pull requests are merged.", "The layout of each page"]
+
   it "takes no item that says what is out of scope for a deliverable" $
     [textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A vault with two owners\n- **" <> label <> ":** a mobile app for the vault") "1" | label <- ["Out of scope", "Out-of-scope", "Not in scope", "Non-goals", "Non goals", "Explicit non-goals"]]
       `shouldBe` replicate 6 (Just ["A vault with two owners"])
@@ -85,6 +101,26 @@ spec = describe "Dfreview.Spec.Criteria" $ do
                  , Just ["A vault with two owners", "A guide for every user"]
                  , Just ["A vault with two owners; Out of scope: a mobile app", "A guide for every user"]
                  ]
+
+  it "makes no deliverable of a list under another title in an issue's body, which may hold the evidence of a delivery, and without labels reads the list of its milestone alone" $ do
+    let bodyTexts = map criterionText . readingCriteria . bodyReading . pageOf
+    bodyTexts "Milestone 2 is delivered.\n\n### Acceptance criteria\n\n- The wallet signs a transfer\n\n### Evidence\n\n- Demo: https://acme.example/demo\n\n### How to verify\n\n1. Clone the repository\n2. Run the tests"
+      `shouldBe` ["The wallet signs a transfer"]
+    bodyTexts "### Milestone 1: Alpha\n\n- A vault with two owners\n\n### Background\n\n- An earlier grant paid for the design" `shouldBe` ["A vault with two owners"]
+
+  it "makes no deliverable of a list under a heading of risks or the like, also when the list has a title of its own or follows a table" $
+    [ textsFor ("### Milestone 1: Alpha\n\n#### Contracts library\n\n- A vault with two owners\n\n#### Risks\n\n" <> title <> "\n\n- The standard may change\n\n#### Acceptance criteria\n\n- The library passes its tests") "1"
+    | title <- ["**Technical:**", "| Risk | Owner |\n|---|---|\n| A new standard | The team |"]
+    ]
+      `shouldBe` replicate 2 (Just ["A vault with two owners", "The library passes its tests"])
+
+  it "reads the list under a title after acceptance criteria that are a paragraph" $
+    textsFor "### Milestone 1: Upkeep\n\n**Acceptance Criteria:**\n\nThe repository stays green.\n\n**Maintenance covers:**\n\n- Security patches within 7 days" "1"
+      `shouldBe` Just ["Security patches within 7 days", "The repository stays green."]
+
+  it "takes bold words without a colon for such a title too" $
+    textsFor "### Milestone 1: Alpha\n\n**Contracts Library**\n\n- A vault with two owners\n\n**Acceptance Criteria**\n\n- The library passes its tests" "1"
+      `shouldBe` Just ["A vault with two owners", "The library passes its tests"]
 
   it "joins the description, the scope or the details of a table's row to its deliverable, also two of them, and makes no criterion of one in a table of payments" $ do
     let release header = "| Milestone; Deadline | Deliverable | Requested Funding (CC) | " <> header <> " |\n|---|---|---|---|\n| 1.1; Approval + 3 months | Localnet initial release | 1,000,000 | Command line utility and API |"
@@ -393,6 +429,11 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     it "knows a label of what is out of scope, also with words after it, and no label of the scope and no name of a field" $
       filter isOutOfScope ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Scope", "Focus"]
         `shouldBe` ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals"]
+
+  describe "draftLines" $
+    it "gives each line that a draft takes, with those of the items nested under it" $
+      draftLines [append "; " "Token flows" 4 (draft Acceptance "A demo shows:" 2), draft Deliverable "A web page" 7]
+        `shouldBe` Set.fromList [2, 3, 4, 7]
 
   describe "names" $
     it "takes a text with a word of three letters in any script, and no number, no amount, no word for nothing and no field's name" $
