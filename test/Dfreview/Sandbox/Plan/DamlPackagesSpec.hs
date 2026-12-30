@@ -95,6 +95,13 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
       besideApp [("demo/daml.yaml", "source: daml\n" <> takes ["../build/app.dar"])] `shouldBe` Right [lacksDar]
       map fst <$> besideApp [("lib/daml.yaml", takes ["../vendor/a/.daml/dist/a.dar"]), ("vendor/a/daml.yaml", "source: daml\n")] `shouldBe` Right ["vendor/a", "lib"]
 
+    it "names the package that has the name and the version of a DAR that is not there, in place of a step that may fetch it" $ do
+      let beside yaml = unbuildable (needing [] [("app/daml.yaml", yaml), ("demo/daml.yaml", takes ["../build/app-1.0.0.dar"])]) ["app"]
+          lacking why = Right [("demo", " takes build/app-1.0.0.dar" <> notHeld <> why)]
+      beside "name: app\nversion: 1.0.0\n"
+        `shouldBe` lacking "; app builds a DAR of that name, and the review runs no step that copies it, so the review neither built nor tested the code that needs it"
+      map beside ["name: app\nversion: 1.1.0\n", "name: app\n"] `shouldBe` replicate 2 (lacking (fetchWords "build/app-1.0.0.dar"))
+
     it "gives the first reason alone when it can build none of the wanted packages, and no package of a Daml project in the root" $ do
       unbuildable (needing [] [app, demo, tests]) ["demo/tests"] `shouldBe` Left (snd lacksDar)
       unbuildable (needing [] [("multi-package.yaml", ""), demo]) ["demo"] `shouldBe` Right []

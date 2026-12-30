@@ -144,19 +144,23 @@ unbuildable files wanted
 
 -- | Why a package does not build together with these, in words that follow its
 -- name: it takes a DAR that the repository does not hold and that none of them
--- builds.
+-- builds. When a package that the review read has the name and the version of
+-- that DAR, the words name it.
 darNotHeld :: ProjectFiles -> [FilePath] -> FilePath -> Maybe Text
 darNotHeld files packages package = notHeld <$> find (not . builtHere) (darsNotHeld files [package])
   where
     builtHere dar = any (`builds` dar) packages
     notHeld dar
       | elsewhere dar = taken <> ", which comes from a package that the review does not build"
+      | Just folder <- lookup (T.pack (takeFileName dar)) madeIn =
+          notAtCommit taken <> "; " <> T.pack folder <> " builds a DAR of that name, and the review runs no step that copies it" <> untested
       | otherwise = notAtCommit taken <> fetchWords name
       where
         taken = " takes " <> name
         name = T.pack dar
     -- another package of the repository builds it, such as one past a cap
     elsewhere = isJust . builderOf files
+    madeIn = [(built, folder) | (folder, built) <- namedIn ownDar files (packagesRead files)]
 
 -- | The DARs that these packages take and that the repository does not hold,
 -- which are all of them when GitHub did not list its paths.
@@ -234,6 +238,14 @@ notAtCommit need = need <> ", which the repository does not hold at the delivere
 -- it writes them.
 darsOf :: Text -> [Text]
 darsOf yaml = [dar | dar <- dependenciesOf yaml, ".dar" `T.isSuffixOf` dar, not (matches remoteDar dar)]
+
+-- | The file name of the DAR that a package builds: the name and the version
+-- in its @daml.yaml@.
+ownDar :: Text -> [Text]
+ownDar yaml =
+  [ name <> "-" <> version <> ".dar"
+  | Just [String name, String version] <- [traverse (`KeyMap.lookup` fieldsOf yaml) ["name", "version"]]
+  ]
 
 -- | The dependencies that a package's @daml.yaml@ lists, as it writes them.
 -- One that is written with the id of its main package is given by its @value@,
