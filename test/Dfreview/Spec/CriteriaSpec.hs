@@ -5,6 +5,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Spec.Draft (append, draft, finish, points, wrap)
 import Dfreview.Spec.Find (findSection)
+import Dfreview.Spec.Labels (isOutOfScope)
 import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections (layoutOf)
@@ -63,6 +64,19 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     let criteria = criteriaOf unlabelled "1"
     map criterionId criteria `shouldBe` ["D1", "D2"]
     map criterionKind criteria `shouldBe` [Deliverable, Deliverable]
+
+  it "takes no item that says what is out of scope for a deliverable" $
+    [textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A vault with two owners\n- **" <> label <> ":** a mobile app for the vault") "1" | label <- ["Out of scope", "Out-of-scope", "Not in scope", "Non-goals", "Non goals", "Explicit non-goals"]]
+      `shouldBe` replicate 6 (Just ["A vault with two owners"])
+
+  it "goes on with a list after an item of what is out of scope, leaves out what is nested under that item, and keeps such words nested under a deliverable as part of it" $
+    [ textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A vault with two owners\n" <> excluded <> "\n- A guide for every user") "1"
+    | excluded <- ["- **Out of scope:** a mobile app", "- **Out of scope:**\n  - a mobile app", "  - **Out of scope:** a mobile app"]
+    ]
+      `shouldBe` [ Just ["A vault with two owners", "A guide for every user"]
+                 , Just ["A vault with two owners", "A guide for every user"]
+                 , Just ["A vault with two owners; Out of scope: a mobile app", "A guide for every user"]
+                 ]
 
   it "joins the description, the scope or the details of a table's row to its deliverable, also two of them, and makes no criterion of one in a table of payments" $ do
     let release header = "| Milestone; Deadline | Deliverable | Requested Funding (CC) | " <> header <> " |\n|---|---|---|---|\n| 1.1; Approval + 3 months | Localnet initial release | 1,000,000 | Command line utility and API |"
@@ -361,6 +375,11 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , "- **Deliverables:** A web wallet for every user."
             ]
     outsideFor amended "1" `shouldBe` Just "The wallet is a web page now."
+
+  describe "isOutOfScope" $
+    it "knows a label of what is out of scope, also with words after it, and no label of the scope and no name of a field" $
+      filter isOutOfScope ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Scope", "Focus"]
+        `shouldBe` ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals"]
 
   describe "points" $
     it "gives a draft with nothing under it as its one point, and else its own words and each item nested under it, with the line that the item wraps onto" $ do

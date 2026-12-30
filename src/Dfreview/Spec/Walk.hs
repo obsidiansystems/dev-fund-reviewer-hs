@@ -16,10 +16,11 @@
 -- (@**Payment:**@) or a rule ends the part and opens none. Any other label
 -- on a line of its own ends the part too, except right under a criteria
 -- label, where it only introduces the list (@We ship these:@). A list item
--- that is a label of work done before the proposal is an item of the open
--- part. It ends the part only when it stands further out than the part's
--- list or, right after a criteria label that is a list item, than the
--- column where that item's text starts.
+-- that is a label of work done before the proposal, or of what is out of
+-- scope, is an item of the open part, and the second gives no criterion. It
+-- ends the part only when it stands further out than the part's list or,
+-- right after a criteria label that is a list item, than the column where
+-- that item's text starts.
 module Dfreview.Spec.Walk
   ( walk
   , Source
@@ -36,7 +37,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Spec.Draft (Draft (..), append, draft, finish, proseDrafts, wrap)
-import Dfreview.Spec.Labels (Label (..), closes, isLabel, isPrior, kindOf, labelOf)
+import Dfreview.Spec.Labels (Label (..), closes, isLabel, isOutOfScope, isPrior, kindOf, labelOf)
 import Dfreview.Spec.Page (Item (..), Line (..), Page, classify, leadOf, lineAt)
 import Dfreview.Spec.Tables (tableDrafts)
 import Dfreview.Types.Milestone (CriterionKind (..))
@@ -97,7 +98,9 @@ walk source from to base skip = settled (go from start)
         , walkOwn = Nothing
         , walkText = Nothing
         }
-    settled w = map finish (reverse (mapMaybe (`IntMap.lookup` walkDrafts w) (walkOut w)))
+    settled w = filter (not . leftOut) (map finish (reverse (mapMaybe (`IntMap.lookup` walkDrafts w) (walkOut w))))
+    -- an item of what is out of scope is left out with all that is nested under it
+    leftOut d = maybe False (isOutOfScope . labelName) (labelOf True (draftRaw d))
 
     go n w
       | n > to = endBlock w
@@ -137,8 +140,11 @@ walk source from to base skip = settled (go from start)
       , null (walkProse w)
       , null (walkPara w) =
           w
-      -- "- **Already shipped:** ..." inside a list is an item, as new work can follow it
-      | Just item <- bullet, isPrior name, itemIndent item >= fromMaybe 0 (walkIndent w <|> fmap fst (walkOwn w)) = plainLine n raw bullet w
+      -- "- **Already shipped:** ..." and "- **Out of scope:** ..." inside a list are items, as new work can follow them
+      | Just item <- bullet
+      , isPrior name || isOutOfScope name
+      , itemIndent item >= fromMaybe 0 (walkIndent w <|> fmap fst (walkOwn w)) =
+          plainLine n raw bullet w
       -- "- **Payment:**", or a bold line that is no list item, ends the list
       | closes name || isNothing bullet =
           let mode = if closes name then Nothing else base

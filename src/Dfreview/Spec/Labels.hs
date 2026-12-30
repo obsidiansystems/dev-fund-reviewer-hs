@@ -11,11 +11,13 @@
 -- A /criteria label/ (\"Deliverables\", \"Acceptance criteria\",
 -- \"Verification\") opens a list of criteria of its kind ('kindOf'). A
 -- /closing label/ says when the work is due, what it costs, what it is
--- about or, with a colon, what was done before the proposal ('closing'):
--- it yields no criterion, and it closes whichever list of criteria was
--- open. The one exception is work done before the proposal as an item of a
--- list that a criteria label or heading opened: it stays an item. Any
--- other label with a colon is the title of a part (@**API Endpoints:**@).
+-- about, what is out of scope or, with a colon, what was done before the
+-- proposal ('closing'): it yields no criterion, and it closes whichever
+-- list of criteria was open. In a list that a criteria label or heading
+-- opened, two of them close nothing: an item of work done before the
+-- proposal stays an item, and an item of what is out of scope is left out.
+-- Any other label with a colon is the title of a part
+-- (@**API Endpoints:**@).
 module Dfreview.Spec.Labels
   ( Label (..)
   , labelOf
@@ -24,6 +26,7 @@ module Dfreview.Spec.Labels
   , closes
   , closing
   , isPrior
+  , isOutOfScope
   , columnKind
   , describesRow
   ) where
@@ -102,8 +105,8 @@ kindOf name
   | otherwise = Nothing
 
 -- | Whether a label or a heading closes a list of criteria: it names a
--- date, an amount, a description or the like, or work done before the
--- proposal.
+-- date, an amount, a description or the like, what is out of scope, or work
+-- done before the proposal.
 closes :: Text -> Bool
 closes = matches closingLabel
 
@@ -120,6 +123,10 @@ closing label = closes name && (labelColon label || not (isPrior name))
 -- | Whether a label or a heading is one of work done before the proposal.
 isPrior :: Text -> Bool
 isPrior = matches priorStart
+
+-- | Whether a label or a heading says what is out of scope.
+isOutOfScope :: Text -> Bool
+isOutOfScope = matches outOfScopeStart
 
 -- | Whether a table column holds criteria, by its header: deliverables,
 -- or acceptance criteria. A column of payments, amounts or dates holds
@@ -153,14 +160,25 @@ acceptanceLabel =
         <> "|kpis?|targets?(?! date))\\b"
     )
 
+-- | The pattern of a name that starts with the words of a given pattern.
+startingWith :: Text -> Regex
+startingWith wanted = regexI ("^(?:" <> wanted <> ")\\b")
+
 closingLabel :: Regex
-closingLabel =
-  regexI
-    ( "^(?:estimated|hard deadline|deadline|target date|due|focus|timeline|duration|payment|funding"
-        <> "|amount|budget|effort|description|notes?|status|repo|repository|release|dependencies|risks?|"
-        <> priorWork
-        <> ")\\b"
-    )
+closingLabel = startingWith (fieldWords <> "|" <> outOfScope <> "|" <> priorWork)
+
+-- | The words that the name of a milestone's field starts with: a date, an
+-- amount, a description or the like. As a pattern, to be matched without
+-- case.
+fieldWords :: Text
+fieldWords =
+  "estimated|hard deadline|deadline|target date|due|focus|timeline|duration|payment|funding"
+    <> "|amount|budget|effort|description|notes?|status|repo|repository|release|dependencies|risks?"
+
+-- | The words that say what the work leaves out (@Out of scope@,
+-- @Explicit non-goals@). As a pattern, to be matched without case.
+outOfScope :: Text
+outOfScope = "out[- ]of[- ]scope|not in scope|(?:explicit )?non[- ]goals?"
 
 -- | The words that say a list is of work done before the proposal
 -- (@Already shipped@, @Prior work@). As a pattern, to be matched without
@@ -188,7 +206,11 @@ boldLabel = regex "^\\*\\*([^*]{2,60}?)(:?)\\*\\*(:?)\\s*(.*)$"
 
 -- | Whether a name starts with the words of 'priorWork'.
 priorStart :: Regex
-priorStart = regexI ("^(?:" <> priorWork <> ")\\b")
+priorStart = startingWith priorWork
+
+-- | Whether a name starts with the words of 'outOfScope'.
+outOfScopeStart :: Regex
+outOfScopeStart = startingWith outOfScope
 
 -- | 'boldLabel' for bold words of any length that start with 'priorWork',
 -- with a colon inside the marks or after them.
