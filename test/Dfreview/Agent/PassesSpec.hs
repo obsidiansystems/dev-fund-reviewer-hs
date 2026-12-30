@@ -241,8 +241,7 @@ spec = do
         `shouldSatisfy` T.isInfixOf "\nItems to map: D1, A1, A2, A3.\nThe criteria come from the approved proposal.\nStart with "
 
     it "names the day of the delivery report, by which the instructions tell what was delivered in time" $ do
-      let reported = facts{factsContext = (factsContext facts){contextDelivery = [reportComment 1 "delivered"]}, factsRuns = [runRecord]}
-          state = (stateWith standing){agentFacts = reported}
+      let state = (stateWith standing){agentFacts = reported{factsRuns = [runRecord]}}
       map (T.takeWhile (/= '\n')) ([firstMessage reported [], investigateFirst Nothing Nothing reported, refuteFirst [] state] <> maybeToList (runsFirst [] state))
         `shouldBe` replicate 4 "Milestone issue #7, with a delivery report of 2026-01-05:"
 
@@ -408,7 +407,7 @@ spec = do
       Map.lookup "D1" (agentVerdicts state) `shouldBe` Just (draft "D1" Met)
 
     it "lets the first pass set an item's verdict again" $ do
-      state <- callSetVerdict investigateTools (stateWith standing) (revised [claimId observed])
+      state <- callSetVerdict investigateTools (stateWith standing){agentFacts = reported} (revised [claimId observed])
       fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just NotMet
 
     it "refuses in the runs pass a verdict change that cites no run" $ do
@@ -419,7 +418,7 @@ spec = do
     it "refuse a Not met on a run that could show nothing, so the verdict before it stands, and accept one on a run that failed" $
       forM_ [setVerdictTool False, setVerdictTool True, reviseVerdictTool] $ \tool ->
         forM_ [(Unverified, Met), (Fail, NotMet)] $ \(status, stands) -> do
-          let known = facts{factsRuns = [runRecord{recordStatus = status}]}
+          let known = reported{factsRuns = [runRecord{recordStatus = status}]}
           state <- callVerdictTool tool (stateWith standing){agentFacts = known} (revised [claimId runResult])
           fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just stands
 
@@ -718,6 +717,10 @@ facts =
     , factsRuns = []
     , factsThirdParties = ThirdParties [] [] []
     }
+
+-- | The same facts with a delivery report.
+reported :: Facts
+reported = facts{factsContext = (factsContext facts){contextDelivery = [reportComment 1 "delivered"]}}
 
 milestone :: Milestone.Spec
 milestone =

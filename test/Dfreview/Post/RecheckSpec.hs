@@ -258,11 +258,11 @@ spec = do
         droppedAfter (GhStatus 503 "") (onCode (TextAtRef "acme/lib" "README.md" 1 2)) `shouldReturn` []
         droppedAfter (GhStatus 503 "") (scanClaim "3") `shouldReturn` []
 
-    it "turns a Not met that rests on a run that could show nothing into Can't verify" $ do
+    it "turns a Partly met that rests on a run that could show nothing into Can't verify" $ do
       let known = withRun ""
           stopped = known{factsRuns = [run{recordStatus = Unverified} | run <- factsRuns known]}
-          notMet = (verdict (Just Confirmed)){verdictVerdict = NotMet, verdictClaims = [claimId runResult]}
-      rechecked <- recheck (scanSources 3) stopped [criterion] (citing runResult){assessmentVerdicts = [notMet]}
+          partly = (verdict (Just Confirmed)){verdictVerdict = Partly, verdictClaims = [claimId runResult]}
+      rechecked <- recheck (scanSources 3) stopped [criterion] (citing runResult){assessmentVerdicts = [partly]}
       recheckedDropped rechecked `shouldBe` []
       map verdictVerdict (recheckedVerdicts rechecked) `shouldBe` [CannotVerify]
 
