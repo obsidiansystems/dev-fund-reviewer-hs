@@ -14,9 +14,9 @@ The passes that judge the criteria read every file in `knowledge/canton/` as par
 
 ## How it was made
 
-Each file was researched by an AI assistant from official sources only (docs.canton.network, the Canton and Splice repositories, docs.sync.global, the Fund's repository and the CIPs), with the source of every statement in square brackets: in its paragraph, list or table, or in the block right after it. What a file says of its own scope, and its guidance on how to check a claim, which follows from those statements, cite none. No test here checks that a new statement has a source. A second AI pass opened each cited source and corrected or removed what it could not confirm. A person still has to read the pack before it is used for any measured run.
+Each file was researched by an AI assistant from official sources only (mostly docs.canton.network, the Canton and Splice repositories, docs.sync.global, the Fund's repository and the CIPs), with the source of every statement in square brackets: in its paragraph, list or table, or in the block right after it. What a file says of its own scope, and its guidance on how to check a claim, which follows from those statements, cite none. No test here checks that a new statement has a source. A second AI pass opened each cited source and corrected or removed what it could not confirm. A person still has to read the pack before it is used for any measured run.
 
-Then the pack was cut to the agent's scope: traffic, rewards and Featured App activity are out of scope, and usage numbers (users, transactions, traffic) are listed for a person, not assessed. Examples from FTP's own milestones were removed, and so were the faults found on the milestones the bot was developed on and the names of their deliveries.
+Then the pack was cut to the agent's scope: traffic, rewards and Featured App activity are out of scope, and usage numbers (users, transactions, traffic) are listed for a person, not assessed. Examples from FTP's own milestones were removed. The playbook still names faults that reviewers found on milestones the bot was developed on, each with the number of its issue.
 
 ## Issues the playbook was built from
 

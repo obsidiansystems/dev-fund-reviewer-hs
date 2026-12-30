@@ -6,7 +6,7 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 
 ## Order of work
 
-1. Phase A, the requirements of Milestone 1 that are missing. Nothing else matters if these are not done.
+1. Phase A, the requirements of Milestone 1 that were missing. Nothing else matters if these are not done.
 2. Phase B, the first runs against real systems. These have begun in a test repository, on a test machine and on Obsidian's test host (see Status), and they find more defects than any further reading.
 3. Phase C, protections the prototype had. C1 to C4 should be done before the Security SIG reads `docs/threat-model.md`.
 4. Phase D, measurement and reporting. The Milestone 1 measurement does not need D1. The rest is wanted before Milestone 3.
@@ -28,7 +28,7 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 - **C1:** done (`Trigger.History`), with simpler counts than the prototype's: every dispatched run of the day counts against the limit on all issues, and, when an issue's own run count is rebuilt, every run of the issue that the daily pass did not start.
 - **C2:** done. The plan's `start.json` already named the bot's commit, but nothing set it. The Nix build now tells each program its commit, and the host takes only plans of its own.
 - **C3:** done with the `tar` and `zlib` libraries (`Workspace.Archive`), with a limit on the number of entries as well.
-- **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
+- **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with a letter outside ASCII is refused, other than in a name between backquotes, so no table of look-alike letters is needed.
 - **C9:** done (`Host.Queue.Store`).
 - **C4:** done. The writer is the package in `writer/`: 21 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
 - **C7:** the limits on a session's total CPU time and download volume are done (`Sandbox.Session.Usage`). Both are read before each step, and nothing more starts once one is reached. Of the session's logs, only the proxy's are kept on its disk.

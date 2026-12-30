@@ -173,7 +173,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 | The bot passed over a line with a link between two lines that it cited, and called the item bare of evidence | 274 | The lines between count too |
 | A report that links only the project's GitHub Pages site had no delivered repository | 388 | The repository that publishes the site is taken |
 | The bot read only the newest hundred entries of GitHub's record of pushes, and took a commit seven weeks older than the report | 388 | The record is read back to the report, up to a thousand entries |
-| An item that asks for a flow on LocalNet was met from its code alone | 388 | It needed a run, a log or an update ID that shows the flow there. Since the last round only an item that asks that something happened needs one, and a command is judged by its code |
+| An item that asks for a flow on LocalNet was met from its code alone | 388 | It needed a run, a log or an update ID that shows the flow there. Since the last round an item needs such proof when it asks that something happened, works or passes, and a command is judged by its code |
 | A reason said that a step did not run, and not that it was the review that did not run it | 274, 388 | Each pass is told to say who did not run it |
 | Go tests were counted by package | 274 | Each test prints a line and is counted |
 | Two tests failed only in the review's own image, whose basic tools were one program that goes by its name | 388 | After these runs each tool was made a program of its own |
@@ -221,7 +221,7 @@ In nine of the twelve the evidence check found something missing that stops a no
 
 ## What stays open
 
-- **Steps on a node without a log.** The evidence check asks for a log or a CI run when the report describes such steps, and stops the review without one. Issues 538, 539 and 555 were accepted without it. Question 9 to the committee covers this.
+- **Steps on a node without a log.** The evidence check asks for proof that such steps ran, such as a log, a CI run or update IDs, when the criteria name them, and stops the review without it. Issues 538, 539 and 555 were accepted without it. Question 9 to the committee covers this.
 - **Who uses a product.** The review does not judge whether an account belongs to an outside team. Since the last round an item on use by a named project or team is judged all the same, by that party's own repository, pull requests and pages and by the comments that other accounts posted before the report, each at its word, and the reason says that the review did not check who owns the account. A comment alone supports no `Met`. Numbers of users stay `Can't verify`, unless the report's own number is below the one asked for.
 - **Live services, devices and scripts of a page.** Since the last round the page of a live service can show that it is there. How it behaves, what needs a device and what a page shows by a script stay with the reviewer, and the comment names what is missing to check them.
 - **Pages of the team.** In these rounds a page that the team controls was only the team's word, and that alone supported no `Met`. On 221 the reviewers opened two such pages and accepted the milestone, while no item that rests on such a page could read `Met` in the comment. Since the last round the model can cite a page that is itself what an item asks for as words that the bot read there on the day of the review (`DELIVERED_PAGE`), and that can support `Met`.

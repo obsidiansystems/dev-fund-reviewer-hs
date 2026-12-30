@@ -5,7 +5,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Gates
 
 1. **Champion's endorsement.** No label or field records it. Default (`Gates.Champion.decide`, first rule that applies): the gate passes when the champion moved the item into an endorsed column (Ready for Vote or later), or when the champion commented after the delivery report was posted or last edited, with more than a command such as `/verify`. The gate does not judge what that comment says, so an objection passes it too. It flags an item that reached those columns through someone else's move, and an item with no sign of the champion. The result is unknown when no champion is known or there is no delivery report. A board move counts even if it came before the report's last edit, but a comment must come after it. Should a move made before the report's last edit count? If endorsement should be a label or a command instead, which one?
-2. **Unmerged dependencies.** Default (`config/gates.yml`, `Gates.Deps`): the gate flags an unmerged proposal PR; any open PR that changes the proposal's file; a prior milestone the criteria name that shows no sign of acceptance (an accepted label, or closed); an open GitHub "blocked by" link; and an unmerged PR that the criteria, or the report's lines about merging, depend on, but for a closed one when only the report has such lines and each of them calls it closed. The prototype flagged only open PRs that change this milestone's section; this version flags any open PR that changes the file. Anything to add or drop, and is the wider amendment rule acceptable?
+2. **Unmerged dependencies.** Default (`config/gates.yml`, `Gates.Deps`): the gate flags an unmerged proposal PR; any open PR that changes the proposal's file; a prior milestone that the milestone's section of the proposal or its issue names and that shows no sign of acceptance (an accepted label, or closed); an open GitHub "blocked by" link; and an unmerged PR that the criteria, or the report's lines about merging, depend on, but for a closed one when only the report has such lines and each of them calls it closed. The prototype flagged only open PRs that change this milestone's section; this version flags any open PR that changes the file. Anything to add or drop, and is the wider amendment rule acceptable?
 3. **Open vote.** Default (`Gates.Vote`): the gate reads the vote app's comments and labels. It flags an open vote, a last vote that failed, a vote opened before the delivery report was posted or last edited, an open label on the proposal PR, and labels that disagree with the vote app's comments. It changes nothing on the board. Should an open vote change anything else?
 
 ## Board
@@ -58,7 +58,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Milestone issues opened by hand
 
-25. **The proposal PR an issue names.** For Foundation reviewers. When a milestone issue names a proposal PR, the bot reads the criteria from the milestone's section of that PR's merged proposal, found by the milestone number in the issue's title (`Spec.loadSpec`). An issue opened by hand can name another grant's PR whose proposal has a milestone with the same number. Default: the number alone is enough. Should the bot also require a name to match, and if so, the milestone's name or the grant's?
+25. **The proposal PR an issue names.** For Foundation reviewers. When a milestone issue names a proposal PR, the bot reads the criteria from the milestone's section of that PR's merged proposal, found by the milestone's number and name in the issue's title (`Spec.loadSpec`). An issue opened by hand can name another grant's PR whose proposal has a milestone with the same number. Default: the number alone is enough. Should the bot also require a name to match, and if so, the milestone's name or the grant's?
 
 ## Example runs
 
@@ -79,3 +79,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Monthly reports
 
 30. **Monthly maintenance reports.** The proposal says that the bot runs on every new delivery report. Default (`Kind.isMilestoneIssue`): a report starts a review on an issue that has the label `milestone-tracking` or names a milestone in its title. The monthly reports of the maintenance grants have neither, so only a listed reviewer or the champion can start one there. They are 28 of the 109 past deliveries in `eval/labels.json`. Should they start a review too?
+
+## Facts on the chain
+
+31. **A Scan that the jobs can reach.** Delivery reports cite update IDs on MainNet. Default (`DFREVIEW_SCAN_URL`, not set): without the address of a Scan, the bot reports each of these IDs as not verified, and an item that rests on one is Can't verify. The Scan of MainNet that we tried answers only addresses that its operator has let in, and the machines of GitHub Actions share addresses that change. Can the Foundation name a Scan of MainNet that the bot's jobs may call?
