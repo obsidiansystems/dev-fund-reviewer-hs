@@ -19,8 +19,8 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), failedDetail)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (describeError, ghGetUntil)
-import Dfreview.Text (firstWithin, mentioned, more, plural, upTo)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Text (firstWithin, more, plural, upTo)
+import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Context (..), Target (..))
 
 -- | One check run GitHub lists for a commit.
@@ -88,9 +88,9 @@ runPages = 10
 -- failed: a run that was not read could have failed. The sentence says how
 -- many were not read. It counts checks by name, one as not passing when any
 -- of its runs did not pass, since a nightly job has a run for each night, and
--- names those that did not fail too, as many as the comment has room for
--- ('failedDetail'). The runs of Dependabot are named apart, after what the
--- others decide.
+-- names those that did not fail too: eight at most, and only as many as the
+-- comment has room for. The runs of Dependabot are named apart, after what
+-- the others decide.
 decideCi :: Rules -> Target -> CheckRuns -> Check
 decideCi rules target CheckRuns{ciRuns = runs, ciTotal = total} =
   (check rules "MS-CI" status subject (detail <> "." <> apart))
@@ -110,37 +110,28 @@ decideCi rules target CheckRuns{ciRuns = runs, ciTotal = total} =
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
     unread = total - length runs
-    status
-      | not (null failures) = Fail
-      | null successes || unread > 0 = Unverified
-      | otherwise = Pass
-    detail
+    (status, detail)
       | not (null failures) =
-          firstWithin
-            (failedDetail target - 1 - T.length apart)
-            [ notPassing <> ". These did not fail: " <> upTo n more (map runText others)
-            | not (null others)
-            , n <- othersNamed
-            ]
-            notPassing
-      | total == 0 = "GitHub lists no check run at " <> short
+          (Fail, naming (failedDetail target) notPassing ". These did not fail: " (map runText others))
+      | total == 0 = (Unverified, "GitHub lists no check run at " <> short)
       | null completed =
-          "the " <> projectCi <> " has no completed check run" <> notRead
+          (Unverified, "the " <> projectCi <> " has no completed check run" <> notRead)
       | null successes =
-          "The "
-            <> projectCi
-            <> " has no check run that passed"
-            <> notRead
-            <> ": "
-            <> described checks
+          (Unverified, inFold ("The " <> projectCi <> " has no check run that passed") (map runText checks))
       | otherwise =
-          "the "
-            <> projectCi
-            <> " has "
-            <> completedChecks
-            <> notRead
-            <> ": "
-            <> described checks
+          (whenPassed, inFold ("the " <> projectCi <> " has " <> completedChecks <> allPassed) (map named checks))
+    -- a success that all the checks share is said once, before their names
+    (allPassed, named)
+      | length checks > 1, length successes == length completed = (", all with success", nameOf)
+      | otherwise = ("", runText)
+    inFold start = naming foldedDetail (start <> notRead) ": "
+    -- a line and as many names as it has room for, where the comment shows
+    -- this many characters and a verdict's source adds the subject to them
+    naming shown line lead names =
+      firstWithin
+        (shown - T.length (apart <> " (" <> subject <> ")"))
+        [line <> lead <> upTo n more names | not (null names), n <- mostNamed]
+        line
     failedNames = upTo 4 more (map runText failedChecks)
     failedChecks = checksOf failures
     others = filter ((`notElem` map nameOf failedChecks) . nameOf) checks
@@ -157,14 +148,14 @@ decideCi rules target CheckRuns{ciRuns = runs, ciTotal = total} =
         <> notRead
         <> ": "
         <> failedNames
-    notRead
-      | unread > 0 = " (" <> plural unread "more run" <> " not read)"
-      | otherwise = ""
+    -- a run that was not read could have failed
+    (whenPassed, notRead)
+      | unread > 0 = (Unverified, " (" <> plural unread "more run" <> " not read)")
+      | otherwise = (Pass, "")
 
--- | How many of the checks that did not fail the line on a failed one may
--- name, the most first.
-othersNamed :: [Int]
-othersNamed = [8, 7 .. 1]
+-- | How many checks the line may name, the most first.
+mostNamed :: [Int]
+mostNamed = [8, 7 .. 1]
 
 withConclusion :: CheckRun -> Maybe (CheckRun, Text)
 withConclusion run = case ciRunConclusion run of
@@ -179,11 +170,6 @@ isUpdate = (== "Dependabot") . ciRunName
 -- | The sentence on a check that decides nothing, with a space before it.
 notCounted :: (CheckRun, Text) -> Text
 notCounted run = " " <> runText run <> " is not counted, since it updates dependencies and does not test the delivered code."
-
--- | These checks as one sentence names them: the first eight, and how many
--- more.
-described :: [(CheckRun, Text)] -> Text
-described = mentioned . map runText
 
 -- | A check as a sentence names it, as @build (failure)@.
 runText :: (CheckRun, Text) -> Text

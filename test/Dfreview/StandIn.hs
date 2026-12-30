@@ -46,6 +46,7 @@ import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub (..))
 import Dfreview.Http (Http (..))
 import Dfreview.State (withState)
+import Dfreview.Text (showText)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
@@ -94,7 +95,7 @@ pagesFrom :: Text -> [Value] -> Call -> (Value, Maybe Text)
 pagesFrom first answers call = fromMaybe (Null, Nothing) (lookup (callPath call) pages)
   where
     pages = zip paths (zip answers (map Just (drop 1 paths) <> [Nothing]))
-    paths = take (length answers) (first : [first <> "&page=" <> T.pack (show page) | page <- [2 :: Int ..]])
+    paths = take (length answers) (first : [first <> "&page=" <> showText page | page <- [2 :: Int ..]])
 
 -- | A client that answers each request with the bytes the function gives for
 -- the requests before it and the request.
