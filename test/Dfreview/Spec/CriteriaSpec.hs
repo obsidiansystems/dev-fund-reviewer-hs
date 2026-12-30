@@ -102,6 +102,13 @@ spec = describe "Dfreview.Spec.Criteria" $ do
                  , Just ["A vault with two owners; Out of scope: a mobile app", "A guide for every user"]
                  ]
 
+  it "leaves out an item that says what the milestone depends on, and reads the deliverables after it" $ do
+    textsFor "### Milestone 1: Alpha\n\n**Deliverables:**\n\n1. **Depends on:** the audit of the standard\n2. A vault with two owners\n\n**Acceptance criteria:**\n\n- The vault passes its tests" "1"
+      `shouldBe` Just ["A vault with two owners", "The vault passes its tests"]
+    -- also in a list under no label
+    textsFor "### Milestone 1: Alpha\n\n1. **Depends on:** the audit of the standard\n2. A vault with two owners" "1"
+      `shouldBe` Just ["A vault with two owners"]
+
   it "makes no deliverable of a list under another title in an issue's body, which may hold the evidence of a delivery, and without labels reads the list of its milestone alone" $ do
     let bodyTexts = map criterionText . readingCriteria . bodyReading . pageOf
     bodyTexts "Milestone 2 is delivered.\n\n### Acceptance criteria\n\n- The wallet signs a transfer\n\n### Evidence\n\n- Demo: https://acme.example/demo\n\n### How to verify\n\n1. Clone the repository\n2. Run the tests"
@@ -491,9 +498,9 @@ spec = describe "Dfreview.Spec.Criteria" $ do
         `shouldBe` ["Focus", "Estimated Delivery", "Due date", "Notes:"]
 
   describe "isOutOfScope" $
-    it "knows a label of what is out of scope, also with words after it, and no label of the scope and no name of a field" $
-      filter isOutOfScope ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Scope", "Focus"]
-        `shouldBe` ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals"]
+    it "knows a label of what is out of scope or of what the work depends on, also with words after it, and no label of the scope and no name of a field" $
+      filter isOutOfScope ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Depends on", "Scope", "Focus"]
+        `shouldBe` ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Depends on"]
 
   describe "draftLines" $
     it "gives each line that a draft takes, with those of the items nested under it" $

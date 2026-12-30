@@ -15,9 +15,9 @@
 -- proposal ('closing'): it yields no criterion, and it closes whichever
 -- list of criteria was open. In a list that a criteria label or heading
 -- opened, two of them close nothing: an item of work done before the
--- proposal stays an item, and an item of what is out of scope is left out.
--- Any other label with a colon is the title of a part
--- (@**API Endpoints:**@).
+-- proposal stays an item, and an item of what is out of scope, or of what
+-- the work depends on, is left out. Any other label with a colon is the
+-- title of a part (@**API Endpoints:**@).
 module Dfreview.Spec.Labels
   ( Label (..)
   , labelOf
@@ -125,7 +125,8 @@ closing label = closes name && (labelColon label || not (isPrior name))
 isPrior :: Text -> Bool
 isPrior = matches priorStart
 
--- | Whether a label or a heading says what is out of scope.
+-- | Whether a label or a heading says what is out of scope, or what the
+-- work depends on.
 isOutOfScope :: Text -> Bool
 isOutOfScope = matches outOfScopeStart
 
@@ -185,9 +186,10 @@ fieldWords =
     <> "|amount|budget|effort|description|notes?|status|repo|repository|release|dependencies|risks?"
 
 -- | The words that say what the work leaves out (@Out of scope@,
--- @Explicit non-goals@). As a pattern, to be matched without case.
+-- @Explicit non-goals@) or waits for (@Depends on@). As a pattern, to be
+-- matched without case.
 outOfScope :: Text
-outOfScope = "out[- ]of[- ]scope|not in scope|(?:explicit )?non[- ]goals?"
+outOfScope = "out[- ]of[- ]scope|not in scope|(?:explicit )?non[- ]goals?|depends on"
 
 -- | The words that say a list is of work done before the proposal
 -- (@Already shipped@, @Prior work@). As a pattern, to be matched without
