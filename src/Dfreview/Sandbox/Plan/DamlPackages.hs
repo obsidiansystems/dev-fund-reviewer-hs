@@ -2,7 +2,8 @@
 -- describe them: the folders that hold them, the DARs that they take and the
 -- packages that build those, and why some of them cannot be built.
 module Dfreview.Sandbox.Plan.DamlPackages
-  ( packageFiles
+  ( withoutPin
+  , packageFiles
   , damlPackages
   , packageFolders
   , packagesRead
@@ -33,8 +34,19 @@ import Data.Text.Encoding qualified as TE
 import Data.Yaml qualified as Yaml
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Sandbox.Plan.DamlNeeded (DarBuild (..))
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlInRoot, filesOf, holds, insideRepository, neededCap, packageCap)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlInRoot, filesOf, hasFile, holds, insideRepository, neededCap, packageCap)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
+
+-- | The files of a repository without the @daml.yaml@ of its root when that
+-- one only pins the SDK. It is no package, and @dpm@ ignores it, so the
+-- packages are looked for in the folders. Beside a @multi-package.yaml@ it
+-- stays, as the root holds a project then.
+withoutPin :: ProjectFiles -> ProjectFiles
+withoutPin files
+  | not (hasFile "multi-package.yaml" files)
+  , Just ["sdk-version"] <- KeyMap.keys . fieldsOf <$> filesOf "daml.yaml" files =
+      files{projectMap = Map.delete "daml.yaml" (projectMap files), projectPaths = Set.delete "daml.yaml" <$> projectPaths files}
+  | otherwise = files
 
 -- | The @daml.yaml@ of each package that a @multi-package.yaml@ the review
 -- read lists, in the root or in a folder, which pins the package's own SDK.

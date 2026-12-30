@@ -13,6 +13,15 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
+  describe "withoutPin" $
+    it "leaves out a daml.yaml in the root that only pins the SDK, also from the paths, but not that of a package or one beside a multi-package.yaml" $ do
+      let pin = ("daml.yaml", "sdk-version: 3.6.3\n")
+          app = ("app/daml.yaml", "sdk-version: 3.6.3\n")
+          stays files = withoutPin (needing [] files) `shouldBe` needing [] files
+      withoutPin (needing [] [pin, app]) `shouldBe` needing [] [app]
+      stays [("daml.yaml", "sdk-version: 3.6.3\nname: app\n"), app]
+      stays [pin, ("multi-package.yaml", "packages:\n  - ./app\n"), app]
+
   describe "packageFiles" $
     it "gives the daml.yaml of each package that a multi-package.yaml lists, and none of a list that leaves the repository" $
       packageFiles (filesWith [("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("pool/multi-package.yaml", "packages:\n  - ../elsewhere\n")]) `shouldBe` ["daml/main/daml.yaml"]

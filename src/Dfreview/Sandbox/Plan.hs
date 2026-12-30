@@ -53,7 +53,7 @@ import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles (..), cabalInRoot, damlFiles, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
+import Dfreview.Sandbox.Project (ProjectFiles (..), cabalInRoot, damlInRoot, filesIn, filesOf, foldersNotBuilt, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (checkLocalnet, definesTarget, inPackage, localnetExports, templateCommand)
 import Dfreview.Text (more, plural, upTo)
@@ -262,7 +262,7 @@ planFor imageSdks target files template args = case template of
   -- a root that only lists packages has no scripts of its own
   DamlScript
     | null args && not (hasFile "daml.yaml" files) ->
-        Left (notInRoot "daml.yaml" <> ", so a run of a package's scripts must name its folder")
+        Left (notInRoot "daml.yaml of a package" <> ", so a run of a package's scripts must name its folder")
     | otherwise -> daml
   MavenTest -> needs ["pom.xml"] (mavenPlan files)
   GradleTest -> needs ["build.gradle", "build.gradle.kts"] (gradlePlan files)
@@ -282,11 +282,10 @@ planFor imageSdks target files template args = case template of
     rust = needs ["Cargo.toml"] (rustPlan files)
     -- With no Daml project in the root, a command in a package's folder needs
     -- that package's own daml.yaml.
-    daml = case args of
-      [folder]
-        | not (damlInRoot files) ->
-            maybe (unread folder) unlessSkipped (folderPlan imageSdks files (T.unpack folder))
-      _ -> withStep <$> needs damlFiles (damlPlan imageSdks files)
+    daml
+      | damlInRoot files = withStep <$> unlessSkipped (damlPlan imageSdks files)
+      | [folder] <- args = maybe (unread folder) unlessSkipped (folderPlan imageSdks files (T.unpack folder))
+      | otherwise = missing "multi-package.yaml or daml.yaml of a package"
     -- A command of one package builds that package and what it takes, so no
     -- step before it builds all the others.
     withStep plan
