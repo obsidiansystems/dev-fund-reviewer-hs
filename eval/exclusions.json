@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "method": "eval/METHOD.md",
   "note": "An issue named in any category is never drawn. The ledger only grows: an issue stays excluded after its citation or use is removed.",
   "categories": {
@@ -475,7 +475,14 @@
         {"issue": 641, "date": "2026-12-29", "by": "test on new milestones", "what": "takes the place of a drawn issue that holds no delivery, first round; the bot runs on it and two blind readers judge it"},
         {"issue": 639, "date": "2026-12-29", "by": "test on new milestones", "what": "takes the place of a drawn issue that holds no delivery, second round; the bot runs on it and two blind readers judge it"},
         {"issue": 308, "date": "2026-12-29", "by": "test on new milestones", "what": "takes the place of a drawn issue that holds no delivery, second round; the bot runs on it and two blind readers judge it"},
-        {"issue": 929, "date": "2026-12-29", "by": "test on new milestones", "what": "takes the place of a drawn issue that holds no delivery, second round; the bot runs on it and two blind readers judge it"}
+        {"issue": 929, "date": "2026-12-29", "by": "test on new milestones", "what": "takes the place of a drawn issue that holds no delivery, second round; the bot runs on it and two blind readers judge it"},
+        {"issue": 212, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"},
+        {"issue": 1128, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"},
+        {"issue": 640, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"},
+        {"issue": 278, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"},
+        {"issue": 358, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"},
+        {"issue": 364, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"},
+        {"issue": 930, "date": "2026-12-30", "by": "test on new milestones", "what": "one of the last seven issues of the draw that hold a delivery, for a third round; the bot runs on it and two blind readers judge it"}
       ]
     },
     "measurement": {
