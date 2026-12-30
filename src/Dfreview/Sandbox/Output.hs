@@ -403,7 +403,7 @@ classify network fetch test = case test of
         | Just result <- memoryOrCompiler "the run" compileError unclean = result
         | sandboxNotStarted `T.isInfixOf` uncleanLog =
             (Unverified, "the Canton sandbox that the review starts for the scripts did not start in time, so none of them ran")
-        | Just need <- logNeed network uncleanLog = (Unverified, "the run needs " <> notProvided uncleanLog need)
+        | Just need <- logNeed network uncleanLog = (Unverified, step <> " needs " <> notProvided uncleanLog need)
         | otherwise = (Unverified, step <> " did not end cleanly: " <> failLine uncleanLog)
       counted = counting (phaseLog outcome)
       counts = countsOf counted

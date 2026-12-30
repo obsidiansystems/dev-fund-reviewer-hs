@@ -230,13 +230,15 @@ noModule = [regex "\\bModuleNotFoundError: No module named "]
 
 -- | The words of a line that shows that a host was not found or not
 -- reached, and what npm, Go and cargo, or Maven and Gradle, print offline
--- for what the fetch did not download.
+-- for what the fetch did not download, or Next.js for a font that its build
+-- downloads.
 noNetwork :: [Regex]
 noNetwork =
   [ regexI notResolved
   , regexI "ENETUNREACH|Network is unreachable"
   , regexI "ENOTCACHED|module lookup disabled by GOPROXY=off|--offline was specified"
   , regexI "has not been downloaded from it before|available for offline mode"
+  , regexI "Failed to fetch .+ from Google Fonts"
   ]
 
 -- | A port where a Canton node answers by default, alone as with

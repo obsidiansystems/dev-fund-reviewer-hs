@@ -395,11 +395,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 101 (both <> "error: failed to run custom build command for `demo v0.1.0`")
         `shouldBe` (Unverified, "the run's command did not end cleanly: error: failed to run custom build command for `demo v0.1.0`; " <> notBuilt)
       ended 101 (both <> "curl: (6) Could not resolve host: github.com")
-        `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
+        `shouldBe` (Unverified, "the run's command needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
       ended 0 (leftOut "demo" "demo-cli") `shouldBe` (Pass, "the project's own command exited 0")
 
     it "takes Rust's NotPresent for a missing credential where an error ends in it, not where a build script printed it before its download failed" $ do
-      let needing what line = (Unverified, "the run needs " <> what <> ", which the test environment does not provide: " <> line)
+      let needing what line = (Unverified, "the run's command needs " <> what <> ", which the test environment does not provide: " <> line)
           unset = "called `Result::unwrap()` on an `Err` value: NotPresent"
           wrapped = "Error: Env(NotPresent)"
           offline = "curl: (6) Could not resolve host: github.com"
@@ -424,7 +424,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       onSandbox 1 sandboxStarted ["Main:slow FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed: UNAVAILABLE: io exception"]
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, and the sandbox that the review started for the scripts stopped answering: Command Submit failed: UNAVAILABLE: io exception")
       onSandbox 1 sandboxStarted ["Connection refused: localhost/127.0.0.1:6865"]
-        `shouldBe` (Unverified, "the run needs a running Canton node, and the sandbox that the review started for the scripts stopped answering: Connection refused: localhost/127.0.0.1:6865")
+        `shouldBe` (Unverified, "the run's command needs a running Canton node, and the sandbox that the review started for the scripts stopped answering: Connection refused: localhost/127.0.0.1:6865")
 
     it "fails when a Node build fails, even though the tests then ran and passed" $
       ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"
@@ -663,19 +663,19 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
       ended 1 "connecting to localhost:5012\nconnection refused"
-        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: connecting to localhost:5012")
+        `shouldBe` (Unverified, "the run's command needs a running Canton node, which the test environment does not provide: connecting to localhost:5012")
       ended 1 "connection refused\nwhile connecting to localhost:5012"
-        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
+        `shouldBe` (Unverified, "the run's command needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
       let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
           services = ["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000"]
           loopback = ["127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "ipv6:%5B::1%5D:3975", "/[0:0:0:0:0:0:0:1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"]
       forM_ (nodes <> services <> loopback) $ \address ->
         snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly: "
 
-    it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
+    it "names the build step and what it needed when a Node build failed and the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
       let noFonts = "Error: getaddrinfo EAI_AGAIN fonts.example.org"
           built exit = ended 0 (noFonts <> "\n[dfreview] build exited " <> exit <> "\n# pass 3\n# fail 0")
-      built "1" `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: " <> noFonts)
+      built "1" `shouldBe` (Unverified, "the project's build step needs the network, which the test environment does not provide: " <> noFonts)
       fst (built "0") `shouldBe` Pass
 
     it "tells a run each of whose failed tests lacked a node from any other unverified run" $ do
