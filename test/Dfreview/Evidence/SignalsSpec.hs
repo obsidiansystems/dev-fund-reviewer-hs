@@ -815,6 +815,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map (deploymentUrl "Public testnet deployment operated by the team") ["Public testnet deployment: https://dex.acme.io", "Our public TestNet instance is at https://dex.acme.io", "Public deployment: https://dex.acme.io"]
         `shouldBe` replicate 3 (Yes "the deployment at https://dex.acme.io")
 
+    it "finds the link of what is up, running, available or online on a shared network or at an address, and none of a PDF, of a tool that is available on npm or runs on Node, or of what runs at a speed" $ do
+      filter ((/= Yes "the deployment at https://dex.acme.io") . deploymentUrl "The DEX is deployed.") ["The DEX is up on DevNet: https://dex.acme.io", "The two DEXes are now up and running on TestNet: https://dex.acme.io", "The DEX is running on the Canton MainNet: https://dex.acme.io", "The DEX is available at https://dex.acme.io", "The DEX is available at the following URL: https://dex.acme.io", "The DEX is available at [dex.acme.io](https://dex.acme.io)", "The DEX is online on https://dex.acme.io"]
+        `shouldBe` []
+      filter (isYes . deploymentUrl "The DEX is deployed.") ["The CLI is available on npm: https://acme.io/cli", "The SDK is running on Node 22: https://acme.io/sdk", "The code is available at https://github.com/acme/dex", "The script to set up on DevNet: https://acme.io/start.sh", "The audit report is available at https://acme.io/audit.pdf", "The indexer is running at 200 transactions per second: https://acme.io/load-test"]
+        `shouldBe` []
+
+    it "reads the line as a reader sees it, where the network is in bold or a link's label" $
+      filter ((/= Yes "the deployment at https://dex.acme.io") . deploymentUrl "The DEX is deployed.") ["The DEX is up on [DevNet](https://dex.acme.io)", "The DEX is [up on DevNet](https://dex.acme.io)", "- The DEX is up and running on **TestNet**: https://dex.acme.io"]
+        `shouldBe` []
+
     it "asks the URL of a milestone that is deployed or live, also where its tests run on LocalNet" $
       filter ((/= No "No public URL of the deployment is given.") . (`deploymentUrl` "")) ["The explorer is deployed to TestNet; its tests run on LocalNet.", "The explorer is deployed.", "The explorer goes live.", "Public testnet deployment operated by the team"]
         `shouldBe` []

@@ -23,6 +23,7 @@ import Dfreview.Evidence.Kinds (docsWords, publicOnNetwork, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
+import Dfreview.Pdf (isPdfPath)
 import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
 import Dfreview.Text (firstWithin, lineRange, plural, sentenceList, upTo, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
@@ -113,10 +114,10 @@ nodeWords :: Text
 nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
 -- | A public URL of the deployment: a link, or an address in code marks,
--- whose line calls it live, deployed, hosted, a demo or a public deployment,
--- on a host that can serve it. It is missing only where the criteria say the
--- delivery is live, deployed or hosted, and a milestone whose criteria put
--- it on LocalNet, and do not say it is live, needs none, though one it links
+-- whose line calls it the deployment ('deployedWordPattern'), on a host that
+-- can serve it. It is missing only where the criteria say the delivery is
+-- live, deployed or hosted, and a milestone whose criteria put it on
+-- LocalNet, and do not say it is live, needs none, though one it links
 -- counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
@@ -137,10 +138,10 @@ deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
 -- | Each link of the text, and each address in code marks, that its line
--- calls live, deployed, hosted, a demo or a public deployment, with that
--- line. The delivery's code, a registry, a local address, a video, docs and
--- the Fund's and the network's own sites deploy nothing of it, and neither
--- does a link whose label calls it docs or a guide.
+-- calls the deployment ('deployedWordPattern'), with that line. The
+-- delivery's code, a registry, a local address, a video, docs, a PDF and the
+-- Fund's and the network's own sites deploy nothing of it, and neither does
+-- a link whose label calls it docs or a guide.
 deploymentLinks :: Text -> [(Text, Text)]
 deploymentLinks text =
   [ (line, url)
@@ -148,15 +149,25 @@ deploymentLinks text =
   , let url = linkUrl link
         number = linkLine link
   , Just line <- [lineRange number number text]
-  , matches deployedWordPattern line
+  , any (matches deployedWordPattern) [line, shownLine line]
   , isWeb url
   , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsSitePattern, docsPathPattern])
   , not (matches guidePattern (linkLabel link))
+  , not (isPdfPath url)
   ]
 
--- | The words that call a link the deployment.
+-- | The words that call a link the deployment: live, deployed, hosted, a demo
+-- or a public deployment, or that it is up, running, available or online on a
+-- shared network or at an address. What is available on npm or runs on Node
+-- is a tool or a library, and no deployment.
 deployedWordPattern :: Regex
-deployedWordPattern = regexI ("\\b(?:live|deployed|hosted|demo|public deployment|" <> publicOnNetwork <> ")\\b")
+deployedWordPattern =
+  regexI ("\\b(?:live|deployed|hosted|demo|public deployment|" <> publicOnNetwork <> "|" <> isUp <> ")\\b")
+  where
+    isUp = "(?:is|are) (?:now )?(?:up(?: and running)?|running|available|online) (?:at" <> address <> "|on (?:https?|" <> network <> "))"
+    -- an address soon after it, also behind its link's label, and no speed or version
+    address = "(?:[^\\d.;,]{1,40}| \\[[^\\]]*\\]\\()https?"
+    network = "(?:[\\w-]+ ){0,2}" <> sharedNetworks
 
 -- | An address of the delivery's code, a registry, a Google document, or the
 -- Fund's and the network's own sites, as the Featured App board.
@@ -208,10 +219,12 @@ walletShown facts
 -- list says nothing of the next.
 namesWallet :: Text -> Bool
 namesWallet paragraph =
-  matches walletTestedPattern paragraph || any (matches walletNamePattern . shown) (T.lines paragraph)
-  where
-    -- with its indent, a nested item would be code
-    shown = plain . T.stripStart
+  matches walletTestedPattern paragraph || any (matches walletNamePattern . shownLine) (T.lines paragraph)
+
+-- | A line as a reader sees it, so that a name is found in bold and in the
+-- label of a link too. With its indent, a nested item would be code.
+shownLine :: Text -> Text
+shownLine = plain . T.stripStart
 
 -- | The report says a flow was tested with a wallet, or works with one.
 -- A flow that was tested or works with any, every, each or all wallets

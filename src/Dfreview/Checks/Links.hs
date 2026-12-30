@@ -119,12 +119,11 @@ linkChecks input = do
   (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
   pure (map (notTried deployed) (concat checks) <> notChecked input (length leftOut) (length late) <> attachedNote input)
 
--- | The check of a link, given the addresses that the report calls live,
--- deployed, hosted, a demo or a public deployment, each as 'normaliseUrl'
--- gives it. Where the page of one opens, the check says that the review did
--- not try it out. That of a recording ('videoPattern') or a picture
--- ('pictureFile') keeps its words and adds that the review did not look at
--- what it shows.
+-- | The check of a link, given the addresses that the report calls the
+-- deployment ('deploymentLinks'), each as 'normaliseUrl' gives it. Where the
+-- page of one opens, the check says that the review did not try it out. That
+-- of a recording ('videoPattern') or a picture ('pictureFile') keeps its
+-- words and adds that the review did not look at what it shows.
 notTried :: [Text] -> Check -> Check
 notTried deployed c
   | checkStatus c /= Pass = c
