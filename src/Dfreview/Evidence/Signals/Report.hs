@@ -545,8 +545,7 @@ readmeSentences readme =
   , sentence <- proseDrafts Acceptance [(n, lineAt page n) | n <- block]
   ]
   where
-    page = pageOf (T.unlines (map unquote (T.lines readme)))
-    unquote line = maybe line T.stripStart (T.stripPrefix ">" (T.stripStart line))
+    page = pageOf readme
     -- whether a line goes on with the paragraph or the list item that the
     -- first line starts
     goesOn first n = case (lineKind first, lineKind n) of

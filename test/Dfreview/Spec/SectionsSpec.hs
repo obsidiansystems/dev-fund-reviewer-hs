@@ -101,6 +101,12 @@ spec = describe "Dfreview.Spec.Sections" $ do
     fmap (\f -> (sectionStart (foundSection f), fmap sectionStart (foundReplaced f))) (tied doc "Milestone 1")
       `shouldBe` Just (7, Just 1)
 
+  it "ties a milestone to a quote where nothing else writes it or an amendment quotes its new text, and not where the page writes it itself" $ do
+    let quoted = "> ### Milestone 1: Alpha\n>\n> - A plan in a quote.\n\n"
+        written = "### Milestone 1: Alpha\n\n- A plan of the page.\n\n"
+    [fmap (sectionStart . foundSection) (tied doc "Milestone 1: Alpha") | doc <- [quoted, written <> "## Amendment 1\n\n" <> quoted, quoted <> written]]
+      `shouldBe` [Just 1, Just 7, Just 5]
+
   it "finds the proposal-wide acceptance section outside the milestone sections" $
     map (\b -> (blockStart b, blockHeading b)) (layoutWide (layoutOf (pageOf text)))
       `shouldBe` [(76, "Acceptance Criteria")]

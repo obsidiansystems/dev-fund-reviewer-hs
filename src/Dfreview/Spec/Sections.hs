@@ -35,7 +35,7 @@ import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, captures, firstGroups, matches, regexI, replaceAll)
 import Dfreview.Spec.Labels (columnKind)
 import Dfreview.Spec.Page (Page (..), lineAt, lineCount)
-import Dfreview.Spec.Reference (Several (..), titleFrom)
+import Dfreview.Spec.Reference (Several (..), numKey, titleFrom)
 import Dfreview.Spec.Section
 import Dfreview.Spec.Sections.Listed (listSections)
 import Dfreview.Spec.Sections.Names
@@ -76,9 +76,19 @@ layoutOf page = Layout{layoutSections = sections, layoutWide = wide, layoutAmend
     inAmendment s = any (`within` sectionStart s) amendments
     markReplacement s = if inAmendment s then s{sectionReplacement = True} else s
     -- a milestone heading inside an "## Amendment ..." section replaces the original
-    sections = map markReplacement found
+    sections = withoutOldText page (map markReplacement found)
     insideSection b = any (\s -> sectionStart s <= blockStart b && blockStart b <= sectionEnd s) sections
     wide = filter (not . insideSection) (blocks page (matches acceptHeading))
+
+-- | The sections without those in a quote whose milestone the page also
+-- writes itself, since the quote then holds the old text of it. An original
+-- and the replacement that an amendment wrote for it are told apart.
+withoutOldText :: Page -> [Section] -> [Section]
+withoutOldText page sections = [s | s <- sections, not (quoted s && Set.member (key s) written)]
+  where
+    written = Set.fromList [key s | s <- sections, not (quoted s)]
+    key s = (sectionReplacement s, numKey (sectionNumber s))
+    quoted s = Set.member (sectionStart s) (pageQuoteLines page)
 
 -- | Each heading whose text passes a test, with its lines.
 blocks :: Page -> (Text -> Bool) -> [Block]
