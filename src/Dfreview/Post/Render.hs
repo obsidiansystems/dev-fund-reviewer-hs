@@ -52,7 +52,7 @@ renderComment review rechecked = joinBlocks (header review <> notices review <> 
         <> evidenceSection issue review rechecked
         <> criteriaSection issue review rechecked
         <> findingsSection review
-        <> runsSection issue review
+        <> runsSection issue review rechecked
         <> quotesSection review rechecked
 
 -- | How to mark a line wrong.

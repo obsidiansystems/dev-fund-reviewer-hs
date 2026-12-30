@@ -1117,6 +1117,21 @@ spec = do
       withRun runRecord{recordExit = Just 124, recordTimedOut = True}
         `shouldSatisfy` T.isInfixOf ": exit 124, timed out, 2 passed, "
 
+    it "ends the line of a run that did not pass with the criteria whose verdicts cite it, or says that none does, in a comment with verdicts" $ do
+      let claims = claim : [claim{claimId = ident, claimInput = input} | (ident, input) <- [("c1", RunResult "a1"), ("c2", RunLines "a1" 4 6), ("c3", RunResult "a2")]]
+          verdictOn ident cited = (verdict ident Partly "One test fails."){verdictClaims = cited}
+          line record verdicts =
+            T.concat . filter (T.isInfixOf "` Run a1, ") . T.lines $
+              renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [record]}} (confirming claims verdicts)
+          -- what follows the link of its log
+          end status = snd . T.breakOnEnd ")." . line runRecord{recordStatus = status}
+      end Fail [verdictOn "A1" ["c1"]] `shouldBe` " See A1."
+      end Unverified [verdictOn "A1" ["c3", "c1"], verdictOn "A2" ["c2"], verdictOn "A3" []] `shouldBe` " See A1 and A2."
+      end Pass [verdictOn "A1" ["c1"]] `shouldBe` ""
+      map (`end` [verdictOn "A1" ["c3", claimId claim]]) [Pass, Fail] `shouldBe` ["", " No verdict cites this run."]
+      end Fail [] `shouldBe` ""
+      line runRecord{recordLog = Nothing} [verdictOn "A1" []] `shouldSatisfy` T.isSuffixOf ": The tests passed."
+
   describe "a run's log" $ do
     let withLog = (review Open []){reviewLogs = ["a1.log"]}
         local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}

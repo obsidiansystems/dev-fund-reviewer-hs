@@ -1,7 +1,7 @@
 -- | The @### Runs@ section: whose runs these are, then one line per run of
 -- the test host's accepted result, with its command, its commit, the line
--- of the team's it follows, the network it had, how it ended and where its
--- log is.
+-- of the team's it follows, the network it had, how it ended, where its log
+-- is and, when it did not pass, which verdicts cite it.
 module Dfreview.Post.Render.Runs (runsSection, runArtifact) where
 
 import Data.Map.Strict qualified as Map
@@ -10,31 +10,34 @@ import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Sandbox.Output.Counts (clean)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (InvestigateArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Status (..), statusWords)
-import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..))
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Milestone (commentName, commentWithId)
 import Dfreview.Types.Run (RunInfo, runLink)
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..), networkWords, runText)
+import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Claims.Common (fileLinesWords)
 
 -- | The section, as lines. A review with no runs has no section.
-runsSection :: Int -> ReviewData -> [Text]
-runsSection issue review = case maybe [] resultRuns (reviewResult review) of
+runsSection :: Int -> ReviewData -> Rechecked -> [Text]
+runsSection issue review rechecked = case maybe [] resultRuns (reviewResult review) of
   [] -> []
-  runs -> ["### Runs", "", lead, ""] <> map (runLine issue review) runs <> [""]
+  runs -> ["### Runs", "", lead, ""] <> map (runLine issue review rechecked) runs <> [""]
   where
     lead = "The review's own runs in its test environment, which does not provide Docker. The exit is that of the last command that ran, and 0 means that it reported no error."
 
 -- | One run's line: its id, its command and its commit when it has them,
 -- the line its step cites, the network it had, how it ended, its counts,
--- and where its log is. A run with no log says why in place of the
--- network and the rest.
-runLine :: Int -> ReviewData -> RunRecord -> Text
-runLine issue review record =
+-- where its log is and, when it did not pass, which verdicts cite it. A run
+-- with no log says why in place of the network and the rest.
+runLine :: Int -> ReviewData -> Rechecked -> RunRecord -> Text
+runLine issue review rechecked record =
   "- `"
     <> lineId issue "run" (recordId record)
     <> "` Run "
@@ -54,6 +57,7 @@ runLine issue review record =
           <> ": "
           <> sentence (runText record <> whyText record)
           <> logWords review logFile
+          <> citedWords rechecked record
 
 -- | The repository of a run and its commit, cut short, for the run's line.
 -- A record names the repository as the plan does, @owner\/name at sha@,
@@ -113,6 +117,22 @@ logWords review logFile =
     artifactWords = case runArtifact (startRun (reviewStart review)) "dfreview-sandbox" of
       Nothing -> ""
       Just artifact -> ", " <> (if name `elem` reviewLogs review then "in " else "not in ") <> artifact
+
+-- | What rests on a run that did not pass, after its log: the criteria whose
+-- verdicts cite its outcome or its log, or that no verdict cites it. A comment
+-- without verdicts says neither.
+citedWords :: Rechecked -> RunRecord -> Text
+citedWords Rechecked{recheckedVerdicts = verdicts, recheckedClaims = claims} RunRecord{recordId = run, recordStatus = status}
+  | status == Pass || null verdicts = ""
+  | null citing = " No verdict cites this run."
+  | otherwise = " See " <> sentenceList citing <> "."
+  where
+    citing = [verdictItem v | v <- verdicts, any (`Map.member` onRun) (verdictClaims v)]
+    onRun = Map.filter (names . claimInput) claims
+    names = \case
+      RunResult cited -> cited == run
+      RunLines cited _ _ -> cited == run
+      _ -> False
 
 -- | An artifact of the review's own run, by its name, with the page of that
 -- run linked; a run outside GitHub Actions has no artifacts.
