@@ -119,6 +119,14 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map rustCommand counted `shouldBe` (["cargo test --all-features"] <$ counted)
       map rustCommand others `shouldBe` (["cargo test"] <$ others)
 
+    it "gives its own run of a Rust project, and no requested one, the packages of the lock file that cargo does not download, but for a name that is not safe in a command" $ do
+      let package name = "[[package]]\nname = \"" <> name <> "\"\nversion = \"0.1.0\"\n"
+          lock = foldMap package ["acme-cli", "acme-core", "$(id)", "serde"] <> "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+          workspace = ("Cargo.toml", "[workspace]\n")
+      map (concatMap plannedMembers . planned . (workspace :)) [[("Cargo.lock", lock)], [("Cargo.lock", "version = 4\n")], []]
+        `shouldBe` [["acme-cli", "acme-core"], [], []]
+      fmap plannedMembers (planQueued versions [] target (filesWith [workspace, ("Cargo.lock", lock)]) (queued CargoTest [])) `shouldBe` Right []
+
     it "runs npm ci without scripts, npm install when that fails, then the scripts, the build and the tests offline" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"jest\"}}"), ("package-lock.json", "{}")])
       plannedFetch run `shouldSatisfy` T.isSuffixOf " \"/w/held${PWD#/w/src}/.npmrc\" > .npmrc || true; fi && { npm ci --ignore-scripts --no-audit --no-fund || { echo '[dfreview] npm ci failed, so npm install runs'; npm install --ignore-scripts --no-audit --no-fund; }; }"

@@ -159,7 +159,7 @@ planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
 planRepo imageSdks target files
   | not (cloneable target) = []
   | otherwise =
-      [ run{plannedId = ownIdOf "repo" (plannedRepo run)}
+      [ run{plannedId = ownIdOf "repo" (plannedRepo run), plannedMembers = langMembers plan}
       | (label, plan) <- ownPlans imageSdks target files <> daml <> folders
       , let run = plannedRun target (subjectOf target <> label) plan (langCommand plan) (langTest plan)
       ]
@@ -242,6 +242,7 @@ plannedRun target subject plan shown own =
     , plannedSources = "source" : langSources plan
     , plannedLocalnet = Nothing
     , plannedRerun = Nothing
+    , plannedMembers = []
     , plannedSkip = langSkip plan
     }
   where
@@ -376,6 +377,7 @@ packageRuns claimed =
       , plannedSources = langSources plan
       , plannedLocalnet = Nothing
       , plannedRerun = Just (NoRerun "it runs no tests")
+      , plannedMembers = []
       , plannedSkip = Nothing
       }
   | (subject, plan) <- packagePlans claimed
@@ -421,10 +423,11 @@ planAll limits versions imageSdks filesAt plan =
             , plannedSources = []
             , plannedLocalnet = Nothing
             , plannedRerun = Nothing
+            , plannedMembers = []
             , plannedSkip = Just why
             }
 
--- | How many of the delivery's own runs may run once more on LocalNet: the
+-- | How many reruns of the delivery's own runs a session may make: the
 -- places that their limit leaves after them and the runs that install the
 -- claimed package versions. Of the runs that 'planAll' planned, only these
 -- have a 'plannedRerun'.

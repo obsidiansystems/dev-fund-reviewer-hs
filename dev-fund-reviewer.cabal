@@ -526,6 +526,7 @@ test-suite spec
     Dfreview.StepsSpec
     Dfreview.TestPdf
     Dfreview.TextSpec
+    Dfreview.TomlSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.FactsSpec
     Dfreview.Trigger.HistorySpec

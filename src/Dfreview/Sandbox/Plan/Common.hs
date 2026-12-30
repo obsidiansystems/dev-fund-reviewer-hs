@@ -65,6 +65,9 @@ data LangPlan = LangPlan
   , langCommand :: Text
   -- ^ The project's own command in the short form the review's comment
   -- shows, such as @cargo test@.
+  , langMembers :: [Text]
+  -- ^ The packages of the project's own workspace, by names that are safe in a
+  -- command, when its tests can run without one of them.
   , langSkip :: Maybe Text
   -- ^ Why the review does not run this project at all, if it does not.
   }
@@ -82,6 +85,7 @@ emptyPlan =
     , langBuild = ""
     , langTest = []
     , langCommand = ""
+    , langMembers = []
     , langSkip = Nothing
     }
 

@@ -7,6 +7,7 @@ module Dfreview.Toml
   , textAt
   , textsAt
   , keysAt
+  , tablesAt
   ) where
 
 import Data.Map.Strict qualified as Map
@@ -27,6 +28,13 @@ valueAt path (MkTable entries) = case path of
     Just (_, Toml.Table table) -> valueAt rest table
     _ -> Nothing
 
+-- | The items of the array at a path. 'Nothing' when nothing is there or the
+-- value is not an array.
+itemsAt :: [Text] -> Table -> Maybe [Value]
+itemsAt path table = case valueAt path table of
+  Just (Toml.List items) -> Just items
+  _ -> Nothing
+
 -- | The string at a path. 'Nothing' when nothing is there or the value is
 -- not a string.
 textAt :: [Text] -> Table -> Maybe Text
@@ -37,9 +45,7 @@ textAt path table = case valueAt path table of
 -- | The array of strings at a path. 'Nothing' when nothing is there, the
 -- value is not an array, or one of its items is not a string.
 textsAt :: [Text] -> Table -> Maybe [Text]
-textsAt path table = case valueAt path table of
-  Just (Toml.List items) -> traverse textOf items
-  _ -> Nothing
+textsAt path table = itemsAt path table >>= traverse textOf
   where
     textOf = \case
       Toml.Text text -> Just text
@@ -50,3 +56,8 @@ keysAt :: [Text] -> Table -> [Text]
 keysAt path table = case valueAt path table of
   Just (Toml.Table (MkTable entries)) -> Map.keys entries
   _ -> []
+
+-- | The tables of the array at a path, such as each @[[package]]@ of a
+-- @Cargo.lock@; none when there is no array there.
+tablesAt :: [Text] -> Table -> [Table]
+tablesAt path table = [entry | Toml.Table entry <- concat (itemsAt path table)]

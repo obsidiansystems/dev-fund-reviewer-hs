@@ -161,6 +161,7 @@ import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.StepsSpec qualified
 import Dfreview.TextSpec qualified
+import Dfreview.TomlSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.FactsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
@@ -348,6 +349,7 @@ main = hspec $ do
   Dfreview.StateSpec.spec
   Dfreview.StepsSpec.spec
   Dfreview.TextSpec.spec
+  Dfreview.TomlSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.FactsSpec.spec
   Dfreview.Trigger.HistorySpec.spec

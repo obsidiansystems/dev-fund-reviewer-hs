@@ -14,8 +14,9 @@ module Dfreview.Sandbox.Session
   , sessionEnd
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (bracket)
-import Control.Monad (forM_, join, when)
+import Control.Monad (forM_, join, when, zipWithM)
 import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -32,7 +33,7 @@ import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Proxy (ProxyConfig (..), approvedHosts, withProxy)
 import Dfreview.Sandbox.Session.Run
 import Dfreview.Sandbox.Session.Usage (sliceCpu)
-import Dfreview.Types.Sandbox (PlannedRun (..), RunRecord (..))
+import Dfreview.Types.Sandbox (LogFile (..), PlannedRun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
@@ -115,10 +116,9 @@ proxyOf config runtime number work runs =
     }
 
 -- | Run the runs, with the LocalNet that the first of them asked for, and
--- after them the reruns on LocalNet of those whose tests needed what one
--- can give ('rerunOf'), as many as 'sessionReruns' says. When no run asked
--- for a LocalNet, it starts for the first rerun, if the session's end and
--- limits still leave room for a run.
+-- after them their reruns ('withReruns'). When no run asked for a LocalNet, it
+-- starts for the first rerun that needs one, if the session's end and limits
+-- still leave room for a run.
 --
 -- A run that asked for a LocalNet joins the session's run network, where
 -- only three of LocalNet's services are ("Dfreview.Sandbox.Localnet.Attach").
@@ -155,33 +155,44 @@ runWithLocalnet open runs =
       Just _ -> pure (notRun run ("its LocalNet " <> version <> " could not be used: " <> why))
       Nothing -> oneRun open Nothing run
     -- each run, and then each rerun, unless it wants another version
-    each version act = inTurn runs >>= withReruns config runs inTurn
+    each version act = inTurn config runs
       where
-        inTurn = mapM one
+        inTurn settings batch = mapM one batch >>= withReruns settings batch inTurn
         one run = case plannedLocalnet run of
           Just wanted
             | wanted /= version ->
                 pure (notRun run ("this review's LocalNet is Splice " <> version <> "; this run wants Splice " <> wanted))
           _ -> act run
-    -- the reruns, on a LocalNet that starts for them when a run may still start
-    onNewLocalnet = \case
-      [] -> pure []
-      reruns ->
-        phaseSeconds open Fetch >>= \case
-          Left why -> pure (map (`notRun` why) reruns)
-          Right _ -> runWithLocalnet open reruns
+    -- the reruns, when a run may still start, on a LocalNet that starts for one that needs it
+    onNewLocalnet settings reruns =
+      phaseSeconds open Fetch >>= \case
+        Left why -> pure (map (`notRun` why) reruns)
+        Right _ -> runWithLocalnet open{openConfig = settings} reruns
 
 -- | The records of these runs, and after them those of the reruns that they
--- ask for ('rerunOf'), as many as 'sessionReruns' says. The host's log
--- names each rerun, and each that no place is left for.
-withReruns :: SessionConfig -> [PlannedRun] -> ([PlannedRun] -> IO [RunRecord]) -> [RunRecord] -> IO [RunRecord]
+-- ask for: without the packages that did not build ('restOf'), or on LocalNet
+-- ('rerunOf'). A rerun can ask for another. All of them share the places that
+-- 'sessionReruns' counts, so @again@ is given the settings with those that are
+-- left. The host's log names each rerun, and each that no place is left for.
+withReruns :: SessionConfig -> [PlannedRun] -> (SessionConfig -> [PlannedRun] -> IO [RunRecord]) -> [RunRecord] -> IO [RunRecord]
 withReruns config runs again records = do
-  let (due, left) = splitAt (sessionReruns config) (catMaybes (zipWith rerunOf runs records))
+  asked <- catMaybes <$> zipWithM rerun runs records
+  let places = sessionReruns config
+      (due, left) = splitAt places asked
       say note = hPutStrLn stderr (T.unpack ("dfreview: " <> note))
   forM_ due $ \(run, why) -> say (plannedId run <> " is " <> why)
   forM_ left $ \(run, why) -> say ("no place is left for " <> plannedId run <> ", " <> why)
-  added <- again (map fst due)
-  pure (records <> zipWith (\(_, why) record -> record{recordDetail = recordDetail record <> "; " <> why}) due added)
+  added <- if null due then pure [] else again config{sessionReruns = places - length due} (map fst due)
+  -- a rerun that one of these asked for stands after them, and its record says already what it is
+  let (reruns, others) = splitAt (length due) added
+  pure (records <> zipWith (\(_, why) record -> record{recordDetail = recordDetail record <> "; " <> why}) due reruns <> others)
+  where
+    -- a log can be long, so it is read only when it can name a package that stopped the build
+    rerun run record@RunRecord{recordTests = Nothing, recordLog = Just logFile}
+      | not (null (plannedMembers run)) = do
+          logged <- readLog (sessionLogDir config </> T.unpack (logName logFile))
+          pure (restOf run logged <|> rerunOf run record)
+    rerun run record = pure (rerunOf run record)
 
 -- | The session's LocalNet run network. Docker gives a run an address
 -- from the upper half of its subnet; the lower half holds the fixed

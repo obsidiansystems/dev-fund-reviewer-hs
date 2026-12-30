@@ -17,7 +17,7 @@ import Data.Aeson (Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isDigit)
 import Data.Foldable (toList)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex)
@@ -25,7 +25,7 @@ import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile, workflowsOf)
 import Dfreview.Sandbox.Shell (validName)
 import Dfreview.Text (joinedLines)
-import Dfreview.Toml (keysAt, parseToml, textAt, textsAt)
+import Dfreview.Toml (keysAt, parseToml, tablesAt, textAt, textsAt)
 import Text.Read (readMaybe)
 
 -- | The version of Rust in the run image.
@@ -97,6 +97,7 @@ rustPlan files =
           <> ["cargo fetch"]
     , langTest = ["cargo test --offline --workspace" <> features <> " -- --show-output"]
     , langCommand = "cargo test" <> features
+    , langMembers = workspaceMembers files
     }
   where
     wanted = wantedToolchain files
@@ -144,6 +145,14 @@ allFeaturesTest =
   where
     arguments = "[^#&|;]{0,500}"
     notAll = "\\s(?:-[pZ]|--(?:package|exclude|manifest-path)\\b)"
+
+-- | The packages of the project's own workspace, which its lock file names
+-- without a @source@, since cargo downloads none of them. None when the
+-- repository has no lock file.
+workspaceMembers :: ProjectFiles -> [Text]
+workspaceMembers files = maybe [] members (filesOf "Cargo.lock" files >>= parseToml)
+  where
+    members = filter validName . mapMaybe (textAt ["name"]) . filter (isNothing . textAt ["source"]) . tablesAt ["package"]
 
 -- | The rustup command that installs a pinned toolchain with its components
 -- and targets. Every name in it has passed 'validName'.
