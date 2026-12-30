@@ -365,11 +365,12 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         complete = decide list theContext{contextTargets = [aGuessedTarget]} [] (Just private)
     [(checkedState item, checkedBlocks item) | item <- completenessItems complete, checkedId item == "EC-G1"] `shouldBe` [(Missing, True)]
 
-  it "counts in EC-G2's reason no criterion that only says how the Fund decides or only asks for the deliverables" $ do
+  it "counts in EC-G2's reason no criterion that only says how the Fund decides, only asks for the deliverables or repeats the words of another" $ do
     list <- theChecklist
     let accepts = criterion "A2" Acceptance "The committee accepts the milestone."
         aligned = criterion "A3" Acceptance "Alignment with stated value metrics."
-        context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts, aligned]}}
+        repeated = criterion "A4" Acceptance "The system processes transactions correctly."
+        context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts, aligned, repeated]}}
     [checkedWhy item | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-G2"]
       `shouldBe` [Just "No evidence is given for 1 of 2 criteria."]
 

@@ -26,7 +26,6 @@ import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -38,16 +37,15 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords, listedChecks)
 import Dfreview.Post.Render.Criteria (verdictWords)
-import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, droppedTitle, droppedWords, itemWhy, undecidedTitle)
+import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, criteriaLines, droppedTitle, droppedWords, itemWhy, undecidedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
-import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (isoSeconds, showText)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Check (Check, findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, undecidedItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..), alsoAskedItems, missingItems, undecidedItems)
 import Dfreview.Types.Gate (GateResult (..))
-import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Milestone (Spec (..), contextSpec)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), verdictLabel)
 import GHC.Generics (Generic)
 
@@ -250,21 +248,14 @@ evidenceLines posted checks = \case
           <> [inFold droppedTitle item (itemText item "need not be added" <> " " <> droppedWords posted ask) | (item, ask) <- droppedAsks evidence]
     where
       completeness = evidenceCompleteness evidence
-      -- the words are escaped and cut as the comment shows them ('plain')
       missingLines item =
         evidenceLine (checkedId item) (askText item "missing")
-          : [ evidenceLine
-                ("EC-G2|" <> criterionId criterion)
-                (criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy found))))
-            | checkedId item == "EC-G2"
-            , criterion <- maybe [] (specCriteria . contextSpec . checksContext) checks
-            , found <- completenessCriteria completeness
-            , criterionEvidenceItem found == criterionId criterion
-            , criterionEvidenceState found == NoEvidence
-            ]
+          : [line | checkedId item == "EC-G2", line <- criteriaLines evidenceLine criteria completeness]
+      criteria = maybe [] (specCriteria . contextSpec . checksContext) checks
   where
     inFold title item text = evidenceLine (checkedId item) (title <> ". " <> text)
     askText item state = itemText item state <> " " <> askWords item
+    -- the title is escaped and cut as the comment shows it ('plain')
     itemText item state = T.stripEnd (plain 160 (checkedTitle item) <> ": " <> state <> ". " <> itemWhy item)
     evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
 

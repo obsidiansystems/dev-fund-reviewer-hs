@@ -8,6 +8,7 @@
 module Dfreview.Post.Render.Evidence
   ( evidenceSection
   , evidenceState
+  , criteriaLines
   , alsoAskedTitle
   , undecidedTitle
   , droppedTitle
@@ -16,6 +17,7 @@ module Dfreview.Post.Render.Evidence
   , droppedWords
   ) where
 
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -29,7 +31,7 @@ import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
-import Dfreview.Text (code, more, plural, upTo)
+import Dfreview.Text (code, more, plural, sentenceList, upTo)
 import Dfreview.Trigger.Status (granteesList, unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), ItemState (..), alsoAskedItems, itemReason, missingItems, noReportFound, undecidedItems)
@@ -161,19 +163,30 @@ missingLines :: Int -> [Criterion] -> Completeness -> [Text]
 missingLines issue criteria completeness = concatMap linesOf (missingItems completeness)
   where
     linesOf item
-      | checkedId item == "EC-G2" = missingLine issue item : criteriaLines issue criteria completeness
+      | checkedId item == "EC-G2" = missingLine issue item : criteriaLines under criteria completeness
       | otherwise = [missingLine issue item]
+    under ident text = "  - `" <> lineId issue "evidence" ident <> "` " <> text
 
--- | Under EC-G2, one line per criterion with no evidence: its id, its
--- words and why it has none.
-criteriaLines :: Int -> [Criterion] -> Completeness -> [Text]
-criteriaLines issue criteria completeness =
-  [ "  - `" <> lineId issue "evidence" ("EC-G2|" <> criterionId criterion) <> "` " <> criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy evidence)))
-  | criterion <- criteria
-  , evidence <- completenessCriteria completeness
-  , criterionEvidenceItem evidence == criterionId criterion
-  , criterionEvidenceState evidence == NoEvidence
+-- | Under EC-G2, one line per criterion with no evidence, made of the
+-- line's id and its text: the criterion's id, its words and why it has no
+-- evidence. Criteria with the same words, as a deliverable that the
+-- acceptance list repeats, share the line of the first, which names each of
+-- them. The grader's sheet shows the same lines
+-- ("Dfreview.Eval.Sheet.Reveal").
+criteriaLines :: (Text -> Text -> a) -> [Criterion] -> Completeness -> [a]
+criteriaLines line criteria completeness =
+  [ line ("EC-G2|" <> criterionId criterion) (named criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" why)))
+  | (criterion, why) <- nubOrdOn (criterionText . fst) lacking
   ]
+  where
+    lacking =
+      [ (criterion, criterionEvidenceWhy evidence)
+      | criterion <- criteria
+      , evidence <- completenessCriteria completeness
+      , criterionEvidenceItem evidence == criterionId criterion
+      , criterionEvidenceState evidence == NoEvidence
+      ]
+    named criterion = sentenceList [criterionId same | (same, _) <- lacking, criterionText same == criterionText criterion]
 
 -- | A missing or undecided item's line: its id, its title, why it is so,
 -- and the ask.

@@ -41,7 +41,7 @@ import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
 import Dfreview.Text (cut, firstWithin, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), itemReason, needsEvidence)
-import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..), contextMergeDay)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), Proposal (..), Spec (..), Target (..), contextMergeDay)
 
 -- | Every delivered repository has a fixed version. A repository whose
 -- commit the review had to guess, because no version the report names
@@ -176,7 +176,9 @@ minorVersion :: Regex
 minorVersion = regex ("^" <> treeVersion <> "(?!\\.)")
 
 -- | The evidence states of the criteria: any with none, or any the map
--- left undecided. A criterion that needs no evidence is not counted.
+-- left undecided. A criterion that needs no evidence is not counted, and
+-- criteria with the same words, as a deliverable that the acceptance list
+-- repeats, count as one.
 evidenceMap :: Facts -> Answer
 evidenceMap facts
   | null stated = CannotTell
@@ -187,7 +189,8 @@ evidenceMap facts
     stated = [one | one <- criteriaStates facts, needsEvidence (criterionEvidenceState one)]
     missing = criteriaIn [NoEvidence] facts
     undecided = criteriaIn [Undecided] facts
-    count = T.pack . show . length
+    count = T.pack . show . length . nubOrd . wordsOf
+    wordsOf states = [criterionText criterion | criterion <- criteriaOf facts, criterionId criterion `elem` map criterionEvidenceItem states]
 
 -- | No link the checks opened is closed to a reader: none is gone, lies in a
 -- repository that GitHub does not show or asks for a sign-in, and none names
