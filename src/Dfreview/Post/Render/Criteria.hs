@@ -24,7 +24,7 @@ import Dfreview.Post.Render.Sources (Source, lineOfProposal, numberedSources, so
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec)
+import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec, criteriaProposal)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 
 -- | The section, as lines. A criterion has no verdict when the AI review
@@ -103,7 +103,7 @@ criterionTextLine issue spec rechecked criterion verdict = case verdict of
 -- | Where a reader finds the whole text of a criterion: the line of the
 -- proposal on which it starts. One read from the issue has no such page.
 criterionSources :: Spec -> Criterion -> [Source]
-criterionSources spec criterion = [lineOfProposal proposal (criterionLine criterion) | Just proposal <- [specProposal spec]]
+criterionSources spec criterion = [lineOfProposal proposal (criterionLine criterion) | Just proposal <- [criteriaProposal spec]]
 
 -- | A criterion that is not judged here, as an item of a list with each of
 -- its further lines nested under it, every one cut by itself.

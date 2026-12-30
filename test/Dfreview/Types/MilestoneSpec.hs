@@ -8,7 +8,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy (ByteString)
 import Data.Text (Text)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), commentName, commentWithId, contextMergeDay)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), commentName, commentWithId, contextMergeDay, criteriaProposal)
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
@@ -44,6 +44,11 @@ spec = describe "Dfreview.Types.Milestone" $ do
       let mergeDay proposal = contextMergeDay aContext{contextSpec = (contextSpec aContext){M.specProposal = proposal}}
       map mergeDay [Just openProposal{M.proposalMergedAt = Just (posixSecondsToUTCTime 86_400)}, Just openProposal, Nothing]
         `shouldBe` [Just "1970-01-02", Nothing, Nothing]
+
+  describe "criteriaProposal" $
+    it "gives the proposal when the criteria were read from it, and none when they were read from the issue" $ do
+      let readFrom source = criteriaProposal (contextSpec aContext){M.specSource = source, M.specProposal = Just openProposal}
+      map readFrom [FromProposal, FromIssue "PR #12 has no section for Milestone 3"] `shouldBe` [Just openProposal, Nothing]
 
   describe "commentWithId" $
     it "finds a comment of the report, a later or an earlier one of the grantee's by its id, and none for the id of another account's comment" $

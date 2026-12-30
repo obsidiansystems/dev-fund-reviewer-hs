@@ -17,6 +17,8 @@ data SectionStyle
     OtherHeading
   | -- | One row of a table with a milestone column and a criteria column.
     TableRow
+  | -- | An item of a numbered list that a sentence on milestones introduces.
+    ListItem
   deriving stock (Eq, Show)
 
 -- | One milestone's place in a proposal. Lines are counted from 1 and both

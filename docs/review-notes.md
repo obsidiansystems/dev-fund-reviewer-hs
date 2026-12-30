@@ -113,11 +113,11 @@ Before the rewrite, 160 of the 515 recorded cases differed. Adding rules one at 
 - **A line that starts with "•" is no list item.** The prototype reads it as one. GitHub does not, and no fixture has such a line.
 - **The notes are plainer.** The prototype's note on a line whose sentences are set for different milestones says "in part of line 13". The bot's notes name whole lines.
 - **What a reader does not see** is taken out by `Markdown.visible` (HTML comments and invisible characters) before the page is read. The prototype's own function for this does more: it also decodes character references that hide characters, and rewrites reference-style links. The two have not been compared case by case.
-- **The loader** (`Spec.loadSpec`) was not compared. It says why no section was tied, including the case of a guess, but the prototype's loader has more notes, for example on a title that names several milestones.
+- **The loader** (`Spec.loadSpec`) was not compared. It says why no section was tied, including the case of a guess, but the prototype's loader has more notes, for example on a title that names several milestones. When none is tied, the criteria come from the issue, and the merged proposal still says who the grantee, the champion and the organization are.
 
 ### Speed, and two findings about libraries
 
-The first reader took minutes on some texts of the size that GitHub allows for an issue body. The causes were in this code: lines were looked up in a list, the text was parsed again for every paragraph, and a sentence was searched from its start for every character. The reader now parses the text once (`Spec.Page`) and reads it in a time that grows with its length. Two tests in `Spec.CriteriaSpec` hold it to that with a time limit.
+The first reader took minutes on some texts of the size that GitHub allows for an issue body. The causes were in this code: lines were looked up in a list, the text was parsed again for every paragraph, and a sentence was searched from its start for every character. The reader now parses the text once (`Spec.Page`) and reads it in a time that grows with its length. Two tests in `Spec.CriteriaSpec` and one in `Spec.SectionsSpec` hold it to that with a time limit.
 
 Two costs remain that come from libraries. Both were measured in this round, and neither is fixed.
 

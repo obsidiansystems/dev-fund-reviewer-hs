@@ -4,7 +4,8 @@
 -- The text is parsed once, when the page is made. What a reader does not
 -- see is taken out first ('Dfreview.Markdown.visible'), and the lines of
 -- fenced code are blanked, so neither is read as a criterion or as a
--- README's words. Line numbers stay those of the text.
+-- README's words. A quote is read as if the text said it itself. Line
+-- numbers stay those of the text.
 module Dfreview.Spec.Page
   ( Page (..)
   , pageOf
@@ -44,6 +45,8 @@ data Page = Page
   -- ^ The lines on which a list item starts, at any depth.
   , pageRuleLines :: Set Int
   -- ^ The lines that are thematic breaks.
+  , pageQuoteLines :: Set Int
+  -- ^ The lines that start with the mark of a quote.
   }
 
 -- | Parse a text.
@@ -56,12 +59,14 @@ pageOf text =
     , pageTableLines = Map.fromList [(n, t) | t <- tables, n <- [Md.tableLine t .. lastLineOf t]]
     , pageItemLines = Set.fromList (Md.outlineItemLines blocks)
     , pageRuleLines = Set.fromList (Md.outlineRuleLines blocks)
+    , pageQuoteLines = Set.fromList [n | (n, line) <- zip [1 ..] written, ">" `T.isPrefixOf` line]
     }
   where
     -- the two Unicode line separators would end a line in the middle of a sentence
     lineSep c = c == '\x2028' || c == '\x2029'
     view = T.map (\c -> if lineSep c then ' ' else c) (Md.visible text)
-    shown = V.fromList (map (T.dropWhileEnd (== '\r')) (T.splitOn "\n" view))
+    written = map (T.dropWhileEnd (== '\r')) (T.splitOn "\n" view)
+    shown = V.fromList (map unquoted written)
     blocks = Md.outline view
     tables = Md.outlineTables blocks
     -- a table with no rows still has the line under its header
@@ -75,6 +80,14 @@ pageOf text =
         , n <- [from .. to]
         ]
     mask index line = if Set.member (index + 1) fenced then "" else line
+
+-- | A line without the marks of the quotes that it stands in. An amendment
+-- may quote the proposal that it changes, with its milestones. A line that
+-- starts with @>=@ goes on with a sentence.
+unquoted :: Text -> Text
+unquoted line = case T.stripPrefix ">" line of
+  Just rest | not ("=" `T.isPrefixOf` rest) -> unquoted (fromMaybe rest (T.stripPrefix " " rest))
+  _ -> line
 
 -- | A line by its number, counted from 1. It is empty when the page has
 -- no such line.

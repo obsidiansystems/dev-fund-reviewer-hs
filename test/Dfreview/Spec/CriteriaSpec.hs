@@ -152,6 +152,20 @@ spec = describe "Dfreview.Spec.Criteria" $ do
       `shouldBe` replicate 2 (Just ["A client library.", "Every call has a test."])
     textsFor (row "" "A client library on npm.") "1" `shouldBe` Just ["Every call has a test."]
 
+  it "takes what is nested under a milestone in a numbered list for its deliverables, with its wrapped lines and what is nested deeper" $
+    map
+      (textsFor "The work has these milestones:\n\n1. **Wallet**\n   1. A wallet for\n every user.\n   2. A guide.\n      - With pictures.\n2. **Phone**\n   - A wallet for every phone.\n")
+      ["1", "2"]
+      `shouldBe` [Just ["A wallet for every user.", "A guide.; With pictures."], Just ["A wallet for every phone."]]
+
+  it "reads a milestone that an amendment quotes, also from a quote inside a quote" $ do
+    let quoted mark = T.unlines (map (mark <>) ["## Milestone 1: Alpha", "", "**Deliverables:**", "", "- A wallet for every user.", "  - With a guide."])
+    [textsFor (quoted mark) "1" | mark <- ["> ", ">", "> > "]] `shouldBe` replicate 3 (Just ["A wallet for every user.; With a guide."])
+
+  it "keeps the sign >= that a line starts with" $
+    textsFor "## Milestone 1: Alpha\n\n**Deliverables:**\n\n- The service has an uptime of\n>= 99.9% over 30 days.\n" "1"
+      `shouldBe` Just ["The service has an uptime of >= 99.9% over 30 days."]
+
   -- Each of these took minutes when the reader looked lines up in a list,
   -- parsed the text again for every paragraph, and searched a sentence
   -- from its start for every character. Ten seconds is far above what
