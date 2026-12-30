@@ -400,6 +400,71 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     map (textsFor doc) ["1", "2"]
       `shouldBe` [Just ["A wallet for every " <> who <> ".", "CI checks pass on the accepted pull requests."] | who <- ["user", "phone"]]
 
+  it "judges each milestone by every item of the list under words on each milestone" $
+    textsFor "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user.\n\n### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone.\n\n## Acceptance Criteria\n\nEach milestone is delivered when:\n\n- All code is published under Apache 2.0.\n- An audit report is published." "1"
+      `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0.", "An audit report is published."]
+
+  it "judges each milestone by the lists with titles that a sentence on each milestone leads into with a colon, but for a list whose title names another milestone" $ do
+    let doc lead =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "## Acceptance Criteria"
+            , lead
+            , "**Code:**\n\n- All code is published under Apache 2.0."
+            , "**Adoption (Milestone 2):**\n\n- Two teams use the wallet."
+            , "**Security:**\n\n- An audit report is published."
+            ]
+        shared = ["All code is published under Apache 2.0.", "An audit report is published."]
+    map (textsFor (doc "The committee will evaluate the completion\nof each milestone\nbased on:")) ["1", "2"]
+      `shouldBe` [Just ("A wallet for every user." : shared), Just (["A wallet for every phone.", "Two teams use the wallet."] <> shared)]
+    textsFor (doc "Each milestone is accepted when:\n\n**Tests:** Every call has a test.") "1"
+      `shouldBe` Just (["A wallet for every user.", "Tests: Every call has a test."] <> shared)
+    -- a sentence without a colon leads into no list, nor does one that goes on after it
+    [textsFor (doc lead) "1" | lead <- ["Each milestone can be evaluated on its own.", "Each milestone is judged on two grounds:\nthe code and the tests."]]
+      `shouldBe` replicate 2 (Just ["A wallet for every user."])
+
+  it "lets a sentence on some milestones hold for the lists with titles under it, until the next heading or until the words over a list name another milestone" $ do
+    let doc parts =
+          T.intercalate "\n\n" $
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "### Milestone 3: Gamma\n- **Deliverables:** A guide for every user."
+            , "## Acceptance Criteria"
+            ]
+              <> parts
+        -- what each milestone is judged by beside its own deliverable
+        shared parts = [maybe [] (drop 1) (textsFor (doc parts) number) | number <- ["1", "2", "3"]]
+        published = "All code is published under Apache 2.0."
+        code = "**Code:**\n\n- " <> published
+    shared ["Milestones 1 and 2 are accepted when:", code, "**Adoption (Milestone 2):**\n\n- Two teams use the wallet.", "**Security:**\n\n- An audit report is published."]
+      `shouldBe` [[published, "An audit report is published."], [published, "Two teams use the wallet.", "An audit report is published."], []]
+    [shared ["Milestone 1 is accepted when:", code, others <> " accepted when:\n\n- Every call has a test.", "**Adoption:**\n\n- Two teams use the wallet."] | others <- ["Milestone 2 is", "Milestones 1 and 2 are", "Each milestone is"]]
+      `shouldBe` [ [[published], ["Every call has a test."], ["Two teams use the wallet."]]
+                 , [[published, "Every call has a test."], ["Every call has a test."], ["Two teams use the wallet."]]
+                 , [[published, "Every call has a test."], ["Every call has a test."], ["Every call has a test.", "Two teams use the wallet."]]
+                 ]
+    -- a rule does not end it, and the next heading does
+    shared ["Milestones 1 and 2 are accepted when:", code, "---", "**Security:**\n\n- An audit report is published.", "### Adoption", "**Mainnet:**\n\n- Two teams use the wallet."]
+      `shouldBe` [[published, "An audit report is published."], [published, "An audit report is published."], ["Two teams use the wallet."]]
+    -- a line that goes on with an item is no such sentence, and a paragraph after the list is one
+    [ shared ["Milestone 1 is accepted when:\n\n- Every call has a test" <> more <> "\n- " <> published]
+      | more <- [", to which\n  Milestone 2 adds more.", ".\n\n  Milestone 2 adds more.", ".\n\nMilestone 2 is accepted when"]
+      ]
+      `shouldBe` [ [["Every call has a test, to which Milestone 2 adds more.", published], [], []]
+                 , [[published], ["Every call has a test.; Milestone 2 adds more."], []]
+                 , [["Every call has a test."], [published], []]
+                 ]
+    -- only the paragraph right before a list or a line with a label holds for it
+    shared ["Milestone 1 comes first.\n\nMilestone 2 is accepted when\n- " <> published]
+      `shouldBe` [[], [published], []]
+    shared ["Milestone 1 is accepted on two grounds\n**Tests:** Every call has a test.\n- " <> published]
+      `shouldBe` [["Tests: Every call has a test.", published], [], []]
+    -- after the words on another milestone, those of the heading hold again
+    shared ["### Each milestone", "Milestone 1 is accepted when:", code, "Milestone 2 is accepted when:\n\n- Every call has a test.", "**Adoption:**\n\n- Two teams use the wallet."]
+      `shouldBe` [[published, "Two teams use the wallet."], ["Every call has a test.", "Two teams use the wallet."], ["Two teams use the wallet."]]
+
   it "reads the list under a label Delivery and Acceptance in the milestone's own section as its acceptance criteria" $
     [textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A wallet for every user.\n\n**" <> label <> ":**\n\n- CI checks pass on the accepted pull requests.") "1" | label <- ["Delivery and Acceptance", "Delivery & Acceptance"]]
       `shouldBe` replicate 2 (Just ["A wallet for every user.", "CI checks pass on the accepted pull requests."])
