@@ -1210,6 +1210,14 @@ spec = do
       sourceWords (numberedSources (confirming [ran] []) [claimId ran])
         `shouldBe` ("run a1 \\(" <> T.replicate 111 "x" <> "…" <> T.replicate 84 "x" <> "\\), with no network, exit 0, 3 passed `run a1`")
 
+    it "shows what a code check found, and its subject, whole up to the 400 characters of a fold, and leaves out the middle of longer words" $ do
+      let named size =
+            let found = check Map.empty "MS-FILES" Pass "acme/sdk" (T.replicate size "x")
+                cited = claim{claimInput = CodeCheck (findingId found), claimSources = ["code check c1"]}
+             in sourceWords (numberedSources (confirming [cited] []){recheckedChecks = [found]} [claimId cited])
+      named 389 `shouldBe` T.replicate 389 "x" <> " \\(acme/sdk\\) `code check c1`"
+      named 390 `shouldBe` T.replicate 199 "x" <> "…" <> T.replicate 189 "x" <> " \\(acme/sdk\\) `code check c1`"
+
   describe "numberedSources" $ do
     -- the words of one claim, in a review that made these code checks
     let named made input summary =
