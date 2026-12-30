@@ -24,8 +24,8 @@ import Dfreview.Post.Render.Checks (checkSources, checkWords, guessedChecks, lis
 import Dfreview.Post.Render.Criteria (criterionSources, namedCriterion)
 import Dfreview.Post.Render.Evidence (droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
-import Dfreview.Post.Render.Notices (notices)
-import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
+import Dfreview.Post.Render.Notices (amountNotice, notices)
+import Dfreview.Post.Render.Sources (confirmedUrls, lineOfProposal, numberedSources, sourceWords)
 import Dfreview.State (withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
@@ -875,6 +875,38 @@ spec = do
       noticesIn (review Open []){reviewSandboxNote = Just "it was made for another review"}
         `shouldBe` ["The test host's result was not used: it was made for another review.", again]
 
+  describe "amountNotice" $ do
+    let proposed = openProposal{proposalText = "| M1 | 500,000 CC | 40,000 CC |\n| M1, the audit | 80,000 CC |\n| M2 | 300,000 CC |"}
+        reviewed said = (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = specification{specProposal = Just proposed}, contextDelivery = [report said]}}}
+        noticeOf = amountNotice . checksContext . reviewChecks . reviewed
+        page line = "https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md?plain=1#L" <> line <> "-L" <> line
+
+    it "gives the report's amounts and each that the proposal sets for the milestone, with the line of the report and those of the proposal" $
+      noticeOf "Delivered.\nFunding: 650,000 CC and 90,000 CC"
+        `shouldBe` Just
+          ( "The delivery report gives 650,000 CC and 90,000 CC on a line about funding or payment, and the proposal sets 500,000 CC, 40,000 CC and 80,000 CC for this milestone."
+          , [("line 2 of the delivery report", Just "https://example.test/issues/12#issuecomment-5"), ("line 1 of the proposal", Just (page "1")), ("line 2 of the proposal", Just (page "2"))]
+          )
+
+    it "names the first eight amounts of a line and how many more it gives, so that no line of the report takes the room of the verdicts" $
+      fst <$> noticeOf ("Payments: " <> T.unwords [T.pack (show (n :: Int)) <> " CC" | n <- [10_001 .. 10_010]])
+        `shouldSatisfy` any (T.isPrefixOf "The delivery report gives 10001 CC, 10002 CC, 10003 CC, 10004 CC, 10005 CC, 10006 CC, 10007 CC, 10008 CC and 2 more on a line ")
+
+    it "stands under the header with a link to each line, which the posting policy allows, and is not there when the amounts agree" $ do
+      let asking = reviewed "Funding: 650,000 CC"
+          body = wholeComment asking (rechecked [])
+      body
+        `shouldSatisfy` T.isInfixOf
+          ( "\n\nThe delivery report gives 650,000 CC on a line about funding or payment, and the proposal sets 500,000 CC, 40,000 CC and 80,000 CC for this milestone."
+              <> " Sources: [line 1 of the delivery report](<https://example.test/issues/12#issuecomment-5>); [line 1 of the proposal](<"
+              <> page "1"
+              <> ">); [line 2 of the proposal](<"
+              <> page "2"
+              <> ">).\n\n"
+          )
+      linkProblems (allowedLinks asking (rechecked [])) body `shouldBe` []
+      noticeOf "Funding: 500,000 CC" `shouldBe` Nothing
+
   describe "namedCriterion" $
     it "gives a criterion's id and its text without the marks that end it, shown as text and at most as long as asked" $
       map (namedCriterion 20) [criterion "A1" "Use a | b of <img>;", criterion "A2" (T.replicate 21 "a")]
@@ -1024,6 +1056,11 @@ spec = do
       linkProblems (allowedLinks unread (rechecked [])) body `shouldSatisfy` (not . null)
       -- a check about the address, such as one of a link in the report, allows no link to it
       linkProblems (allowedLinks unread{reviewChecks = (checks Open){checksChecks = [licensed{checkSubject = page}]}} (rechecked [])) body `shouldSatisfy` (not . null)
+
+  describe "lineOfProposal" $
+    it "names a line of the proposal by its number, with the address of that line" $
+      lineOfProposal openProposal 4
+        `shouldBe` ("line 4 of the proposal", Just "https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md?plain=1#L4-L4")
 
   describe "criterionSources" $ do
     let page = "https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme.md?plain=1#L7-L7"

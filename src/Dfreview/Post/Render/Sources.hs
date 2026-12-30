@@ -1,15 +1,16 @@
 -- | The sources of one line, as the comment names them: those of a claim the
 -- second read confirmed, what a gate read, the page a code check names, or a
--- criterion's line in the proposal. Each is named by what tells it from the
--- others, so that a reader need not open it to know what it is. A web address
--- is a link, when it can be written so that the checks before posting read
--- that address and no mention in it; every other address is code. The
--- addresses are also what the posting policy allows the comment to link.
+-- line of the proposal. Each is named by what tells it from the others, so
+-- that a reader need not open it to know what it is. A web address is a link,
+-- when it can be written so that the checks before posting read that address
+-- and no mention in it; every other address is code. The addresses are also
+-- what the posting policy allows the comment to link.
 module Dfreview.Post.Render.Sources
   ( Source
   , sourceWords
   , sourcesEnd
   , numberedSources
+  , lineOfProposal
   , confirmedUrls
   , linkAddress
   ) where
@@ -28,7 +29,8 @@ import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Text (cutMiddle, firstWithin)
 import Dfreview.Types.Check (Check (..), checkWithId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, quotedPage, reasonWords)
-import Dfreview.Verify.Claims.Common (fileLinesWords)
+import Dfreview.Types.Milestone (Proposal)
+import Dfreview.Verify.Claims.Common (fileLinesWords, linesWords, proposalUrl)
 import Dfreview.Write.Check (liveMentions)
 import Numeric (showHex)
 
@@ -84,9 +86,9 @@ readsPercent = ["https://github.com/", "https://www.github.com/", "https://www.n
 -- sources of the confirmed claims that a reader can open. A run's id, a
 -- Scan path or a code check's id is not one, so a link to it would lead
 -- nowhere. With what the gates read, the pages the code checks name, the
--- criteria's lines in the proposal, the delivery comments' addresses and the
--- page of the review's own run, these are the only addresses a comment may
--- link.
+-- lines of the proposal on which the criteria start or an amount for the
+-- milestone stands, the delivery comments' addresses and the page of the
+-- review's own run, these are the only addresses a comment may link.
 confirmedUrls :: Rechecked -> [Text]
 confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims)
   where
@@ -114,6 +116,10 @@ numberedSources rechecked ids =
     | ident <- ids
     , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
     ]
+
+-- | A line of the proposal, by its number.
+lineOfProposal :: Proposal -> Int -> Source
+lineOfProposal proposal line = (linesWords line line <> " of the proposal", Just (proposalUrl proposal (Just (line, line))))
 
 -- | The words that name a claim to a reader: its summary, which is what the
 -- model reads of it, but for four kinds. A claim that could not be verified

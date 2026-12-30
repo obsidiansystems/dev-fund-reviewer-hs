@@ -5,7 +5,7 @@ module Dfreview.Checks.Unfinished (unfinishedLines, unfinishedChecks) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), lineFinding)
-import Dfreview.Markdown (Seen (..), linesOutsideCode, ownText, seen, visible)
+import Dfreview.Markdown (Seen (..), ownText, seen, shownLines)
 import Dfreview.Regex (Regex, matches, regex, replaceAll)
 import Dfreview.Spec.Sentences (sentencesAt)
 import Dfreview.Text (cut)
@@ -19,7 +19,7 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 unfinishedLines :: Text -> [(Int, Text)]
 unfinishedLines body =
   [ (number, T.unwords open)
-  | (number, line) <- linesOutsideCode (visible (ownText body))
+  | (number, line) <- shownLines (ownText body)
   , let open = openSentences line
   , not (null open)
   ]

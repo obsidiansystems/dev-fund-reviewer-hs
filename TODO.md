@@ -71,6 +71,7 @@ The candidates, grouped by the job they run in:
 - **Evidence signals** (`Evidence.Signals.*`, `Evidence.Kinds`; evidence job, which holds the key). This covers criterion conditions (security, preparation, publishing a version), the kind of evidence (deployed, wallet, audit, load test, "on request"), "remaining" or "todo", integration words and the negation window.
 - **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env", `Checks.Links` "closed" or "superseded" beside a pull request, `Checks.Usage` nouns of a count, `Checks.Unfinished` TODO, TBD, TBA and the marks `<<<`, `FILL:` and `<TBD>`, `Checks.Versions` the word npm and the words before it; checks job).
 - **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).
+- **A line about funding or payment** (`Checks.Amounts.paymentWords`; verify job, which holds no model key).
 
 Decided (not yet started):
 
