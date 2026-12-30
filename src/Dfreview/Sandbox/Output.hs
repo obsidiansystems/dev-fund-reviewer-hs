@@ -1,6 +1,6 @@
--- | What one run's output means: the counts of its test runner, the failed
--- test or the one line of a failed log worth quoting, and the status the
--- run's two phases give.
+-- | What one run's output means: the counts of its test runner, the first
+-- failed tests or the one line of a failed log worth quoting, and the status
+-- the run's two phases give.
 --
 -- The rule for the status is this. A run fails when the log shows that the
 -- delivered code itself is at fault: its tests failed, or it did not
@@ -39,7 +39,7 @@ import Dfreview.Regex (Regex, allCaptures, capture, captures, matches, regex, re
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
 import Dfreview.Sandbox.Output.Counts.Go (startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (emptyCounts)
-import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, noLogin, noNetwork, ownFailure, testsNeed, withNeeds)
+import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, noLogin, noNetwork, ownFailures, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
@@ -419,7 +419,16 @@ classify network fetch test = case test of
           | Just result <- buildStopped outcome -> result
           | Just named <- stopped -> (Unverified, testsNeedWords <> lacking logText need <> named <> memoryKill)
           | otherwise -> (Unverified, testsNeedWords <> notProvided logText need <> memoryKill)
-      failure = maybe (failLine logText) quoted (ownFailure reports)
+      -- the first three tests that failed for a reason of their own, one that
+      -- failed again with the same error named once, and how many more failed,
+      -- else the log's error. The log of a go test without -v names more tests
+      -- than are counted, since each package counts as one there
+      failure = case splitAt 3 (nubOrd own) of
+        ([], _) -> failLine logText
+        (named, others) ->
+          let left = length others + max 0 (failedTests - length packages - length own)
+           in T.intercalate "; " (named <> ["and " <> more left | left > 0])
+      own = map (cut 150) (ownFailures reports)
       failedWhole = fromMaybe "" (naming "each package that failed with no failed test counts as one")
       stopped = naming (stoppedWords (length packages) logText (map fst reports))
       -- the go packages that failed with no failed test, if there are any,

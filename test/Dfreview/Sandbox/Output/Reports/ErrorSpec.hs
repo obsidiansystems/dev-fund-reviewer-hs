@@ -45,6 +45,9 @@ spec = describe "reportError" $ do
     ["Error: unknown command", "    up_test.go:33: exit code 1, want 0"] `gives` "up_test.go:33: exit code 1, want 0"
     ["read 2 offers", "Error: unknown command", "    helpers.go:44: no offer"] `gives` "helpers.go:44: no offer"
 
+  it "leaves out the kind and the code that Daml puts before the message of an exception" $
+    ["Error: User failure: UNHANDLED_EXCEPTION/DA.Exception.GeneralError:GeneralError (error category 9): expected no offer"] `gives` "expected no offer"
+
   it "leaves out the calls that a Python exception group prints before its error" $
     ["  + Exception Group Traceback (most recent call last):", "  |   File \"/w/repo/test_ledger.py\", line 9, in test_offers", "  |     async with TaskGroup() as group:", "  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)", "  +-+---------------- 1 ----------------"]
       `gives` "ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)"

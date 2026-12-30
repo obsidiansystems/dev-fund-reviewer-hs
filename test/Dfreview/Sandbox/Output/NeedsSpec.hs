@@ -6,7 +6,7 @@ module Dfreview.Sandbox.Output.NeedsSpec (spec) where
 import Data.Foldable (forM_)
 import Data.Text qualified as T
 import Dfreview.Regex (matches)
-import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, noLogin, noNetwork, ownFailure, testsNeed, withNeeds)
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, noLogin, noNetwork, ownFailures, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Output.Reports.Common (ofOne)
 import Dfreview.Types.Sandbox (Network (..))
@@ -173,8 +173,8 @@ spec = do
       testsNeed 1 (withNeeds Offline (failedReports [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"])) `shouldBe` Nothing
       testsNeed 1 (withNeeds Offline (failedReports ["FAIL test/codec.test.ts", "  ● codec › rounds", "    expect(received).toBe(expected)", "Test Suites: 1 failed, 1 total", "Tests:       1 failed, 1 total", refused])) `shouldBe` Nothing
 
-  describe "ownFailure" $ do
-    it "names the first failed test that needed nothing the network lacks, with its error, and passes over a report with no error or no name" $ do
+  describe "ownFailures" $ do
+    it "names each failed test that needed nothing the network lacks, with its error, and passes over a report with no error or no name" $ do
       let reports =
             [ ofOne "submits" ["Error: connect ECONNREFUSED 127.0.0.1:3975"]
             , ofOne "stops" []
@@ -182,9 +182,10 @@ spec = do
             , ofOne "counts" ["AssertionError: 2 == 3"]
             , ofOne "rounds" ["AssertionError: 1 == 2"]
             ]
-      ownFailure (withNeeds Offline reports) `shouldBe` Just "counts: AssertionError: 2 == 3"
-      ownFailure (withNeeds Localnet reports) `shouldBe` Just "submits: Error: connect ECONNREFUSED 127.0.0.1:3975"
+          own = ["counts: AssertionError: 2 == 3", "rounds: AssertionError: 1 == 2"]
+      ownFailures (withNeeds Offline reports) `shouldBe` own
+      ownFailures (withNeeds Localnet reports) `shouldBe` "submits: Error: connect ECONNREFUSED 127.0.0.1:3975" : own
 
     it "cuts a long name, so that the error stays in sight" $
-      ownFailure (withNeeds Offline [ofOne (T.replicate 121 "n") ["AssertionError: 2 == 3"]])
-        `shouldBe` Just (T.replicate 119 "n" <> "…: AssertionError: 2 == 3")
+      ownFailures (withNeeds Offline [ofOne (T.replicate 81 "n") ["AssertionError: 2 == 3"]])
+        `shouldBe` [T.replicate 79 "n" <> "…: AssertionError: 2 == 3"]

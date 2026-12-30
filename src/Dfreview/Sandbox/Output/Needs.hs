@@ -1,7 +1,7 @@
 -- | What a failed run needed that the test environment does not give, and
 -- the line of its log that shows it: a running Canton node, a fresh ledger,
 -- Docker, a browser, credentials, a Python module, the network or any other
--- service. Also the first failed test that needed none of these, and its error.
+-- service. Also the failed tests that needed none of these, each with its error.
 --
 -- Once tests are counted as failed, a need is read in each failed test's
 -- own report ("Dfreview.Sandbox.Output.Reports"), and it stands only when
@@ -13,7 +13,7 @@ module Dfreview.Sandbox.Output.Needs
   ( Need (..)
   , withNeeds
   , testsNeed
-  , ownFailure
+  , ownFailures
   , logNeed
   , noLogin
   , noNetwork
@@ -42,7 +42,7 @@ data Need = Need
   deriving stock (Eq, Show)
 
 -- | The reports in a log, each with the need that it shows on this network,
--- which 'testsNeed' and 'ownFailure' both go by. A report that several failed
+-- which 'testsNeed' and 'ownFailures' both go by. A report that several failed
 -- tests share is read once, so that a log takes a time that grows with its
 -- length.
 withNeeds :: Network -> [Report] -> [(Report, Maybe Need)]
@@ -56,18 +56,17 @@ testsNeed failed reports = do
   guard (sum (map (reportTests . fst) reports) >= failed)
   listToMaybe =<< traverse snd reports
 
--- | The name and the error of the first failed test whose report gives both
--- and shows no need, given the reports in the log with their needs. A go test
--- that panicked, for one, has no error in its report. A long name is cut, so
--- that the error stays in sight.
-ownFailure :: [(Report, Maybe Need)] -> Maybe Text
-ownFailure reports =
-  listToMaybe
-    [ cut 120 name <> ": " <> line
-    | (report, Nothing) <- reports
-    , Just name <- [reportName report]
-    , Just line <- [reportError (reportLines report)]
-    ]
+-- | The name and the error of each failed test whose report gives both and
+-- shows no need, given the reports in the log with their needs. A go test that
+-- panicked, for one, has no error in its report. A long name is cut, so that
+-- the error stays in sight.
+ownFailures :: [(Report, Maybe Need)] -> [Text]
+ownFailures reports =
+  [ cut 80 name <> ": " <> line
+  | (report, Nothing) <- reports
+  , Just name <- [reportName report]
+  , Just line <- [reportError (reportLines report)]
+  ]
 
 -- | The need that a failed test's report shows. The name of the test is not
 -- in its report, and the lines of 'whereItFailed' are not read: a test of

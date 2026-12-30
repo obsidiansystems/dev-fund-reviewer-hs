@@ -420,7 +420,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       onSandbox 1 sandboxStarted [failing, "Main:swaps SUCCESS"] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed")
       onSandbox 1 sandboxStarted [taken, "Main:pays SUCCESS"]
         `shouldBe` (Unverified, "the project's own tests need a fresh ledger, which the test environment does not provide: Party already exists: party Alice::1220d42e4dc9... is already allocated")
-      onSandbox 1 sandboxStarted [taken, failing] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed")
+      onSandbox 1 sandboxStarted [taken, failing] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed; and 1 more")
       onSandbox 1 sandboxStarted ["Main:slow FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed: UNAVAILABLE: io exception"]
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, and the sandbox that the review started for the scripts stopped answering: Command Submit failed: UNAVAILABLE: io exception")
       onSandbox 1 sandboxStarted ["Connection refused: localhost/127.0.0.1:6865"]
@@ -444,12 +444,13 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         ended 1 ("File:     daml/Main.daml\nSeverity: DsError\nMessage: \n  daml/Main.daml:10:5: error:\n    Variable not in scope: total\n" <> next)
           `shouldBe` (Fail, "the delivered code did not compile: daml/Main.daml:10:5: error: Variable not in scope: total")
 
-    it "fails a Daml package for a script that failed, and not as code that does not compile, and quotes the line that names it, also when another package was tested after it" $ do
+    it "fails a Daml package for the scripts that failed, and not as code that does not compile, and quotes the lines that name them, also when another package was tested after it" $ do
       let scriptError = "Source:   Script: pays\nSeverity: DsError\nMessage: \nScript execution failed:\n  Failed with status: UNHANDLED_EXCEPTION/DA.Exception.AssertionFailed:AssertionFailed: the sum is wrong\n"
           olderSummary = "Test Summary\n\ndaml/Main.daml:pays: failed\ndaml/Main.daml:refunds: ok, 1 active contracts, 1 transactions.\n"
           summary = "Test Summary (escrow): 1 failed, 1 passed\nFailed tests (passing tests omitted):\ndaml/Main.daml: 1 test failed: pays\n"
           next = "\n2026-12-29 22:05:06.08 [ERROR]  [test ScriptService] \nSCRIPT SERVICE STDERR: Failed to find a usable hardware address from the network interfaces; using random bytes: 58:c1:4a\nTest Summary (auction): 2 passed\ndaml/Main.daml: 2 tests passed\n"
       ended 1 (scriptError <> olderSummary) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml:pays: failed")
+      ended 1 (scriptError <> olderSummary <> "daml/Main.daml:swaps: failed\n") `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml:pays: failed; daml/Main.daml:swaps: failed")
       ended 1 (scriptError <> summary <> next) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml: 1 test failed: pays")
 
     it "names the package of a pnpm or npm workspace whose build fails, unless the compiler's line names it" $ do
@@ -1141,10 +1142,30 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
       fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
 
-    it "quotes the first failed test that failed for a reason of its own, its name and its error, cut to 200 characters" $ do
-      let vitest failure = " FAIL  test/ledger.test.ts > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n⎯⎯⎯⎯[1/2]⎯\n FAIL  test/ledger.test.ts > counts\n" <> failure <> "\n⎯⎯⎯⎯[2/2]⎯\n      Tests  2 failed (2)"
-      ended 1 (vitest "AssertionError: 2 == 3") `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: AssertionError: 2 == 3")
-      ended 1 (vitest (T.replicate 300 "x")) `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: " <> T.replicate 169 "x" <> "…")
+    it "names the first three tests that failed for a reason of their own, each with its error and cut to 150 characters, and says how many more failed" $ do
+      let report (name, failure) = " FAIL  a.test.ts > " <> name <> "\n" <> failure <> "\n⎯⎯⎯⎯\n"
+          said failures = ended 1 (foldMap report failures <> "      Tests  " <> T.pack (show (length failures)) <> " failed | 4 passed")
+          named failures = (Fail, "the project's own tests failed: " <> T.intercalate "; " failures)
+          refused = ("submits", "Error: connect ECONNREFUSED 127.0.0.1:3975")
+          own = [("a", "2 == 3"), ("b", "3 == 4"), ("c", "4 == 5"), ("d", "5 == 6"), ("e", "6 == 7")]
+          firstThree = ["a.test.ts > a: 2 == 3", "a.test.ts > b: 3 == 4", "a.test.ts > c: 4 == 5"]
+      said [refused, ("a", "2 == 3")] `shouldBe` named ["a.test.ts > a: 2 == 3", "and 1 more"]
+      said (take 3 own) `shouldBe` named firstThree
+      said own `shouldBe` named (firstThree <> ["and 2 more"])
+      -- go counts the test that holds the failed one too
+      ended 1 "=== RUN   TestRounds\n=== RUN   TestRounds/up\n    rounds_test.go:20: got 1, want 2\n--- FAIL: TestRounds (0.00s)\n    --- FAIL: TestRounds/up (0.00s)\nFAIL\nFAIL\texample.com/x/rounds\t0.014s\n"
+        `shouldBe` named ["TestRounds/up: rounds_test.go:20: got 1, want 2", "and 1 more"]
+      said [("a", T.replicate 200 "x")] `shouldBe` named ["a.test.ts > a: " <> T.replicate 134 "x" <> "…"]
+
+    it "names once a test that Gradle tried three times, and then the other that failed" $ do
+      let failing test failure = "LedgerTest > " <> test <> "() FAILED\n    java.lang.AssertionError: " <> failure <> "\n\n"
+      ended 1 (T.replicate 3 (failing "transfers" "expected:<1> but was:<2>") <> failing "balances" "expected:<3> but was:<4>" <> "5 tests completed, 4 failed\n")
+        `shouldBe` (Fail, "the project's own tests failed: LedgerTest > transfers(): java.lang.AssertionError: expected:<1> but was:<2>; LedgerTest > balances(): java.lang.AssertionError: expected:<3> but was:<4>")
+
+    it "says how many tests past the third a go test without -v names, beside a package that failed with no failed test" $ do
+      let failing name = "--- FAIL: " <> name <> " (0.00s)\n    rounds_test.go:9: got 1, want 2\n"
+      ended 1 (foldMap failing ["TestA", "TestB", "TestC", "TestD"] <> "FAIL\nFAIL\texample.com/x/rounds\t0.014s\npanic: open testdata/ledger.json: no such file or directory\nFAIL\texample.com/x/ledger\t0.039s\n")
+        `shouldBe` (Fail, "the project's own tests failed: TestA: rounds_test.go:9: got 1, want 2; TestB: rounds_test.go:9: got 1, want 2; TestC: rounds_test.go:9: got 1, want 2; and 1 more; each package that failed with no failed test counts as one: example.com/x/ledger")
 
     it "quotes the log's last error when no report gives a failed test with its error, as of MUnit or of a go test that panicked" $ do
       let logs =

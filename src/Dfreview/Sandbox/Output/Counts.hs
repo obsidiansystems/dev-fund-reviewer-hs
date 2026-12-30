@@ -42,6 +42,7 @@ module Dfreview.Sandbox.Output.Counts
   , clean
   , runnerPrefix
   , scriptName
+  , testedScript
   ) where
 
 import Control.Applicative ((<|>))
@@ -203,10 +204,9 @@ dpmLine c l = case captures damlScript l <|> captures ledgerScript l <|> capture
   where
     passed = c{testsPassed = testsPassed c + 1}
 
--- | A file that ends in @.daml@, a script and its result. Neither name
--- holds a blank, and the result is a whole word.
+-- | A script that @dpm test@ ran and its result, which is a whole word.
 damlScript :: Regex
-damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
+damlScript = regex ("^" <> testedScript <> ": (ok|failed|FAILED)(?!\\w)")
 
 -- | The line in which @dpm test@ of SDK 3.7 sums up the scripts of a package.
 -- It names no failed ones when there are none.
@@ -221,6 +221,11 @@ ledgerScript = regex ("^" <> scriptName <> " (SUCCESS|FAILURE)(?: \\(|$)")
 -- | How @dpm script@ names a script: its module, a colon and its own name.
 scriptName :: Text
 scriptName = "[A-Z][\\w.]*:[\\w']+"
+
+-- | How @dpm test@ names a script: its file, which ends in @.daml@, a colon and
+-- its own name. Neither holds a blank.
+testedScript :: Text
+testedScript = "\\S+\\.daml:\\S+"
 
 -- | The text without its terminal's colour and cursor sequences, one that
 -- a cut left without its end included, and with each carriage return that

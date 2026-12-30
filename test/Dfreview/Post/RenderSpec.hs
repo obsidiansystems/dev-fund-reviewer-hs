@@ -552,9 +552,9 @@ spec = do
       withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[2"}
         `shouldSatisfy` T.isInfixOf "; failed: the project's own tests failed: 2 failed. Log: "
 
-    it "cuts the reason a run failed at 600 characters, counted without the codes that colour it" $
-      withRun runRecord{recordStatus = Fail, recordExit = Just 101, recordDetail = "\ESC[31m" <> T.replicate 700 "x" <> "\ESC[39m", recordTests = Nothing}
-        `shouldSatisfy` T.isInfixOf ("with no network: exit 101; failed: " <> T.replicate 599 "x" <> "…. Log: ")
+    it "cuts the reason a run failed at 800 characters, counted without the codes that colour it" $
+      withRun runRecord{recordStatus = Fail, recordExit = Just 101, recordDetail = "\ESC[31m" <> T.replicate 900 "x" <> "\ESC[39m", recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf ("with no network: exit 101; failed: " <> T.replicate 799 "x" <> "…. Log: ")
 
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord

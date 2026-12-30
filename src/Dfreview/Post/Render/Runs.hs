@@ -88,8 +88,8 @@ stepWords review record = maybe "" (", citing " <>) (named =<< step)
 -- whose own command exited 0. Of the runs that passed, only one that ended
 -- with its fetch has such words: why it built and tested nothing. The host
 -- quotes a line of the log, whose colour codes would show as text such as
--- [31m, so they go first. 600 characters hold a quoted line and the names of
--- three packages that count as failed tests.
+-- [31m, so they go first. 800 characters hold three failed tests with their
+-- errors and the names of three packages that count as failed tests.
 whyText :: RunRecord -> Text
 whyText record = case recordStatus record of
   Pass
@@ -97,7 +97,7 @@ whyText record = case recordStatus record of
     | otherwise -> ""
   status -> "; " <> statusWords status <> ": " <> why
   where
-    why = plain 600 (clean (recordDetail record))
+    why = plain 800 (clean (recordDetail record))
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
