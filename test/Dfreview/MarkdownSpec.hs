@@ -47,9 +47,17 @@ spec = do
   describe "images" $ do
     it "finds an image with its alternative text and its line, and no link" $
       images sampleLinks `shouldBe` [Link "https://img.example/i.png" "pic" 7]
-    it "finds every image, one that a link shows too, and none that is written as HTML or shown in code" $
-      map linkUrl (images "[![one](https://a.example/1.png)](https://a.example/x) ![two](https://a.example/2.gif)\n\n<img src=\"https://a.example/3.png\">\n\n`![four](https://a.example/4.png)`\n")
+    it "finds every image, one that a link shows too, and none that code shows" $
+      map linkUrl (images "[![one](https://a.example/1.png)](https://a.example/x) ![two](https://a.example/2.gif)\n\n`![three](https://a.example/3.png)`\n")
         `shouldBe` ["https://a.example/1.png", "https://a.example/2.gif"]
+    it "finds an image in HTML, as GitHub writes an attached one, in a block and inside a sentence, with or without an alternative text" $
+      images "The count:\n\n<img width=\"900\" alt=\"the result\" src=\"https://a.example/1.png\" />\n\nand <IMG SRC=' https://a.example/2.png '> here, not <img alt=\"none\">\n"
+        `shouldBe` [Link "https://a.example/1.png" "the result" 3, Link "https://a.example/2.png" "" 5]
+
+  describe "withoutImages" $
+    it "leaves out the images in Markdown and in HTML, and keeps the links" $
+      withoutImages "Two ![one](https://a.example/1.png) and <IMG alt=\"two\"\n  src=\"https://a.example/2.png\" /> of [the app](https://a.example)."
+        `shouldBe` "Two  and  of [the app](https://a.example)."
 
   describe "lineOfLink" $
     it "gives the line a link starts on, empty in a text that has no such line" $ do

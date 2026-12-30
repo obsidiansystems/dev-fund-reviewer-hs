@@ -738,7 +738,7 @@ spec = do
       unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
       unread []
         `shouldSatisfy` T.isInfixOf
-          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. When a comment with a link is the delivery, \
+          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. When a comment with a link or a picture is the delivery, \
           \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
       checkPublish 12 [] (unread []) Nothing `shouldBe` []
@@ -750,12 +750,12 @@ spec = do
       commented [] ["outsider"]
         `shouldSatisfy` T.isInfixOf
           "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. \
-          \The review did not read what `outsider` posted with a link, because this account is not linked to the grant. When a comment with a link is the delivery, \
+          \The review did not read what `outsider` posted with a link or a picture, because this account is not linked to the grant. When a comment with a link or a picture is the delivery, \
           \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
       commented [] ["outsider", "other"]
-        `shouldSatisfy` T.isInfixOf " what `outsider` and `other` posted with a link, because these accounts are not linked to the grant. "
+        `shouldSatisfy` T.isInfixOf " what `outsider` and `other` posted with a link or a picture, because these accounts are not linked to the grant. "
       commented [] ["one", "two", "three", "four", "five", "six", "seven"]
-        `shouldSatisfy` T.isInfixOf " what `one`, `two`, `three`, `four`, `five` and 2 more posted with a link, "
+        `shouldSatisfy` T.isInfixOf " what `one`, `two`, `three`, `four`, `five` and 2 more posted with a link or a picture, "
       commented ["outsider"] ["outsider", "other"] `shouldBe` unread ["outsider"]
       checkPublish 12 [] (commented [] ["outsider", "other"]) Nothing `shouldBe` []
 
@@ -767,11 +767,11 @@ spec = do
             linking
               <> " That command links no listed reviewer and no champion. When the delivery is what "
               <> accounts
-              <> " posted with a link, Foundation staff name the account for this grant in `.github/dev-fund-reviewer/grantees.yml` first, under the grant's merged proposal, which this issue has to name.\n"
+              <> " posted with a link or a picture, Foundation staff name the account for this grant in `.github/dev-fund-reviewer/grantees.yml` first, under the grant's merged proposal, which this issue has to name.\n"
       commented ["listed"] `shouldSatisfy` T.isInfixOf (named "`listed`")
-      commented ["listed"] `shouldSatisfy` T.isInfixOf "there is no evidence to check yet. When a comment with a link is the delivery, "
+      commented ["listed"] `shouldSatisfy` T.isInfixOf "there is no evidence to check yet. When a comment with a link or a picture is the delivery, "
       commented ["listed", "outsider", "champ-one"] `shouldSatisfy` T.isInfixOf (named "`listed` and `champ-one`")
-      commented ["listed", "outsider"] `shouldSatisfy` T.isInfixOf " what `outsider` posted with a link, because this account is not linked to the grant. "
+      commented ["listed", "outsider"] `shouldSatisfy` T.isInfixOf " what `outsider` posted with a link or a picture, because this account is not linked to the grant. "
       commented ["outsider"] `shouldSatisfy` T.isInfixOf (linking <> "\n")
       checkPublish 12 [] (withState (emptyState 12) (commented ["listed", "champ-one"])) Nothing `shouldBe` []
 

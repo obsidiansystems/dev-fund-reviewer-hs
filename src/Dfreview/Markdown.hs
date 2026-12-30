@@ -11,6 +11,7 @@ module Dfreview.Markdown
   ( Link (..)
   , links
   , images
+  , withoutImages
   , lineOfLink
   , withoutEndMarks
   , Heading (..)
@@ -66,7 +67,7 @@ import Dfreview.Markdown.Blocks
   )
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, htmlTextOf, isHiddenChar, markdownPath, renderedPath, shownChars, shownFile, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
-import Dfreview.Regex (Regex, allCaptures, regex)
+import Dfreview.Regex (Regex, allCaptures, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, oneLine)
 import Text.HTML.TagSoup (ParseOptions (..), Tag (..), canonicalizeTags, innerText, isTagCloseName, isTagOpenName, parseOptions, parseTagsOptions)
 
@@ -109,10 +110,32 @@ htmlLinks node =
   , Just url <- [attributeOf "href" attributes]
   ]
 
--- | Every image in Markdown, in document order, with its alternative text as
--- the label and the line it starts on. One in HTML is left out.
+-- | Every image, in document order, with its alternative text as the label
+-- and the line it starts on. GitHub writes one that is attached to a comment
+-- as HTML.
 images :: Text -> [Link]
-images text = [linkTo url node | node <- everyNode (parse text), IMAGE url _ <- [typeOf node]]
+images text = concatMap imagesAt (everyNode (parse text))
+  where
+    imagesAt node = case typeOf node of
+      IMAGE url _ -> [linkTo url node]
+      _ -> htmlImages node
+
+-- | The images in the HTML of a node.
+htmlImages :: Node -> [Link]
+htmlImages node =
+  [ Link{linkUrl = url, linkLabel = fromMaybe "" (attributeOf "alt" attributes), linkLine = line}
+  | (line, TagOpen "img" attributes : _) <- tagsOnLines node
+  , Just url <- [attributeOf "src" attributes]
+  ]
+
+-- | A text without its images, in Markdown and in HTML. It goes by the source,
+-- so an image that code shows is left out too.
+withoutImages :: Text -> Text
+withoutImages = replaceAll imagePattern ""
+
+-- | An image in the source of a text.
+imagePattern :: Regex
+imagePattern = regexI "<img\\b[^>]*>|!\\[[^\\]]*\\]\\([^)]*\\)"
 
 -- | The value of an attribute, without the blanks around it.
 attributeOf :: Text -> [(Text, Text)] -> Maybe Text

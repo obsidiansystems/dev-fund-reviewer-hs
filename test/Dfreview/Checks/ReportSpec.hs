@@ -91,6 +91,12 @@ spec = do
       map commentLooksLikeReport [oneLinkReport, oneLinkReport <> "See [docs/guide.md](docs/guide.md)."] `shouldBe` [True, True]
     it "takes a report that is written in HTML, with its one link there" $
       commentLooksLikeReport ("<p>" <> T.replace "https://github.com/acme/sdk/tree/v1.2.0" "<a href=\"https://github.com/acme/sdk/tree/v1.2.0\">v1.2.0</a>" oneLinkReport <> "</p>") `shouldBe` True
+    it "takes a report that shows a picture and links nothing" $
+      commentLooksLikeReport (T.replace "https://github.com/acme/sdk/tree/v1.2.0" "<img width=\"900\" alt=\"result\" src=\"https://github.com/user-attachments/assets/abc\" />" oneLinkReport) `shouldBe` True
+    it "refuses a short comment with many pictures, in HTML and in Markdown, which add no words to it" $ do
+      let screens picture = "The screens of the release:\n" <> T.replicate 4 (picture <> "\n")
+      map (commentLooksLikeReport . screens) ["<img width=\"1512\" height=\"982\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f\" />", "![Image](https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f)"]
+        `shouldBe` [False, False]
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
     it "takes a comment from 301 characters on" $ do
@@ -156,7 +162,7 @@ spec = do
       found `shouldBe` []
 
   describe "orShortComments" $
-    it "keeps a report, and without one takes the grantee's comments with a link of their own, oldest first" $ do
+    it "keeps a report, and without one takes the grantee's comments with a link or a picture of their own, oldest first" $ do
       let short ident author = comment ident author ("2026-01-0" <> T.pack (show (20 - ident)) <> "T10:00:00Z")
           pulls = "PRs: https://github.com/acme/sdk/pull/7"
           comments =
@@ -167,11 +173,12 @@ spec = do
             , short 15 "acme" ("_Originally posted by @bob in " <> pulls <> "_")
             , short 16 "bob" pulls
             , short 17 "tracker[bot]" pulls
+            , short 18 "acme" "The count:\n\n![result](https://github.com/user-attachments/assets/abc)"
             ]
           taken = map reportId . orShortComments (`elem` ["acme", "alice", "tracker[bot]"]) comments
           report = pickReport (== "acme") Nothing (issue "acme" sampleReport) []
       taken report `shouldBe` [0]
-      taken [] `shouldBe` [12, 11]
+      taken [] `shouldBe` [18, 12, 11]
 
   describe "postedReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]

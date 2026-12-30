@@ -33,7 +33,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
-import Dfreview.Markdown (linkUrl, links, ownText, visible)
+import Dfreview.Markdown (images, linkUrl, links, ownText, visible, withoutImages)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Text (code, cut, sentenceList)
 import Dfreview.Types.Milestone (ReportComment (..), reportAuthors)
@@ -129,16 +129,17 @@ ownWords = T.intercalate "\n\n" . map (ownText . reportBody)
 
 -- | Whether a comment reads as a delivery report, whoever wrote it: long
 -- enough to be a report, in its own words, about the delivery and with a
--- link.
+-- link or a picture.
 commentLooksLikeReport :: Text -> Bool
-commentLooksLikeReport = maybe False isReport . ownWithLink
+commentLooksLikeReport = maybe False isReport . ownWithEvidence
   where
-    isReport own = T.length own > 300 && deliveryHint own
+    -- the tag of an attached picture alone has some 130 characters
+    isReport own = T.length (withoutImages own) > 300 && deliveryHint own
 
--- | A comment's own words, when they give a link and it is not someone
--- else's comment quoted.
-ownWithLink :: Text -> Maybe Text
-ownWithLink body = own <$ guard (not (quotesOther body) && any (isWeb . linkUrl) (links own))
+-- | A comment's own words, when they give a link or show a picture and it is
+-- not someone else's comment quoted.
+ownWithEvidence :: Text -> Maybe Text
+ownWithEvidence body = own <$ guard (not (quotesOther body) && any (isWeb . linkUrl) (links own <> images own))
   where
     own = ownText body
 
@@ -171,19 +172,20 @@ pickReport isGrantee bodyEdited issue comments
   | otherwise = granteeComments commentLooksLikeReport isGrantee comments
 
 -- | The given report of the grantee or, when there is none, the grantee's
--- comments with a link, however short. Such a comment starts no review by
--- itself.
+-- comments with a link or a picture, however short. Such a comment starts no
+-- review by itself.
 orShortComments :: (Text -> Bool) -> [Comment] -> [ReportComment] -> [ReportComment]
 orShortComments isGrantee comments reports
-  | null reports = granteeComments (isJust . ownWithLink) isGrantee comments
+  | null reports = granteeComments (isJust . ownWithEvidence) isGrantee comments
   | otherwise = reports
 
 -- | Whether this login wrote a delivery report on the issue that the review
 -- would read if the login were in the grantee set or, while that set has no
--- report, a comment with a link: what a listed reviewer's @/verify \@login@
--- needs to link it to the grant. No bot did, since the grantee set never
--- holds one. Such a comment counts here also beside a report by another
--- account outside the grant, though the review then reads none.
+-- report, a comment with a link or a picture: what a listed reviewer's
+-- @/verify \@login@ needs to link it to the grant. No bot did, since the
+-- grantee set never holds one. Such a comment counts here also beside a
+-- report by another account outside the grant, though the review then reads
+-- none.
 postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
 postedReport isGrantee issue comments login =
   not (isBotAuthor login)
@@ -212,13 +214,13 @@ unlinkedAuthors reviewers reports issue comments
 unlinkedWords :: [Text] -> Text
 unlinkedWords accounts = sentenceList (map code accounts) <> ", not linked to the grant, not read"
 
--- | The accounts not linked to the grant that posted a comment with a link,
--- however short, while the review reads nothing as the delivery: the team's
--- may be among them. By login in lower case, each once, and never a bot nor
--- a grantee. The newest comment comes first, since a person starts such a
--- review after the delivery, and an adopter may have confirmed before it.
--- The given reports are those the review reads, as 'orShortComments' gives
--- them.
+-- | The accounts not linked to the grant that posted a comment with a link
+-- or a picture, however short, while the review reads nothing as the
+-- delivery: the team's may be among them. By login in lower case, each once,
+-- and never a bot nor a grantee. The newest comment comes first, since a
+-- person starts such a review after the delivery, and an adopter may have
+-- confirmed before it. The given reports are those the review reads, as
+-- 'orShortComments' gives them.
 unlinkedCommenters :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [Text]
 unlinkedCommenters isGrantee reports comments
   | null reports = reportAuthors (reverse (orShortComments (not . isGrantee) comments reports))
