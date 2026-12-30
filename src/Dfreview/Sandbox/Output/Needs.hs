@@ -1,7 +1,7 @@
 -- | What a failed run needed that the test environment does not give, and
 -- the line of its log that shows it: a running Canton node, a fresh ledger,
--- Docker, a browser, credentials, the network or any other service. Also the
--- first failed test that needed none of these, and its error.
+-- Docker, a browser, credentials, a Python module, the network or any other
+-- service. Also the first failed test that needed none of these, and its error.
 --
 -- Once tests are counted as failed, a need is read in each failed test's
 -- own report ("Dfreview.Sandbox.Output.Reports"), and it stands only when
@@ -129,6 +129,7 @@ needs =
   , ("Docker", noDocker)
   , ("a browser", noBrowser)
   , ("credentials", noCredentials)
+  , ("a Python module", noModule)
   , ("the network", noNetwork)
   , (runningService, [regexI (connectionRefused <> "|" <> notConnected)])
   ]
@@ -214,6 +215,12 @@ noCredentials =
     secret = "(?<!ReferenceError: )(?<!NameError: name ')\\b[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|PASSWORD|MNEMONIC|CREDENTIALS?)\\b"
     unset = "not set|not defined|undefined|missing|required|must be set|is empty"
 
+-- | The words of a line that shows that a Python module is not installed. The
+-- project can declare it in a place that "Dfreview.Sandbox.Plan.Python" does
+-- not read.
+noModule :: [Regex]
+noModule = [regex "\\bModuleNotFoundError: No module named "]
+
 -- | The words of a line that shows that a host was not found or not
 -- reached, and what npm, Go and cargo, or Maven and Gradle, print offline
 -- for what the fetch did not download.
@@ -285,8 +292,9 @@ refused = connectionRefused <> "|UNAVAILABLE"
 notConnected :: Text
 notConnected = "could(?: not|n't) connect|cannot connect|failed to connect|error sending request"
 
--- | What a client says when it finds no address for a host's name.
+-- | What a client says when it finds no address for a host's name. Node's word
+-- is taken whole, since the letters stand in @FileNotFoundError@ too.
 notResolved :: Text
 notResolved =
-  "ENOTFOUND|EAI_AGAIN|Could not resolve host|Temporary failure in name resolution"
+  "\\bENOTFOUND\\b|EAI_AGAIN|Could not resolve host|Temporary failure in name resolution"
     <> "|Name or service not known|failed to lookup address|no such host|server misbehaving"

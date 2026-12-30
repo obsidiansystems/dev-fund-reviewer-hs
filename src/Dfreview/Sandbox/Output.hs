@@ -9,11 +9,12 @@
 -- limit, a full disk or @\/tmp@, a tool, a toolchain version or a C library
 -- the image lacks, a DAR the repository does not hold or that was not
 -- downloaded, a Canton sandbox of the run's own that did not start or stopped
--- answering, or a node, a fresh ledger, Docker, a browser, credentials, the
--- network or another service that the run or each of its failed tests needed
--- ("Dfreview.Sandbox.Output.Needs"). So is a run that ended well when Cargo
--- left a published crate out of its build, or when no script ran on its
--- sandbox. What the review could not run is never held against the delivery.
+-- answering, or a node, a fresh ledger, Docker, a browser, credentials, a
+-- Python module, the network or another service that the run or each of its
+-- failed tests needed ("Dfreview.Sandbox.Output.Needs"). So is a run that ended
+-- well when Cargo left a published crate out of its build, or when no script
+-- ran on its sandbox. What the review could not run is never held against the
+-- delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine

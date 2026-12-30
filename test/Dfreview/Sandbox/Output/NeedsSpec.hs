@@ -20,7 +20,8 @@ spec = do
       let noDocker = "Cannot connect to the Docker daemon at unix:///run/user/1000/docker.sock. Is the docker daemon running?"
           noHost = "Error: getaddrinfo ENOTFOUND api.example.org"
           takenParty = "Command AllocateParty failed: INVALID_ARGUMENT: Party already exists: party Alice::1220d42e4dc9... is already allocated on this node"
-          inOrder = ["Error: the participant at ledger.example.com is unreachable", takenParty, noDocker, "Run \"playwright install chrome\"", "npm error code E401", noHost, "Error: connect ECONNREFUSED 127.0.0.1:5432"]
+          noModule = "ModuleNotFoundError: No module named 'hypothesis'"
+          inOrder = ["Error: the participant at ledger.example.com is unreachable", takenParty, noDocker, "Run \"playwright install chrome\"", "npm error code E401", noModule, noHost, "Error: connect ECONNREFUSED 127.0.0.1:5432"]
       forM_ ["Canton", "LocalNet", "participant", "Ledger API", "JSON API", "Splice"] $ \name ->
         needed "a running Canton node" ("Error: " <> name <> " at localhost:3902 is not running")
       forM_ ["Canton", "LocalNet", "participant", "ledger", "JSON API", "Splice"] $ \name ->
@@ -73,6 +74,7 @@ spec = do
       needed "credentials" "git@github.com: Permission denied (publickey)."
       needed "credentials" "npm error code E401"
       needed "credentials" "Error response from daemon: authentication required"
+      needed "a Python module" noModule
       needed "the network" noHost
       needed "the network" "npm error code EAI_AGAIN"
       needed "the network" "curl: (6) Could not resolve host: api.example.org"
@@ -94,7 +96,7 @@ spec = do
       needed "a running service" "ConnectionRefusedError: [Errno 111] Connection refused"
       forM_ (zip inOrder (drop 1 inOrder)) $ \(first, next) ->
         logNeed Offline (next <> "\n" <> first) `shouldBe` logNeed Offline first
-      forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined", "Error: User already exists: alice", "AssertionError: expected 'INTERNAL' to be 'USER_ALREADY_EXISTS'"] $ \own ->
+      forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined", "Error: User already exists: alice", "AssertionError: expected 'INTERNAL' to be 'USER_ALREADY_EXISTS'", "FileNotFoundError: [Errno 2] No such file or directory: 'ledger.json'"] $ \own ->
         logNeed Offline own `shouldBe` Nothing
 
     it "names a fresh ledger where LocalNet refused another build of a package, and no need where the run's own ledger did" $ do
