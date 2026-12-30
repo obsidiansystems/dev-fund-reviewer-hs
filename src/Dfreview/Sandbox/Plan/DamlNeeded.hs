@@ -28,12 +28,15 @@ data DarBuild = DarBuild
   }
 
 -- | The commands of these builds, each after those of the DARs that its
--- package takes.
+-- package takes. One whose DAR is there builds nothing: the step between the
+-- phases made it, and @dpm build@ would compile its package once more.
 neededBuilds :: [DarBuild] -> [Text]
 neededBuilds builds = map command (flattenSCCs (stronglyConnComp keyed))
   where
     keyed = [(build, dar, takes) | build@DarBuild{buildDar = dar, buildTakes = takes} <- builds]
     command DarBuild{buildDar = dar, buildIn = package} =
-      "{ (cd " <> quoted package <> " && dpm build -o " <> quoted (makeRelative package dar) <> ") || echo " <> quoted (failed dar) <> "; }"
+      "{ [ -e " <> quoted dar <> " ] || " <> build <> " || echo " <> quoted (failed dar) <> "; }"
+      where
+        build = "(cd " <> quoted package <> " && dpm build -o " <> quoted (makeRelative package dar) <> ")"
     failed dar = "[dfreview] " <> dar <> " was not built, and the run goes on"
     quoted = shellQuote . T.pack

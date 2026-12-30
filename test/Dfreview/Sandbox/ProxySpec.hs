@@ -3,7 +3,7 @@ module Dfreview.Sandbox.ProxySpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Sandbox.Proxy (HostGroups (..), approvedHosts, squidConf)
+import Dfreview.Sandbox.Proxy (HostGroups (..), approvedHosts, loadHostGroups, squidConf)
 import Test.Hspec
 
 spec :: Spec
@@ -13,6 +13,10 @@ spec = describe "Dfreview.Sandbox.Proxy" $ do
       `shouldBe` ["github.com", "registry.npmjs.org"]
     approvedHosts hostGroups ["rust"] `shouldBe` ["index.crates.io"]
     approvedHosts hostGroups [] `shouldBe` []
+
+  it "has the host of GitHub's API in a group of its own in the committed list" $ do
+    groups <- loadHostGroups "."
+    approvedHosts groups ["github-api"] `shouldBe` ["api.github.com"]
 
   it "fills the proxy's own address, the session subnet and the resolvers" $ do
     squidConf template "10.231.4.2" "10.231.4.0/24" "9.9.9.9"

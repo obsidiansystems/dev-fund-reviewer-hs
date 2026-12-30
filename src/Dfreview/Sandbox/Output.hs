@@ -7,13 +7,13 @@
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
 -- limit, a full disk or @\/tmp@, a tool, a toolchain version or a C library
--- the image lacks, a DAR the repository does not hold, a Canton sandbox of the
--- run's own that did not start or stopped answering, or a node, a fresh ledger,
--- Docker, a browser, credentials, the network or another service that the
--- run or each of its failed tests needed ("Dfreview.Sandbox.Output.Needs").
--- So is a run that ended well when Cargo left a published crate out of its
--- build, or when no script ran on its sandbox. What the review could not run
--- is never held against the delivery.
+-- the image lacks, a DAR the repository does not hold or that was not
+-- downloaded, a Canton sandbox of the run's own that did not start or stopped
+-- answering, or a node, a fresh ledger, Docker, a browser, credentials, the
+-- network or another service that the run or each of its failed tests needed
+-- ("Dfreview.Sandbox.Output.Needs"). So is a run that ended well when Cargo
+-- left a published crate out of its build, or when no script ran on its
+-- sandbox. What the review could not run is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -34,17 +34,17 @@ import Data.List (find)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, allCaptures, capture, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
 import Dfreview.Sandbox.Output.Counts.Go (startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (emptyCounts)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
-import Dfreview.Sandbox.Plan.Daml (fetchWords)
+import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Sandbox.Plan.Packages (probeCrate)
-import Dfreview.Text (cut, linesOf, more, plural, sentenceList, upTo)
+import Dfreview.Text (cut, cutMiddle, linesOf, more, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import Text.Read (readMaybe)
@@ -69,9 +69,9 @@ data PhaseOutcome = PhaseOutcome
   deriving stock (Eq, Show)
 
 -- | The lines a run's harness printed, docker's hint to its help, npm's
--- pointer to its own log, those of 'mavenPointer', and Cabal's heading with
--- the number of the error that stands below it, which never count as a
--- failure.
+-- pointer to its own log, those of 'mavenPointer', Cabal's heading with the
+-- number of the error that stands below it, and the two lines that damlc prints
+-- before a package's tests when there is no network. None counts as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
@@ -79,6 +79,8 @@ noise line =
     || T.isInfixOf "'docker run --help'" line
     || T.isPrefixOf "npm error A complete log of this run" line
     || T.isPrefixOf "Error: [Cabal-" line
+    || T.isInfixOf "[test ScriptService]" line
+    || T.isInfixOf "Failed to find a usable hardware address" line
     || matches mavenPointer line
     || T.all isSpace line
 
@@ -246,6 +248,25 @@ missingDar :: Text -> Maybe Text
 missingDar logText = case T.breakOn ".dar: openBinaryFile: does not exist" logText of
   (before, rest) | not (T.null rest) -> Just (T.takeWhileEnd (not . isSpace) before <> ".dar")
   _ -> Nothing
+
+-- | dpm's words for a DAR from outside the delivered repository that a build
+-- needs and that was not downloaded before it.
+notInstalled :: Regex
+notInstalled = regex "DAR_NOT_INSTALLED: (\\S+) is not installed"
+
+-- | The DAR from outside the delivered repository at which a fetch ended: the
+-- last one that dpm names after the last package that it was done with.
+unfetchedDar :: Text -> Maybe Text
+unfetchedDar = listToMaybe . reverse . concat . allCaptures dpmDar . snd . T.breakOnEnd "No opt-in components to install"
+
+-- | How @dpm install package@ names a DAR that it downloads: before the
+-- download or, when the DAR is an asset of a release, in its error.
+dpmDar :: Regex
+dpmDar = regex "(?:installing (?:git )?dar|git release asset) \"([^\"]+)\""
+
+-- | The reason for a build without this DAR, given the words that say why.
+withoutDar :: Text -> Text -> Text
+withoutDar dar why = "the build needs " <> quoted dar <> why
 
 -- | A line that says the project needs a newer compiler, runtime or build
 -- tool than the test environment's image has. The errors that follow are
@@ -468,12 +489,16 @@ notStarted exit startedAt logText = do
 -- it while they fetch, and only once they have what it needs: a host the
 -- proxy refused does not excuse a compiler's error, though the words name
 -- it too. No other plan compiles the delivered code there, so no other
--- compiler's error is read. A refused host is the cause only when the log
--- shows no error, since a tool can go on without a host that it asked for.
+-- compiler's error is read. A DAR that dpm could not fetch is named before
+-- dpm's error, which may name its repository alone and gives the cause at its
+-- end. A refused host is the cause only when the log shows no error, since a
+-- tool can go on without a host that it asked for.
 fetchFailed :: PhaseOutcome -> (Status, Text)
 fetchFailed fetch
   | Just (status, cause) <- stopped =
       (status, cause <> refused)
+  | Just dar <- unfetchedDar logText =
+      (Unverified, withoutDar dar remoteWords <> ": " <> cutMiddle 250 170 (errorLine logText) <> refused)
   | Just names <- hosts
   , isNothing (firstError [errorWord] (linesOf logText)) =
       (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
@@ -561,11 +586,11 @@ tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
 -- | The result of a phase that failed for its memory, for a Daml SDK, a newer
 -- toolchain, another GHC or a C library that the image does not have, for a
--- DAR that the repository does not hold, or for delivered code that does not
--- compile, by the line of the compiler's error that the given function finds
--- in the log. Docker's word on the memory comes first and a tool's own comes
--- last: a log can say anything, so its words on memory excuse no compiler's
--- error.
+-- DAR that the repository does not hold or that was not downloaded, or for
+-- delivered code that does not compile, by the line of the compiler's error
+-- that the given function finds in the log. Docker's word on the memory comes
+-- first and a tool's own comes last: a log can say anything, so its words on
+-- memory excuse no compiler's error.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
@@ -579,7 +604,9 @@ memoryOrCompiler phase compilerError outcome
   | Just line <- cLibraryMissing logText =
       Just (Unverified, "the project needs a C library that the test environment does not have: " <> quoted line)
   | Just dar <- missingDar logText =
-      Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository" <> mayFetch dar)
+      Just (Unverified, withoutDar dar (", which is not in the delivered repository" <> mayFetch dar))
+  | Just dar <- capture notInstalled logText =
+      Just (Unverified, withoutDar dar remoteWords)
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
   | Just line <- firstError outOfMemory (linesOf logText) =

@@ -12,9 +12,10 @@
 -- It reads these lines, among others:
 --
 -- * dpm: @daml/Main.daml:main: ok, 12 active contracts@, one line for each
---   Daml Script that passed, and @...: failed@ for one that did not. Of the
---   scripts that it runs on a ledger, @Main:main SUCCESS@ and
---   @Main:main FAILURE (...)@.
+--   Daml Script that passed, and @...: failed@ for one that did not. SDK 3.7
+--   prints one line for each package instead:
+--   @Test Summary (acme-notes): 1 failed, 2 passed@. Of the scripts that it
+--   runs on a ledger, @Main:main SUCCESS@ and @Main:main FAILURE (...)@.
 --
 -- A log is read one line at a time, and a count starts afresh at the line
 -- that says @[dfreview] setup done@ and at the line that says
@@ -60,6 +61,7 @@ import Dfreview.Sandbox.Output.Counts.Summary
   , jestLine
   , mochaLine
   , nodeLine
+  , numberOf
   , pytestLine
   , tallyStart
   )
@@ -188,13 +190,15 @@ countsOf c
     said = (if cargoSeen cargo then cargoSaidTotal cargo else 0) + goSaid
     printed = if said > 0 && testsPassed total > 0 then min said (testsPassed total) else 0
 
--- | dpm's line for one Daml Script and what became of it: a script that
--- @dpm test@ ran, or one that @dpm script@ ran on a ledger.
+-- | dpm's line for one Daml Script and what became of it, for a script that
+-- @dpm test@ ran or one that @dpm script@ ran on a ledger, or its line for all
+-- the scripts of a package.
 dpmLine :: TestCounts -> Text -> TestCounts
-dpmLine c l = case captures damlScript l <|> captures ledgerScript l of
+dpmLine c l = case captures damlScript l <|> captures ledgerScript l <|> captures packageSummary l of
   Just ["ok"] -> passed
   Just ["SUCCESS"] -> passed
   Just [_failed] -> c{testsFailed = testsFailed c + 1}
+  Just [failing, passing] -> addCounts c emptyCounts{testsFailed = numberOf failing, testsPassed = numberOf passing}
   _ -> c
   where
     passed = c{testsPassed = testsPassed c + 1}
@@ -203,6 +207,11 @@ dpmLine c l = case captures damlScript l <|> captures ledgerScript l of
 -- holds a blank, and the result is a whole word.
 damlScript :: Regex
 damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
+
+-- | The line in which @dpm test@ of SDK 3.7 sums up the scripts of a package.
+-- It names no failed ones when there are none.
+packageSummary :: Regex
+packageSummary = regex "^Test Summary \\(\\S+\\): (?:([0-9]+) failed, )?([0-9]+) passed$"
 
 -- | A module, a script and its result, with the error in brackets after a
 -- failure.

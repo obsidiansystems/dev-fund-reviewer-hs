@@ -56,7 +56,7 @@ import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), create
 import System.Timeout (timeout)
 
 -- | The containers of one run: phase 1, then for some plans the build of the
--- packages that it downloaded, then phase 2.
+-- packages that it downloaded or of the project's own, then phase 2.
 data Phase = Fetch | Packages | Test
   deriving stock (Eq, Show)
 

@@ -11,7 +11,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Sandbox.Docker (Phase (..), phaseCommand)
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
-import Dfreview.Sandbox.Plan.Daml (fetchWords)
+import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
@@ -83,6 +83,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
           ]
       )
       `shouldBe` Just TestCounts{testsPassed = 2, testsFailed = 2, testsSkipped = 0, testsPrintedSkip = 0}
+
+  it "counts the scripts of each Daml package in the summary that SDK 3.7 prints, also in colours, and nothing for a package with none" $ do
+    let summed package = T.unlines ["Running tests (" <> package <> ") ...", "Test Summary (" <> package <> "): 2 passed", "daml/Main.daml: 2 tests passed"]
+        failing = "\ESC[4;1mTest Summary (escrow-tests)\ESC[m: \ESC[91m3 failed\ESC[m, 11 passed\ndaml/Main.daml: 3 tests \ESC[91mfailed\ESC[m\n"
+    testCounts (summed "escrow" <> failing <> summed "auction")
+      `shouldBe` Just TestCounts{testsPassed = 15, testsFailed = 3, testsSkipped = 0, testsPrintedSkip = 0}
+    testCounts "Running tests (escrow) ...\nTest Summary (escrow): 2 failed, 0 passed" `shouldBe` Just TestCounts{testsPassed = 0, testsFailed = 2, testsSkipped = 0, testsPrintedSkip = 0}
+    testCounts "Running tests (escrow) ...\nTest Summary (escrow): No tests found" `shouldBe` Nothing
 
   it "counts ScalaTest's own totals of each sbt project, a suite that stopped as a failed test" $
     testCounts
@@ -401,6 +409,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         ended 1 ("File:     daml/Main.daml\nSeverity: DsError\nMessage: \n  daml/Main.daml:10:5: error:\n    Variable not in scope: total\n" <> next)
           `shouldBe` (Fail, "the delivered code did not compile: daml/Main.daml:10:5: error: Variable not in scope: total")
 
+    it "fails a Daml package for a script that failed, and not as code that does not compile, and quotes the line that names it, also when another package was tested after it" $ do
+      let scriptError = "Source:   Script: pays\nSeverity: DsError\nMessage: \nScript execution failed:\n  Failed with status: UNHANDLED_EXCEPTION/DA.Exception.AssertionFailed:AssertionFailed: the sum is wrong\n"
+          olderSummary = "Test Summary\n\ndaml/Main.daml:pays: failed\ndaml/Main.daml:refunds: ok, 1 active contracts, 1 transactions.\n"
+          summary = "Test Summary (escrow): 1 failed, 1 passed\nFailed tests (passing tests omitted):\ndaml/Main.daml: 1 test failed: pays\n"
+          next = "\n2026-12-29 22:05:06.08 [ERROR]  [test ScriptService] \nSCRIPT SERVICE STDERR: Failed to find a usable hardware address from the network interfaces; using random bytes: 58:c1:4a\nTest Summary (auction): 2 passed\ndaml/Main.daml: 2 tests passed\n"
+      ended 1 (scriptError <> olderSummary) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml:pays: failed")
+      ended 1 (scriptError <> summary <> next) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml: 1 test failed: pays")
+
     it "names the package of a pnpm or npm workspace whose build fails, unless the compiler's line names it" $ do
       ended 0 "src/a.test.ts(34,7): error TS2722: Cannot invoke an object which is possibly 'undefined'.\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  acme-examples@1.0.3 build: `tsc`\n[dfreview] build exited 2\n# pass 3\n# fail 0"
         `shouldBe` (Fail, "the delivered code did not compile: in acme-examples@1.0.3, src/a.test.ts(34,7): error TS2722: Cannot invoke an object which is possibly 'undefined'.")
@@ -449,6 +465,32 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 unresolved `shouldBe` (Unverified, why)
       forM_ [lacking, unresolved] $ \logText ->
         classify Offline (phase 1 logText){phaseRefused = ["github.com"]} Nothing `shouldBe` (Unverified, why <> "; the proxy refused github.com")
+
+    it "does not blame the delivery for a DAR from outside its repository that a build lacks" $ do
+      let dar = "git:github.com/example/tokens#v2?path=dars/token.dar"
+      ended 1 ("damlc: \"Couldn't resolve package /w/src/app:\\nDAR_NOT_INSTALLED: " <> dar <> " is not installed. Run 'dpm install package' or 'dpm update'\\n\"\nSeverity: DsError\nMessage: \nFailed to build package at /w/src/app.")
+        `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords)
+
+    it "names the DAR from outside the delivered repository at which a fetch ended, dpm's error and the host that the proxy refused, and no DAR when the fetch had them all" $ do
+      let fetchEnded refused logText = classify Offline (phase 1 (T.unlines logText)){phaseRefused = refused} Nothing
+          held = "installing git dar \"git:github.com/example/tokens#v2?path=dars/metadata.dar\"..."
+          dar = "git:github.com/example/tokens#v2?path=dars/holding.dar"
+          notFound = "Error: dar file \"dars/holding.dar\" not found at commit 0123456789abcdef0123456789abcdef01234567 in https://github.com/example/tokens; ensure the repository contains a pre-built .dar at that path"
+          registry = "oci://ghcr.io/example/token:1.0.0"
+          denied = "Error: HEAD \"https://ghcr.io/v2/example/token/manifests/1.0.0\": Forbidden"
+          other = "Error: yaml: line 4: did not find expected key"
+      fetchEnded [] [held, "installing git dar \"" <> dar <> "\"...", notFound]
+        `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords <> ": " <> notFound)
+      fetchEnded ["ghcr.io"] ["installing dar \"" <> registry <> "\"...", denied]
+        `shouldBe` (Unverified, "the build needs " <> registry <> remoteWords <> ": " <> denied <> "; the proxy refused ghcr.io")
+      fetchEnded [] [held, "No opt-in components to install", other]
+        `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> other)
+
+    it "names an asset of a release that a fetch did not find, and of dpm's long error the start and the cause" $ do
+      let dar = "git:github.com/example/registry?asset=token-v1-1.0.0.dar&release=token-v1-1.0.0"
+          cause = "asset \"token-v1-1.0.0.dar\" not found in example/registry release \"token-v1-1.0.0\": check that the release tag and the asset name both exist"
+      classify Offline (phase 1 ("Error: git release asset \"" <> dar <> "\": failed to download release asset \"token-v1-1.0.0.dar\" (release \"token-v1-1.0.0\"): " <> cause)) Nothing
+        `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords <> ": Error: git release asset \"git:github.com/example/registry?asset=token-v1-1.0.0.…r\" (release \"token-v1-1.0.0\"): " <> cause)
 
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
