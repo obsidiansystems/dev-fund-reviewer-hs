@@ -84,6 +84,11 @@ spec = describe "Dfreview.Spec.Sections" $ do
     map (\b -> (blockStart b, blockHeading b)) (layoutWide (layoutOf (pageOf text)))
       `shouldBe` [(76, "Acceptance Criteria")]
 
+  it "takes the lines in bold for headings where a page has no heading, or one alone for its title" $ do
+    let doc = "**Milestones**\n\n| # | Milestone | Deliverables |\n|---|---|---|\n| M1 | Wallet | A wallet. |\n\n**Acceptance Criteria**\n\n* **M1.** The wallet opens.\n\n**Funding**\n\nIt is paid once.\n"
+        wideOf = map (\b -> (blockStart b, blockEnd b)) . layoutWide . layoutOf . pageOf
+    map wideOf [doc, "# Wallet\n\n" <> doc, "# Wallet\n\n## Plan\n\n" <> doc] `shouldBe` [[(7, 10)], [(9, 12)], []]
+
   it "takes a section headed Delivery and Acceptance for a proposal-wide one, and not one whose heading starts with the milestones" $ do
     let wideOf heading = map blockHeading (layoutWide (layoutOf (pageOf ("### Milestone 1: Alpha\n\n- A wallet.\n\n## " <> heading <> "\n\n- The code is public.\n"))))
     map wideOf ["Delivery and Acceptance Model", "4. Delivery & Acceptance"]

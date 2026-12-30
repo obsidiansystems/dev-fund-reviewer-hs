@@ -87,8 +87,15 @@ blocks page test =
 -- before the next heading of its level or of a higher one, or else the
 -- page's last line.
 headingSpans :: Page -> [(Md.Heading, Int)]
-headingSpans page = snd (mapAccumR spanOf Map.empty (Map.elems (pageHeadings page)))
+headingSpans page = snd (mapAccumR spanOf Map.empty titles)
   where
+    headings = pageHeadings page
+    -- a proposal with no heading, or with one alone for its title, writes its titles in bold
+    titles
+      | Map.size headings < 2 = Map.elems (headings <> Map.fromList [(n, inBold n text) | (n, text) <- boldLines page])
+      | otherwise = Map.elems headings
+    -- below a heading of any level
+    inBold n text = Md.Heading{Md.headingLine = n, Md.headingLevel = 7, Md.headingText = text}
     -- The walk goes from the last heading to the first. It carries, for
     -- each level, the line of the nearest heading of that level further down.
     spanOf nearest h =
@@ -104,15 +111,7 @@ looseSections :: Page -> Set.Set Int -> [Section]
 looseSections page taken = concat (snd (mapAccumR sectionOf (Map.empty, Nothing) marks))
   where
     headingMarks = [(Md.headingLine h, Just (Md.headingLevel h), nameOf (Md.headingText h)) | h <- Map.elems (pageHeadings page)]
-    boldMarks =
-      [ (n, Nothing, Just named)
-      | n <- [1 .. lineCount page]
-      , not (Map.member n (pageHeadings page))
-      , let line = T.strip (lineAt page n)
-      , "**" `T.isPrefixOf` line
-      , Just [inside] <- [captures boldLine line]
-      , Just named <- [nameOf inside]
-      ]
+    boldMarks = [(n, Nothing, Just named) | (n, inside) <- boldLines page, Just named <- [nameOf inside]]
     marks = Map.elems (Map.fromList (map (\mark@(n, _, _) -> (n, mark)) (headingMarks <> boldMarks)))
 
     -- The walk goes from the last mark to the first. It carries the line
@@ -141,6 +140,18 @@ looseSections page taken = concat (snd (mapAccumR sectionOf (Map.empty, Nothing)
               , sectionNames = []
               , sectionReplacement = namedReplacement found
               }
+
+-- | The lines that are words in bold and nothing else, and are in no
+-- heading, with these words.
+boldLines :: Page -> [(Int, Text)]
+boldLines page =
+  [ (n, inside)
+  | n <- [1 .. lineCount page]
+  , not (Map.member n (pageHeadings page))
+  , let line = T.strip (lineAt page n)
+  , "**" `T.isPrefixOf` line
+  , Just [inside] <- [captures boldLine line]
+  ]
 
 -- | The sections of the rows of every table that has a milestone column
 -- and a column of criteria. A row that names several milestones
