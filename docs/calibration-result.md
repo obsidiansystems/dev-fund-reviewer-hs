@@ -2,7 +2,68 @@
 
 The grant proposal says that the teams will calibrate the bot on the problems that reviewers raised in past milestone reviews. This page says what the bot was run on, what its comments got right and wrong there, and what was changed for it. The rules for this work are in [calibration.md](calibration.md).
 
-The numbers serve to repair the bot. They are no score of it, since the milestones were chosen and nobody from outside the two teams graded the comments. The measurement with an outside grader follows [`eval/METHOD.md`](../eval/METHOD.md).
+The numbers serve to repair the bot. They are no score of it, since most of the milestones were chosen and nobody from outside the two teams graded the comments. The measurement with an outside grader follows [`eval/METHOD.md`](../eval/METHOD.md).
+
+## Milestones that the bot had not seen
+
+The 30 milestones of the next section helped to write the bot's guide, its instructions or its checks, so their figures flatter it. This section shows how the bot did on deliveries that nobody had prepared it for.
+
+These are 27 open milestone issues with a delivery report, on which the bot had never run. Each has a comment of at least 300 characters with a link. A public random number put them in order before anybody had looked at more than their titles, dates, labels and accounts and the lengths of the comments. Issues whose comments hand in no work, such as those of the security reviews, were passed over. The runs came in three rounds of their own, later than the three rounds on twelve other milestones further down this page. The version of the program was settled before the first run of each round, and two sessions of a language model, called the readers here, judged every milestone as the next section describes. After each round some of the faults that it had shown were repaired, by general rules. An item below is a deliverable or an acceptance criterion of a milestone. The two figures of a cell are the shares of the items on which the bot agrees with the first and with the second reader.
+
+| Round | Milestones | Items | First run | This version | The readers with each other |
+|---|---|---|---|---|---|
+| First | 277, 541, 542, 550, 559, 560, 619, 641, 668, 1051 and 1164 | 51 | 71% and 73% | 82% and 82% | 96% |
+| Second | 308, 565, 639, 818, 824, 838, 929, 1049 and 1050 | 71 | 76% and 76% | 87% and 90% | 96% |
+| Third | 212, 278, 358, 364, 640, 930 and 1128 | 34 | 59% and 59% | 68% and 68% | 100% |
+| All | | 156 | 71% and 71% | 81% and 83% | 97% |
+
+The first run says most about a new delivery whose author the bot can tie to the grant. It agrees with either reader on 71% of all items, and on 59% in the last round, though the bot had been repaired twice by then. The column "This version" holds later runs of the same milestones, after the repairs that the first runs had led to, so it flatters the bot. The reviewers had not decided on these milestones when the bot ran, so this page does not say what the bot or the readers found on any one of them.
+
+### Where the bot and the readers differ
+
+In the first runs the bot gave another mark than both readers on 44 items.
+
+- On 17 it said `Can't verify` or gave no verdict, where both readers held that the bot could have checked the item. Four of them are all the items of one milestone, whose criteria it had not read.
+- On 13 it was stricter than both.
+- On 9 it gave a verdict where a reader left the item to people or could not check it.
+- On 5 it was more lenient than both.
+
+This version differs from both readers on 26 items. On 7 of them it says `Can't verify`, on 6 it is stricter, and on 5 it gives a verdict where a reader left the item to people or could not check it. On the other 8 it is more lenient than both, where the first runs were so on 5. It says `Met` on 4 items where both readers say less. On two of these the missing part came a few minutes after the report, and the bot takes the delivery as it stood on the day of the report.
+
+### What it judges well and where it needs help
+
+Two other sessions sorted each of the 471 items of all 57 milestones by the proof that decides it. They agreed on 438, and the table counts these. Its last column is the mean for the two readers. The runs on the 27 milestones are those of this version. The runs on the 30 are the later ones that the next section names below its table, made with a slightly older version. By then the bot had been written or repaired from all of these milestones, so the shares flatter it.
+
+| What decides the item | Items | The bot agrees with a reader |
+|---|---|---|
+| A package, a release, a license or a public repository | 28 | 95% |
+| Users, partners, feedback or an audit | 56 | 89% |
+| A demo, a video, a workshop or an event | 9 | 89% |
+| A document, a guide or a specification | 62 | 89% |
+| Tests or CI | 12 | 88% |
+| A feature, a contract, a program or an integration | 217 | 86% |
+| Something that runs or was shown on a network | 24 | 77% |
+| Support, maintenance, a timeline, a report to the Fund or the deliverables as a whole | 22 | 68% |
+| A measured number, such as speed or uptime | 8 | 50% |
+
+Some things it cannot see at all. When nothing else settles an item, it says `Can't verify` and why, and a person has to look.
+
+- A private repository or a page behind a login.
+- A fact on DevNet, TestNet or MainNet that only a Scan shows, since no Scan is set for the bot's jobs. Question 31 to the committee asks for one of MainNet.
+- A page that stays empty without a browser.
+- Code that lies outside GitHub, a picture or a scanned PDF file. Of a video on YouTube it reads the title, the channel, the day and the description, and it may say `Met` on these alone.
+
+It also reads no report by an account that it cannot tie to the grant. A listed reviewer or the champion links the account with `/verify @login`.
+
+### How these runs were made
+
+They asked the model through Claude Code, like those of the next section. Claude Code counts each call of a tool as a turn, which a review on GitHub does not. So in the third round and in the runs of this version the limits on turns were three times as high as in a review. In the first two rounds they were as high as in a review, which left the bot fewer calls than it has there. So part of the rise from the first run to this version can come from the limits. In the first round Claude Code also cut the description of a tool after 4,096 characters.
+
+A report that its author edited within an hour of posting is taken as of that edit. The first runs on 277, 542 and 559 had read the text before the edit, and the readers had the text after it. The three ran once more with the same program. With these runs the first row would read 73% and 75%.
+
+On some of these milestones the bot does not know by itself that the author of the report belongs to the grant. The runs took the link as made. On 565 the link was missing in the first run, which read no report, and the table counts a second run with the same program. With the first one the second row would read the same.
+
+On 212, 364, 640 and 930 the bot had read code or pages that the readers did not have. Two more readers had these too, and their answers count under "This version". The last column of the table is that of the first readers. With the later ones it would read 97% in the third row and 96% in the last.
 
 ## The verdicts beside those of two model readers
 
@@ -19,7 +80,9 @@ The first figure of a cell is the share of items on which the bot agrees with th
 
 ### What the figures say
 
-The first count in the first row says most about a milestone that the bot has not seen. Until then neither the instructions in `prompts/` nor the guide in [`knowledge/`](../knowledge/README.md) had been written from these six milestones, though some of the gates and code checks had. The guide was written from all five of the second row and from 16 of the 19 in the last two rows. The instructions were written from what the last two rows showed, and after the first count they were changed for the first two rows as well. So the figures under "The new one now" flatter the bot in every row.
+In this table the first count in the first row says most about a milestone that the bot has not seen. Until then neither the instructions in `prompts/` nor the guide in [`knowledge/`](../knowledge/README.md) had been written from these six milestones, though some of the gates and code checks had. The guide was written from all five of the second row and from 16 of the 19 in the last two rows. The instructions were written from what the last two rows showed, and after the first count they were changed for the first two rows as well. So the figures under "The new one now" flatter the bot in every row.
+
+The runs of the table were made before those of the section above, so "The new one now" is not the version that the section above calls "This version". After the repairs from the first two rounds of that section, all 30 ran once more. On the 315 items the bot then agreed with the readers in 88% and 89%, where the runs of the table agree in 89% and 90%. On three items it said `Met` where both readers said less. On two of these, both on 554, it had the output of later runs of its own on a LocalNet, which the readers did not have.
 
 The program before was mostly too careful. It left 121 of the 315 items at `Can't verify`, and the new one leaves 26. The third round below calls 94 of the 102 verdicts of the same runs on the twelve right. There a `Can't verify` is right when the reason it gives is true. Here it agrees only where the reader says that the bot could not have checked the item.
 
@@ -31,15 +94,15 @@ They had the issue up to the delivery comment, the proposal and the pages that t
 
 On 219, 220 and 286 a first pair of readers had only the pages that the report links. They left 10 of the 17 items of 220 and all 7 of 286 at `Can't verify`. A second pair had the pages that runs of the bot had opened as well, and its answers count here. With those of the first pair the third row would read 67% and 70% for the program before, and 83% and 84% for the new one now. The new one would then also read `Met` on five items of 286 that both readers had left at `Can't verify`.
 
-One reader wrote that its session began with notes on this project, with figures of agreement and no verdict on its milestone. On 220, 221, 273, 281, 286 and 312 a saved page or the evidence checklist told a reader something of the later review or of what the report gave or lacked. On 312 the page was a reviewer's own assessment of the milestone. All of them wrote that they took no mark from it. The bot itself opened that assessment, which also covers 311, in its counted runs on 311 and 312. On 312 its last run cites the reviewer's words for two verdicts. On a new delivery there is no such page yet, and a run as of a past day now leaves out an issue or a pull request that was opened later.
+One reader wrote that its session began with notes on this project, with figures of agreement and no verdict on its milestone. On 220, 221, 273, 281, 286 and 312 a saved page or the evidence checklist told a reader something of the later review or of what the report gave or lacked. On 312 the page was a reviewer's own assessment of the milestone. All of them wrote that they took no mark from it. The bot itself opened that assessment, which also covers 311, in its counted runs on 311 and 312. On 312 its run under "The new one now" cites the reviewer's words for two verdicts. On a new delivery there is no such page yet, and a run as of a past day now leaves out an issue or a pull request that was opened later.
 
 The readers are sessions of the model that the bot itself uses now. So they may agree with it more often than a person would, and more often than with the program before, which used another model.
 
 ### How the runs were made
 
-In the last row the runs of the program before are those in the table of the third round below. All the other runs asked the model through Claude Code in place of its API, with the same instructions and tools. The limits on the cost and the tokens of a review did not act in them. On 272 an earlier draft of the new program gave the same six verdicts both ways. Each figure comes from one run of each milestone, and two runs of the program before on 476 and on 638 each differed in three verdicts.
+In the last row the runs of the program before are those in the table of the third round below. All the other runs asked the model through Claude Code in place of its API, with the same instructions and tools. The limits on the cost and the tokens of a review did not act in them. In the runs under "The new one now" and in the later runs of all 30 the limits on turns were higher than in a review too. On 272 an earlier draft of the new program gave the same six verdicts both ways. Claude Code cut the description of a tool after 4,096 characters in these runs, so the bot did not see the end of it, which says how a run on LocalNet gets its settings. Each figure comes from one run of each milestone, and two runs of the program before on 476 and on 638 each differed in three verdicts.
 
-The first count in the third row is that of an earlier draft of the instructions, before they were changed for these seven. Its first run on 476 left 36 of the 42 verdicts without their second check, since the test bench had cut long answers short, and the run after it is counted. The last runs on 286, 287, 388 and 552 were made just before the instructions got their clause on PDF files.
+The first count in the third row is that of an earlier draft of the instructions, before they were changed for these seven. Its first run on 476 left 36 of the 42 verdicts without their second check, since the test bench had cut long answers short, and the run after it is counted. The runs on 286, 287, 388 and 552 under "The new one now" were made just before the instructions got their clause on PDF files.
 
 On 244, 281, 552 and 553 the program before found no delivery report, since the comment of the team there is only a few lines with links. The new one reads such comments when a person starts the review.
 
