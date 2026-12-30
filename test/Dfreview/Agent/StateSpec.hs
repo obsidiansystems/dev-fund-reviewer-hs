@@ -1,6 +1,7 @@
 -- | What a consumer notices of the shared state: a second answer for an
--- item replaces the first, a run is queued only on the end, and the
--- refute pass's confirm and revise mark the verdict they looked at.
+-- item replaces the first, a run is queued on the end or in the place of the
+-- one that has its id, and the refute pass's confirm and revise mark the
+-- verdict they looked at.
 module Dfreview.Agent.StateSpec (spec) where
 
 import Control.Monad (void)
@@ -77,6 +78,24 @@ spec = do
 
     it "appends the run to the queue" $
       map queuedId (agentQueued (queueRun (runOf "a1") Nothing emptyState')) `shouldBe` ["a1"]
+
+    it "puts a run with the id of a queued one in its place, and the line that its step cites in the place of the first line" $ do
+      let again = (runOf "a1"){queuedEnv = [("TEST_PARTY", "LOCALNET_ALICE_PARTY")]}
+          state = queueRun again (Just (ReportText 1 2 2)) (queueRun (runOf "a2") Nothing (queueRun (runOf "a1") (Just (ReportText 1 1 1)) emptyState'))
+      agentQueued state `shouldBe` [again, runOf "a2"]
+      agentSteps state `shouldBe` Map.singleton "a1" (ReportText 1 2 2)
+
+  describe "sameRun" $
+    it "knows a run by its repository, template, arguments and network, and not by its id or its variables" $
+      map
+        (sameRun (runOf "a1"))
+        [ (runOf "a2"){queuedEnv = [("TEST_PARTY", "LOCALNET_ALICE_PARTY")]}
+        , (runOf "a1"){queuedRepo = "acme/cli"}
+        , (runOf "a1"){queuedTemplate = CargoBuild}
+        , (runOf "a1"){queuedArgs = ["--locked"]}
+        , (runOf "a1"){queuedLocalnet = True}
+        ]
+        `shouldBe` [True, False, False, False, False]
 
 emptyState' :: AgentState
 emptyState' = emptyState noSources noFacts True

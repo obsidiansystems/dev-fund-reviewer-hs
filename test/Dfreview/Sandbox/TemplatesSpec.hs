@@ -115,6 +115,10 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
       localnetExports [("a;b", "LOCALNET_ALICE_PARTY")] `shouldSatisfy` isLeft
       localnetExports [("PATH", "LOCALNET_ALICE_PARTY")] `shouldSatisfy` isLeft
       localnetExports [("LD_PRELOAD", "LOCALNET_ALICE_PARTY")] `shouldSatisfy` isLeft
+    it "takes as many variables as one run sets, and no more" $ do
+      let pairs n = replicate n ("PARTY", "LOCALNET_ALICE_PARTY")
+      localnetExports (pairs maxVariables) `shouldSatisfy` isRight
+      localnetExports (pairs (maxVariables + 1)) `shouldBe` Left "a run sets at most 12 variables"
 
 isLeft :: Either a b -> Bool
 isLeft = \case

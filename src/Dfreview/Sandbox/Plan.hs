@@ -322,6 +322,8 @@ queuedIds = map queuedIdOf [1 .. 99]
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none, and only one the bot pins.
+-- The command that the comment shows begins with the variables that the run
+-- sets, so that a reader can tell the review's settings from the delivery's.
 --
 -- The run's id names its folder and its log on the test host, so no id
 -- but one of 'queuedIds' is taken.
@@ -347,7 +349,7 @@ planQueued versions imageSdks target files queued
         _ -> asShown command
       localnet <- if onLocalnet then Just <$> versionToRun files versions else Right Nothing
       pure
-        (plannedRun target (subjectOf target) plan shown (variables <> [own]))
+        (plannedRun target (subjectOf target) plan (chain (variables <> [shown])) (variables <> [own]))
           { plannedId = queuedId queued
           , plannedLocalnet = localnet
           }

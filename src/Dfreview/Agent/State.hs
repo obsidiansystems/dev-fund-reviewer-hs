@@ -14,6 +14,7 @@ module Dfreview.Agent.State
   , addAddresses
   , addQuotedPages
   , queueRun
+  , sameRun
   , nextRunId
   ) where
 
@@ -130,14 +131,22 @@ reviseVerdict item why verdict state =
   setVerdict verdict{verdictRefutation = Just (Revised why)} state{agentVerdicts = Map.delete item (agentVerdicts state)}
 
 -- | Add a run the model asked for, with the line its step cites, if it
--- cites one. The tool checks first that runs are still taken and that the
--- review has not used all of them.
+-- cites one; a run with the id of a queued one takes its place. The tool
+-- checks first that runs are still taken and that the review has not used
+-- all of them.
 queueRun :: QueuedRun -> Maybe ClaimInput -> AgentState -> AgentState
-queueRun run step state =
+queueRun run@QueuedRun{queuedId = ident} step state =
   state
-    { agentQueued = agentQueued state <> [run]
-    , agentSteps = maybe id (Map.insert (queuedId run)) step (agentSteps state)
+    { agentQueued = before <> [run] <> drop 1 after
+    , agentSteps = maybe id (Map.insert ident) step (agentSteps state)
     }
+  where
+    (before, after) = break ((== ident) . queuedId) (agentQueued state)
+
+-- | Whether two runs are the same but for their ids and the variables they
+-- set.
+sameRun :: QueuedRun -> QueuedRun -> Bool
+sameRun run other = run == other{queuedId = queuedId run, queuedEnv = queuedEnv run}
 
 -- | The id of the next run the model may ask for: @a1@, @a2@, ...
 nextRunId :: [QueuedRun] -> Text

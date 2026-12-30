@@ -67,3 +67,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Provision" $ do
           rows `shouldSatisfy` elem ("LOCALNET_ALICE_TOKEN=" <> jwt "alice")
           -- nothing a shell would read as more than an assignment
           filter (not . T.isPrefixOf "#") rows `shouldSatisfy` all (T.all (`notElem` (" $`;&|<>()'\"" :: String)))
+
+  describe "bareAddresses" $
+    it "names the addresses of the Ledger API that have no http://" $
+      bareAddresses `shouldBe` ["CANTON_GRPC_LEDGER_API_URL", "CANTON_APP_USER_GRPC_LEDGER_API_URL"]

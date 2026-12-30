@@ -17,6 +17,7 @@ module Dfreview.Sandbox.Templates
   , definesTarget
   , checkLocalnet
   , localnetExports
+  , maxVariables
   ) where
 
 import Data.Char (isAlphaNum, isAsciiUpper, isDigit)
@@ -24,7 +25,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex)
-import Dfreview.Sandbox.Localnet.Provision (localnetVariables)
+import Dfreview.Sandbox.Localnet.Provision (bareAddresses, localnetVariables)
 import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand)
 import Dfreview.Sandbox.Shell (argOk, shellQuote)
@@ -176,6 +177,10 @@ checkLocalnet template localnet
       Left "the scripts of a Daml package run on a Canton sandbox of their own, not on LocalNet"
   | otherwise = Right ()
 
+-- | The most variables of its own that one run sets.
+maxVariables :: Int
+maxVariables = 12
+
 -- | The commands that give variables of a run's own the values of
 -- LocalNet: @export LEDGER_HOST=\"$LOCALNET_APP_PROVIDER_GRPC_URL\"@. A
 -- project's tests often read a node's address, a party or a token from
@@ -184,7 +189,7 @@ checkLocalnet template localnet
 -- variable name that is not one the run's own tools depend on.
 localnetExports :: [(Text, Text)] -> Either Text [Text]
 localnetExports pairs
-  | length pairs > 12 = Left "a run sets at most 12 variables"
+  | length pairs > maxVariables = Left ("a run sets at most " <> T.pack (show maxVariables) <> " variables")
   | otherwise = mapM export pairs
   where
     export (name, source)
@@ -224,5 +229,8 @@ describeTemplates =
     , "No DAR is uploaded to LocalNet: the project's own test or script must upload the DARs it needs, with LOCALNET_ADMIN_TOKEN."
     , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: "
         <> T.intercalate ", " localnetVariables
+        <> ". Of these, "
+        <> T.intercalate " and " bareAddresses
+        <> " hold a host and a port without http://, which many clients refuse, and the other addresses begin with it"
         <> ". LOCALNET_SYNCHRONIZER_ID is the synchronizer's logical id (name::fingerprint), not the physical one that Canton's admin API wants: leave a variable for that one out."
     ]

@@ -512,10 +512,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       planQueued versions ["3.6.3"] target (filesWith [("daml.yaml", "")]) (queued DamlScript []){queuedLocalnet = True}
         `shouldBe` Left "the scripts of a Daml package run on a Canton sandbox of their own, not on LocalNet"
 
-    it "gives a variable of the project the value of a LocalNet variable, before the command" $
+    it "gives a variable of the project the value of a LocalNet variable, before the command, also in the command that the comment shows" $
       case planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedLocalnet = True, queuedEnv = [("LEDGER_URL", "LOCALNET_APP_PROVIDER_JSON_API_URL")]} of
         Left refusal -> expectationFailure (show refusal)
-        Right run -> plannedTest run `shouldSatisfy` T.isSuffixOf "&& export LEDGER_URL=\"$LOCALNET_APP_PROVIDER_JSON_API_URL\" && cargo test --offline -- --show-output"
+        Right run -> do
+          plannedCommand run `shouldBe` "export LEDGER_URL=\"$LOCALNET_APP_PROVIDER_JSON_API_URL\" && cargo test --offline -- --show-output"
+          plannedTest run `shouldSatisfy` T.isSuffixOf (" && " <> plannedCommand run)
 
     it "sets no variable for a run with no LocalNet" $
       planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedEnv = [("LEDGER_URL", "LOCALNET_SCAN_URL")]}

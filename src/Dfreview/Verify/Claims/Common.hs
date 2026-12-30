@@ -179,15 +179,9 @@ hasLog = isJust . recordLog
 buildCommand :: Text -> Bool
 buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "dpm build", "cabal build"] || plain `elem` nodeBuilds
   where
-    afterExport = case T.stripPrefix "export " command of
-      Just rest -> case T.breakOn " && " rest of
-        (_, after) | not (T.null after) -> T.drop 4 after
-        _ -> rest
-      Nothing -> command
-    plain = case T.breakOn " && " afterExport of
-      (before, rest)
-        | not (T.null rest), "cd '" `T.isPrefixOf` before -> T.drop 4 rest
-        | otherwise -> afterExport
+    plain = T.intercalate " && " $ case dropWhile ("export " `T.isPrefixOf`) (T.splitOn " && " command) of
+      folder : rest@(_ : _) | "cd '" `T.isPrefixOf` folder -> rest
+      steps -> steps
 
 -- | A Node project's build as a run's record shows it, from the
 -- repository's own run or as a script that the model asked for. It is the

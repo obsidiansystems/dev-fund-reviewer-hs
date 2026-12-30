@@ -8,6 +8,7 @@
 module Dfreview.Checks.Names
   ( Readme (..)
   , settingNames
+  , settingsRead
   , assignedNames
   , holdsWord
   , usesAsSetting
@@ -30,10 +31,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText, targetUrl)
 import Dfreview.Checks.Paths (containerFile, examplePath, isCodePath, isReadme, testPath)
-import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
+import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict, variableName)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, tableRowLines, tables)
-import Dfreview.Regex (Regex, allCaptures, capture, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allCaptures, capture, filledGroups, literal, matches, regex, regexI, replaceAll)
 import Dfreview.Spec.Page (Item (..), Line (..), Page, classify, leadOf, lineAt, lineCount, pageOf)
 import Dfreview.Text (firstWithin, isFence, joinedLines, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
@@ -64,6 +65,49 @@ settingNames code envReads text = projectNames (nubOrd (assignedNames text <> fi
       -- the quick search for the name spares most files the slower patterns
       any (usesAsSetting name) (filter (holdsWord name) code)
         || any (\found -> found == name || found `extends` name) envReads
+
+-- | The settings that the text of a program reads from the environment, each
+-- once: those named where it reads them, and then those that it hands to a
+-- function or a map with env in its name ('handedToEnv'). Names it only
+-- writes ('envWrite') and names every program or its toolchain sets or reads
+-- by itself are left out.
+settingsRead :: Text -> [Text]
+settingsRead text = nubOrd (filter accepted (projectNames (envNames withoutWrites <> filledGroups handedToEnv withoutWrites)))
+  where
+    withoutWrites = replaceAll envWrite "" text
+
+-- | A name that a program hands to a function or a map that has env in its
+-- name, such as @requireEnv('LEDGER_URL')@, @sys.env.get("LEDGER_URL")@,
+-- @dotenvy::var("LEDGER_URL")@ or @lookupEnv "LEDGER_URL"@. An envelope has
+-- none, nor has @tokenValue@, where the letters stand in two words.
+handedToEnv :: Regex
+handedToEnv = regex ("\\b\\w*(?:[eE]nv(?!elope)|ENV)\\w*(?:\\.get(?:OrElse)?|::var)?" <> givenName)
+
+-- | A place where a program gives a variable a value or takes it away, for
+-- itself or for a program that it starts: who runs it need not set that one.
+envWrite :: Regex
+envWrite =
+  regex . T.intercalate "|" $
+    [ -- process.env.NAME = url, os.environ["NAME"] = url
+      variable <> "\\s*=(?!=)"
+    , -- delete process.env.NAME, del os.environ["NAME"]
+      "\\bdel(?:ete)?\\s+" <> variable
+    , -- a function whose name says so: setenv("NAME", url), putenv, stubEnv, with_env, env_remove, and not settingFromEnv
+      "\\b(?:(?i:(?:un)?set(?!ting)|put|stub|del|with)\\w*(?i:env)\\w*|env_remove)" <> givenName
+    , -- .env("NAME", url) of a command in Rust, while sys.env("NAME") in Scala reads
+      "\\.env\\(\\s*" <> quotedName <> "\\s*,"
+    ]
+  where
+    variable = "\\b(?:(?:process|Bun|import\\.meta)\\.env|os\\.environ)(?:\\.\\w+|\\[\\s*" <> quotedName <> "\\s*\\])"
+
+-- | The name of a variable that a function is given: in brackets, or after a
+-- blank as in Haskell.
+givenName :: Text
+givenName = "(?:\\(\\s*|[ \\t]+)" <> quotedName
+
+-- | The name of a variable in quotes, with the name as a group of a pattern.
+quotedName :: Text
+quotedName = "[\"'`]" <> variableName <> "[\"'`]"
 
 -- | Whether a text tells its reader to set a name that a code span holds
 -- alone. The words that say so stand right before or after that span, or the

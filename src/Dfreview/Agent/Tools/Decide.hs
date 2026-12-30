@@ -19,14 +19,16 @@ module Dfreview.Agent.Tools.Decide
   ) where
 
 import Control.Monad (unless, when)
-import Data.Aeson (object, (.=))
+import Data.Aeson (Value, object, (.=))
 import Data.Char (isSpace)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.State (AgentState (..), dropAsk, nextRunId, queueRun, setEvidence)
+import Dfreview.Agent.RunSettings (unsetSettings)
+import Dfreview.Agent.State (AgentState (..), dropAsk, nextRunId, queueRun, sameRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, block, jsonField, readingOrigin, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
@@ -258,6 +260,7 @@ requestRunTool =
         <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, with localnet for tests that skip without a node, "
         <> "or for the tests that the review leaves out: when a root holds projects of two or more of Node.js, Rust, Python and Go, it runs only the first in this order. "
         <> ("Ask for the other steps the team describes, at most " <> T.pack (show runLimit) <> " runs in all. ")
+        <> "The same run asked for again, with other pairs in env, takes the place of the first and does not count as another. "
         <> "Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
         <> runNote
         <> ". The templates:\n"
@@ -273,7 +276,9 @@ requestRunTool =
           Just target -> do
             let repo = targetRepo target
             text <- maybe (pure Nothing) (stepText state repo) step
-            pure (either ((,) state . failure) id (queue state repo input step text))
+            case queue state repo input step text of
+              Left why -> pure (state, failure why)
+              Right (queued, run) -> (queued,) . runAnswer state run <$> unsetSettings (agentSources state) run
     )
   where
     queue state repo input step text = do
@@ -293,8 +298,7 @@ requestRunTool =
       _ <- localnetExports variables
       unless (localnet || null variables) $ Left "only a run on LocalNet sets variables: give localnet true"
       unless (agentRunsOpen state) $ Left "no runs are taken any more in this review"
-      when (length runs >= runLimit) $ Left ("at most " <> T.pack (show runLimit) <> " runs per review")
-      let run =
+      let fresh =
             QueuedRun
               { queuedId = nextRunId runs
               , queuedRepo = repo
@@ -303,18 +307,30 @@ requestRunTool =
               , queuedLocalnet = localnet
               , queuedEnv = variables
               }
+          earlier = find (sameRun fresh) runs
+          run = fresh{queuedId = queuedId (fromMaybe fresh earlier)}
+      when (isNothing earlier && length runs >= runLimit) $ Left ("at most " <> T.pack (show runLimit) <> " runs per review")
       cited <- citedStep run step text
-      Right
-        ( queueRun run cited state
-        , object
-            [ "run_id" .= queuedId run
-            , "note" .= (runNote <> "; this pass cannot.")
-            ]
-        )
+      Right (queueRun run cited state, run)
     -- One NAME=VARIABLE pair of the env field.
     pairOf word = case T.breakOn "=" word of
       (name, rest) | not (T.null name), Just source <- T.stripPrefix "=" rest -> Right (name, source)
       _ -> Left (word <> " is not a NAME=VARIABLE pair")
+
+-- | The answer to a run, given the state before it is queued and what
+-- 'unsetSettings' says of it: its id, whether it takes the place of the same
+-- run asked for before, what becomes of it, and what it leaves unset.
+runAnswer :: AgentState -> QueuedRun -> Maybe Text -> Value
+runAnswer state QueuedRun{queuedId = ident} unset =
+  object $
+    [ "run_id" .= ident
+    , "note" .= (replacing <> runNote <> "; this pass cannot.")
+    ]
+      <> ["unset" .= settings | Just settings <- [unset]]
+  where
+    replacing
+      | ident `elem` map queuedId (agentQueued state) = "This takes the place of the same run that you asked for before. "
+      | otherwise = ""
 
 -- The evidence map ---------------------------------------------------
 
