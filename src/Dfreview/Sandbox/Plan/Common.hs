@@ -125,12 +125,17 @@ withShims make = ["mkdir -p /w/shims"] <> make <> [shimsOnPath]
 setupDone :: Text
 setupDone = "echo '[dfreview] setup done'"
 
--- | Node 22 or 24, with the headers that native modules compile against.
+-- | Node 22, 24 or 26, the oldest of them that is no older than the version
+-- asked for, or else 26, with the headers that native modules compile
+-- against.
 nodeToolchain :: Int -> [(Text, Text)]
 nodeToolchain major =
   [("PATH", home <> "/bin:$PATH"), ("npm_config_nodedir", home)]
   where
-    home = if major >= 24 then "/opt/toolchains/node24" else "/opt/toolchains/node22"
+    home
+      | major > 24 = "/opt/toolchains/node26"
+      | major > 22 = "/opt/toolchains/node24"
+      | otherwise = "/opt/toolchains/node22"
 
 -- | Go 1.25 or 1.26, whichever is closer to the version @go.mod@ names. Go
 -- downloads a newer toolchain itself in phase 1 and finds it again offline.

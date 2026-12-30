@@ -83,11 +83,25 @@
 
       py = p: p.withPackages (ps: [ ps.pip ps.setuptools ps.wheel ]);
 
+      # Node 25 and later come without corepack, so Node 26 gets that of Node 24, which it then runs itself.
+      node26 = pkgs.symlinkJoin {
+        name = "dfr-node26";
+        paths = [
+          pkgs.nodejs_26
+          (pkgs.runCommand "dfr-corepack26" { } ''
+            cp -r ${pkgs.nodejs-slim_24.corepack} $out
+            chmod -R u+w $out
+            sed -i '1s|^#!.*|#!${pkgs.nodejs-slim_26}/bin/node|' $out/lib/node_modules/corepack/dist/*.js
+          '')
+        ];
+      };
+
       # Alternate toolchains. The planner puts /opt/toolchains/<name>/bin first on PATH.
       toolchains = pkgs.runCommand "dfr-toolchains" { } (''
         mkdir -p $out/opt/toolchains $out/opt/dpm
         ln -s ${pkgs.nodejs_22} $out/opt/toolchains/node22
         ln -s ${pkgs.nodejs_24} $out/opt/toolchains/node24
+        ln -s ${node26} $out/opt/toolchains/node26
         ln -s ${pkgs.yarn} $out/opt/toolchains/yarn1
         ln -s ${pkgs.yarn-berry_4} $out/opt/toolchains/yarn4
         ln -s ${pkgs.rustup} $out/opt/toolchains/rustup

@@ -8,6 +8,7 @@ module Dfreview.Sandbox.Project
   , filesOf
   , hasFile
   , filesIn
+  , nodeVersionFiles
   , wantedFiles
   , damlFiles
   , damlInRoot
@@ -62,16 +63,26 @@ hasFile path files = isJust (filesOf path files)
 
 -- | The build files of the project in a folder, as its planner reads those
 -- of a root. A Daml package's are left out: the Daml packages in folders
--- are built together.
+-- are built together. Where the folder has none of 'nodeVersionFiles', the
+-- root's count, since nvm looks in the folders above too.
 filesIn :: FilePath -> ProjectFiles -> ProjectFiles
-filesIn folder files = emptyFiles{projectMap = Map.fromList inFolder}
+filesIn folder files = emptyFiles{projectMap = if namesNode then inFolder else inFolder <> ofRoot}
   where
+    namesNode = any (`Map.member` inFolder) nodeVersionFiles
+    ofRoot = Map.restrictKeys ofRepository (Set.fromList nodeVersionFiles)
+    ofRepository = projectMap files
     inFolder =
-      [ (path, text)
-      | (full, text) <- Map.toList (projectMap files)
-      , Just path <- [stripPrefix (folder <> "/") full]
-      , path `notElem` damlFiles
-      ]
+      Map.fromList
+        [ (path, text)
+        | (full, text) <- Map.toList ofRepository
+        , Just path <- [stripPrefix (folder <> "/") full]
+        , path `notElem` damlFiles
+        ]
+
+-- | The files that name the version of Node that a project runs on, the one
+-- that counts first when both are there.
+nodeVersionFiles :: [FilePath]
+nodeVersionFiles = [".nvmrc", ".node-version"]
 
 -- | Every file the bot reads of a repository root at its commit, to plan
 -- its runs: build files, the version files that may pin a Splice version,
@@ -95,7 +106,7 @@ wantedFiles = plannerFiles <> damlFiles <> versions <> readmes
 -- | The files that the planners read of a project other than a Daml one, in
 -- the root or in its folder.
 plannerFiles :: [FilePath]
-plannerFiles = "package.json" : lockFiles <> buildFiles <> others
+plannerFiles = "package.json" : lockFiles <> buildFiles <> others <> nodeVersionFiles
   where
     others =
       [ ".yarnrc.yml"

@@ -15,7 +15,7 @@ import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, shimsOnPath, withShims, writeLines)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, nodeToolchain, shimsOnPath, withShims, writeLines)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, withDaml)
 import Dfreview.Sandbox.Plan.DamlNeededSpec (buildOf)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, packageFiles)
@@ -88,6 +88,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedSources run `shouldBe` ["source", "npm"]
       [shrinkwrapped] <- pure (planned [("package.json", "{}"), ("npm-shrinkwrap.json", "{}")])
       plannedFetch shrinkwrapped `shouldSatisfy` T.isInfixOf " && { npm ci "
+
+    it "runs a Node project in both phases on the Node of the image that its .nvmrc asks for" $ do
+      [run] <- pure (planned [("package.json", "{\"scripts\": {\"test\": \"jest\"}}"), (".nvmrc", "26\n")])
+      let node26 = " && export PATH=/opt/toolchains/node26/bin:$PATH npm_config_nodedir=/opt/toolchains/node26 && "
+      plannedFetch run `shouldSatisfy` T.isInfixOf node26
+      plannedTest run `shouldSatisfy` T.isInfixOf node26
 
     it "installs with the settings of the project's .npmrc that lay out node_modules, and with no line that moves a download or runs code" $ do
       [run] <- pure (planned [("package.json", "{}")])
@@ -572,7 +578,12 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
                    , Nothing
                    ]
 
-  describe "filesIn" $
+  describe "filesIn" $ do
+    it "gives the root's .nvmrc or .node-version too, unless the folder has one of its own" $ do
+      let web own = filesIn "web" (filesWith ([(".nvmrc", "26\n"), ("web/package.json", "{}")] <> own))
+      web [] `shouldBe` filesWith [(".nvmrc", "26\n"), ("package.json", "{}")]
+      web [("web/.node-version", "24\n")] `shouldBe` filesWith [(".node-version", "24\n"), ("package.json", "{}")]
+
     it "gives the build files of a folder by their paths in it, without those of a Daml package, of the root or of a folder whose name only starts alike" $
       filesIn "api" (filesWith [("go.mod", "module x\n"), ("api/go.mod", "module api\n"), ("api/daml.yaml", ""), ("api2/go.mod", "module api2\n")])
         `shouldBe` filesWith [("go.mod", "module api\n")]
@@ -620,9 +631,9 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     folderFiles (Set.fromList (map package ['a' .. 'k'])) `shouldBe` map package ['a' .. 'j']
 
   it "reads at most three other projects of folders when the root holds no build, the fewest path parts first, none inside another and no Node project without its lock file" $ do
-    let paths = Set.fromList ["README.md", "api/go.mod", "api/sub/go.mod", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml", "lib/package.json", "tools/cli/Cargo.toml", "web/package.json", "web/package-lock.json"]
+    let paths = Set.fromList ["README.md", "api/go.mod", "api/sub/go.mod", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml", "api2/site/.node-version", "lib/package.json", "tools/cli/Cargo.toml", "web/.nvmrc", "web/package.json", "web/package-lock.json"]
     projectFolders paths `shouldBe` ["api", "web", "api2/site"]
-    folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml"]
+    folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "web/.nvmrc", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml", "api2/site/.node-version"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml", "ledger.cabal"]] `shouldBe` [[], [], [], []]
 
   it "takes a folder with a cabal.project or a package's .cabal file for a Cabal project when the root holds none, and reads these files, the root's too" $ do
@@ -769,10 +780,25 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedSources run `shouldBe` ["python"]
       plannedCommand run `shouldBe` "pip install --no-index"
 
-  describe "nodeMajor" $
-    it "reads the major version of Node that the engines field names first, and gives 22 when it names no number or is not there" $ do
-      let engines range = [("engines", object ["node" .= (range :: Text)])]
-      map nodeMajor [engines ">=24.1.0", engines "^20 || ^22", engines "lts/*", []] `shouldBe` [24, 20, 22, 22]
+  describe "nodeMajor" $ do
+    let engines range = [("engines", object ["node" .= (range :: Text)])]
+
+    it "reads the major version of Node that the engines field names first, and gives 22 when it names no number or is not there" $
+      map (nodeMajor emptyFiles) [engines ">=24.1.0", engines "^20 || ^22", engines "lts/*", []] `shouldBe` [24, 20, 22, 22]
+
+    it "takes the version of .nvmrc, then that of .node-version, before that of the engines field, and passes over a name without a number" $ do
+      let both name = [(".nvmrc", name), (".node-version", "24.21.0\n")]
+      [nodeMajor (filesWith files) (engines ">=20") | files <- [both "v26.14.0\n", both "lts/*\n", [(".nvmrc", "lts/*\n")]]]
+        `shouldBe` [26, 24, 20]
+
+    it "takes an LTS line of Node by its name, and passes over the comments of a .nvmrc" $
+      [nodeMajor (filesWith [(".nvmrc", text)]) (engines ">=20") | text <- ["lts/jod\n", "# as in CI\nlts/krypton\n", "lts/lithium\n", "\n26 # as in CI\n"]]
+        `shouldBe` [22, 24, 26, 26]
+
+  describe "nodeToolchain" $
+    it "gives the oldest Node of the image that is no older than the version asked for, and the newest for a later one" $
+      map (lookup "npm_config_nodedir" . nodeToolchain) [18, 22, 23, 24, 25, 26, 27]
+        `shouldBe` map (Just . ("/opt/toolchains/node" <>)) ["22", "22", "24", "24", "26", "26", "26"]
 
   describe "npmFetch" $
     it "runs the npm command it is given without any package's scripts" $
