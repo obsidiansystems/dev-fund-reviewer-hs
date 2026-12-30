@@ -1033,7 +1033,8 @@ spec = do
         reviewed = (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = proposed}}}
 
     it "are the line of the proposal on which the criterion starts, and none for one read from the issue" $
-      map (`criterionSources` long) [proposed, specification] `shouldBe` [[("line 7 of the proposal", Just page)], []]
+      map (`criterionSources` long) [proposed, proposed{specSource = FromIssue "PR #12 has no section for Milestone 1"}, specification]
+        `shouldBe` [[("line 7 of the proposal", Just page)], [], []]
 
     it "are what the line of a criterion links at its end when its text is cut, with a verdict or without, and the posting policy allows them" $ do
       let linked = " The whole criterion starts at [line 7 of the proposal](<" <> page <> ">).\n"

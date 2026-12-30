@@ -6,6 +6,7 @@ module Dfreview.Types.Milestone
   , Proposal (..)
   , SpecSource (..)
   , Spec (..)
+  , criteriaProposal
 
     -- * The delivery
   , ReportComment (..)
@@ -109,6 +110,7 @@ data SpecSource
 instance ToJSON SpecSource
 instance FromJSON SpecSource
 
+-- | What a milestone is judged by, and the proposal of its grant.
 data Spec = Spec
   { specSource :: SpecSource
   , specMilestone :: Maybe Text
@@ -119,6 +121,8 @@ data Spec = Spec
   -- the whole grant, and so get no verdict here. Each has its paragraphs
   -- and the items nested under it on lines of their own.
   , specProposal :: Maybe Proposal
+  -- ^ The proposal that the issue names. It is there also when the criteria
+  -- were read from the issue ('FromIssue'), if the Fund merged it.
   , specChampionLines :: [Text]
   -- ^ Every value the proposal states for its Champion field and its
   -- co-champion fields, as written, each kept apart: a champion is found in
@@ -130,6 +134,13 @@ data Spec = Spec
   -- out of them: one sentence each, with or without its full stop.
   }
   deriving stock (Eq, Show, Generic)
+
+-- | The proposal whose lines the criteria stand on; none when they were read
+-- from the issue.
+criteriaProposal :: Spec -> Maybe Proposal
+criteriaProposal spec = case specSource spec of
+  FromProposal -> specProposal spec
+  FromIssue _ -> Nothing
 
 instance ToJSON Spec where toJSON = genericToJSON (recordOptions "spec")
 instance FromJSON Spec where parseJSON = genericParseJSON (recordOptions "spec")

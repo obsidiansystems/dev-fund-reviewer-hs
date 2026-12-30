@@ -24,7 +24,7 @@ import Dfreview.Post.Render.Sources (Source, numberedSources, sourceWords, sourc
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec)
+import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec, criteriaProposal)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 import Dfreview.Verify.Claims.Common (linesWords, proposalUrl)
 
@@ -106,7 +106,7 @@ criterionTextLine issue spec rechecked criterion verdict = case verdict of
 criterionSources :: Spec -> Criterion -> [Source]
 criterionSources spec criterion =
   [ (linesWords line line <> " of the proposal", Just (proposalUrl proposal (Just (line, line))))
-  | Just proposal <- [specProposal spec]
+  | Just proposal <- [criteriaProposal spec]
   ]
   where
     line = criterionLine criterion

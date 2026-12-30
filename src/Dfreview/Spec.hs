@@ -8,7 +8,7 @@ module Dfreview.Spec
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -35,19 +35,29 @@ import Dfreview.Types.Milestone
 -- | The milestone's criteria, read from the approved proposal the issue names, or
 -- else from the issue body. With a cutoff, a merged proposal is read as it was
 -- then. A failed read is thrown; a PR that does not hold the section is a reason.
+-- When no section is tied, the approved proposal of the first PR is kept all the same,
+-- since it says who the grantee, the champion and the organization are.
 loadSpec :: GitHub -> Maybe UTCTime -> Issue -> IO Spec
-loadSpec gh cutoff Issue{issueTitle = title, issueBody = body} = do
-  let ref@MilestoneRef{refNumber = number} = milestoneOf title
-      prs = proposalPrs title body
-  if null prs
-    then pure (fromIssue "the issue names no proposal PR" number body)
-    else case number of
-      Nothing -> pure (fromIssue "the issue title names no single milestone" Nothing body)
-      Just n -> do
-        (tied, reasons) <- tryPrs gh cutoff ref n prs
-        case tied of
-          Just (pr, tie, notes) -> pure (fromProposal pr tie notes (Just n))
-          Nothing -> pure (fromIssue (noSectionReason n reasons) number body)
+loadSpec gh cutoff Issue{issueTitle = title, issueBody = body} =
+  case (proposalPrs title body, number) of
+    ([], _) -> pure (fromIssue "the issue names no proposal PR" number Nothing body)
+    (pr : _, Nothing) -> do
+      result <- readProposal gh cutoff pr
+      pure (fromIssue "the issue title names no single milestone" Nothing (approved result) body)
+    (prs, Just n) -> do
+      (tied, untied) <- tryPrs gh cutoff ref n prs
+      pure $ case tied of
+        Just (pr, tie, notes) -> fromProposal pr tie notes (Just n)
+        Nothing -> fromIssue (noSectionReason n (map untiedWhy untied)) number (untiedProposal =<< listToMaybe untied) body
+  where
+    ref@MilestoneRef{refNumber = number} = milestoneOf title
+
+-- | The proposal that a PR holds, if the PR is merged and so approved. Where it
+-- holds several, nothing says which is the grant's, and none is given.
+approved :: ReadResult -> Maybe Proposal
+approved = \case
+  ReadFiles [Loaded{loadedProposal = proposal}] _ | isMerged proposal -> Just proposal
+  _ -> Nothing
 
 -- | A proposal file with the section it holds for the milestone.
 data Tie = Tie
@@ -55,6 +65,13 @@ data Tie = Tie
   , tiePage :: Page
   , tieLayout :: Layout
   , tieFound :: Found
+  }
+
+-- | A PR that did not give the milestone's section.
+data Untied = Untied
+  { untiedWhy :: Text
+  , untiedProposal :: Maybe Proposal
+  -- ^ The approved proposal that it holds all the same.
   }
 
 -- | Try each PR in order; an approved text wins over the head of a PR that is not
@@ -65,43 +82,26 @@ tryPrs
   -> MilestoneRef
   -> Text
   -> [Int]
-  -> IO (Maybe (Int, Tie, [Text]), [(Int, Text, [Text])])
+  -> IO (Maybe (Int, Tie, [Text]), [Untied])
 tryPrs gh cutoff ref n = go [] Nothing
   where
-    go reasons open [] = pure (open, reverse reasons)
-    go reasons open (pr : rest) = do
+    go untied open [] = pure (open, reverse untied)
+    go untied open (pr : rest) = do
       result <- readProposal gh cutoff pr
+      let without why = Untied{untiedWhy = why, untiedProposal = approved result} : untied
+          name = "PR #" <> showText pr
       case result of
-        ReadNone why notes -> go ((pr, why, notes) : reasons) open rest
+        ReadNone why _ -> go (without why) open rest
         ReadFiles loads notes -> do
           let allFound = found loads
           case (tiesOf allFound, guessed allFound) of
             (tie : _, _)
-              | isMerged (loadedProposal (tieLoaded tie)) -> pure (Just (pr, tie, notes), reverse reasons)
-              | otherwise ->
-                  go
-                    ((pr, "PR #" <> showText pr <> " is not merged", notes) : reasons)
-                    (Just (pr, tie, notes))
-                    rest
-            ([], True) ->
-              go
-                ( ( pr
-                  , "PR #"
-                      <> showText pr
-                      <> " names Milestone "
-                      <> n
-                      <> " only in headings that name several milestones, and the number alone does not say which is meant"
-                  , notes
-                  )
-                    : reasons
-                )
-                open
-                rest
-            ([], False) ->
-              go
-                ((pr, "PR #" <> showText pr <> " has no section for Milestone " <> n, notes) : reasons)
-                open
-                rest
+              | isMerged (loadedProposal (tieLoaded tie)) -> pure (Just (pr, tie, notes), reverse untied)
+              | otherwise -> go (without (name <> " is not merged")) (Just (pr, tie, notes)) rest
+            ([], True) -> go (without (name <> " names Milestone " <> n <> onlyShared)) open rest
+            ([], False) -> go (without (name <> " has no section for Milestone " <> n)) open rest
+
+    onlyShared = " only in headings that name several milestones, and the number alone does not say which is meant"
 
     found loads =
       [ (loaded, page, layout, sectionOf page layout ref)
@@ -169,17 +169,18 @@ fromProposal pr tie notes number =
       ]
 
 -- | Criteria read from an issue body, when the issue names no proposal PR or no
--- PR's proposal holds the milestone's section.
-fromIssue :: Text -> Maybe Text -> Text -> Spec
-fromIssue reason number body =
+-- PR's proposal holds the milestone's section. The approved proposal is given
+-- where there is one.
+fromIssue :: Text -> Maybe Text -> Maybe Proposal -> Text -> Spec
+fromIssue reason number proposal body =
   Spec
     { specSource = FromIssue reason
     , specMilestone = number
     , specCriteria = criteria
     , specNotJudged = []
-    , specProposal = Nothing
-    , specChampionLines = []
-    , specOrganization = Nothing
+    , specProposal = proposal
+    , specChampionLines = maybe [] (championLines . proposalText) proposal
+    , specOrganization = organizationLine . proposalText =<< proposal
     , specNotes =
         ["The criteria are read from the issue body, because " <> reason <> "."]
           <> countNote criteria "The issue body gives "
@@ -216,8 +217,7 @@ countNote criteria start
     acceptances = length as
 
 -- | Why no PR that the issue names gave the milestone's section.
-noSectionReason :: Text -> [(Int, Text, [Text])] -> Text
-noSectionReason n reasons =
-  case nubOrd [why | (_, why, _) <- reasons] of
-    [] -> "no PR the issue names holds Milestone " <> n
-    whys -> T.intercalate "; " whys
+noSectionReason :: Text -> [Text] -> Text
+noSectionReason n whys = case nubOrd whys of
+  [] -> "no PR the issue names holds Milestone " <> n
+  reasons -> T.intercalate "; " reasons
