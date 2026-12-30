@@ -21,7 +21,7 @@ import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Checks (checkSources, checkWords, guessedChecks, listedChecks)
-import Dfreview.Post.Render.Criteria (criterionSources, namedCriterion)
+import Dfreview.Post.Render.Criteria (criterionSources, namedCriterion, outsideWords)
 import Dfreview.Post.Render.Evidence (criteriaLines, droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (amountNotice, notices)
@@ -37,7 +37,7 @@ import Dfreview.Types.Artifacts
   , UnreadRepo (..)
   , noSpend
   )
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
@@ -928,6 +928,29 @@ spec = do
           )
       linkProblems (allowedLinks asking (rechecked [])) body `shouldBe` []
       noticeOf "Funding: 500,000 CC" `shouldBe` Nothing
+
+  describe "outsideWords" $ do
+    let ref repo why = (check Map.empty "MS-REF" Unverified repo "The words of the check."){checkCode = why}
+        unnamed repo = ref repo (Just Unnamed)
+        license = check Map.empty "MS-LICENSE" Pass "acme/sdk" "GitHub reads it as MIT."
+        fact repos ids = " The code checks found in the delivery report no tag, release or commit that " <> repos <> " had by the time of the report (see " <> ids <> ")."
+
+    it "ends words on a tag or a release with the check of each repository, when none found a tag, a release or a commit in the report" $ do
+      let ident = "`" <> findingId (unnamed "acme/sdk") <> "`"
+          both = ident <> " and `" <> findingId (unnamed "acme/cli") <> "`"
+      map (outsideWords [license, unnamed "acme/sdk"]) ["M1 ends with a tag", "M1 is a tagged version.", "Tags mark each milestone."]
+        `shouldBe` ["M1 ends with a tag." <> fact "acme/sdk" ident, "M1 is a tagged version." <> fact "acme/sdk" ident, "Tags mark each milestone." <> fact "acme/sdk" ident]
+      outsideWords [unnamed "acme/sdk", unnamed "acme/cli"] "Each milestone is a release." `shouldBe` "Each milestone is a release." <> fact "acme/sdk and acme/cli" both
+      -- the comment gives them with the checks of the review
+      let proposed = specification{specProposal = Just openProposal{proposalOutside = Just "M1 ends with a tag."}}
+          found = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = proposed}, checksChecks = [unnamed "acme/sdk"]}
+      renderComment (review Open []){reviewChecks = found} (rechecked [])
+        `shouldSatisfy` T.isInfixOf ("so it is not judged here: M1 ends with a tag." <> fact "acme/sdk" ident)
+
+    it "gives the words alone when a check found one, when no check looked, and when the words that are shown name no tag" $ do
+      map (`outsideWords` "M1 ends with a tag") [[unnamed "acme/sdk", ref "acme/cli" Nothing], [license]] `shouldBe` replicate 2 "M1 ends with a tag"
+      map (outsideWords [unnamed "acme/sdk"]) ["A user can run the *tool*.", T.replicate 600 "a" <> " tag"]
+        `shouldBe` ["A user can run the \\*tool\\*.", T.replicate 599 "a" <> "…"]
 
   describe "namedCriterion" $ do
     it "gives a criterion's id and its text without the marks that end it, shown as text and at most as long as asked" $

@@ -3,12 +3,13 @@
 -- for a criterion the review checked but did not judge, or, when no
 -- criteria could be read, why; then what a heads-up is, which of the
 -- criteria are the whole grant's, what the proposal says of the milestone
--- outside its lists, and the criteria of the proposal that this milestone
--- is not judged by, each with its points on lines of their own. The line of
--- a judged criterion that is cut links the line of the proposal on which it
--- starts, and one that leads into a list of others says that it is the
--- condition over them.
-module Dfreview.Post.Render.Criteria (criteriaSection, criterionSources, judgedCriteria, namedCriterion, verdictWords) where
+-- outside its lists, with the checks that found no tag in the report where it
+-- names one, and the criteria of the proposal that this milestone is not
+-- judged by, each with its points on lines of their own. The line of a judged
+-- criterion that is cut links the line of the proposal on which it starts,
+-- and one that leads into a list of others says that it is the condition over
+-- them.
+module Dfreview.Post.Render.Criteria (criteriaSection, outsideWords, criterionSources, judgedCriteria, namedCriterion, verdictWords) where
 
 import Data.Ix (inRange)
 import Data.List (isInfixOf)
@@ -23,7 +24,10 @@ import Dfreview.Post.Input (ReviewData (..), reviewSpec)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (Source, lineOfProposal, numberedSources, sourceWords, sourcesEnd)
-import Dfreview.Text (firstToLast, sentenceList)
+import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Text (code, firstToLast, sentenceList)
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), criteriaProposal)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
@@ -40,6 +44,7 @@ criteriaSection issue review rechecked =
     <> outside
     <> notJudged
   where
+    checks = reviewChecks review
     spec = reviewSpec review
     judged = case judgedCriteria review rechecked of
       [] -> [T.unwords ("No criterion is judged." : map (sentence . plain 300) (specNotes spec))]
@@ -53,7 +58,8 @@ criteriaSection issue review rechecked =
       idents -> ["", "The proposal sets these criteria for the whole grant, so they apply here, at its last milestone: " <> sentenceList idents <> "."]
     outside = case proposalOutside =<< specProposal spec of
       Nothing -> []
-      Just text -> ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> plain 600 text]
+      Just text ->
+        ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> outsideWords (checksChecks checks) text]
     notJudged
       | null others = []
       | otherwise =
@@ -62,6 +68,29 @@ criteriaSection issue review rechecked =
     others = specNotJudged spec
     -- the whole grant's criteria are among these where 'ofGrant' names none
     orGrant = if null ofGrant then " or for the whole grant" else ""
+
+-- | What the proposal says outside its lists, as the section shows it. When
+-- this names a tag or a release and the code checks found in the delivery
+-- report none that a delivered repository had, the words end with that fact
+-- and the ids of these checks.
+outsideWords :: [Check] -> Text -> Text
+outsideWords checks text
+  | matches tagWords shown && not (null refs) && all ((== Just Unnamed) . checkCode) refs =
+      sentence shown
+        <> " The code checks found in the delivery report no tag, release or commit that "
+        <> sentenceList (map (plain 140 . checkSubject) refs)
+        <> " had by the time of the report (see "
+        <> sentenceList (map (code . findingId) refs)
+        <> ")."
+  | otherwise = shown
+  where
+    shown = plain 600 text
+    refs = filter ((== "MS-REF") . checkRule) checks
+
+-- | The words for tags, for what is tagged and for a release. The word
+-- releases is not among them, since a proposal says with it what is paid.
+tagWords :: Regex
+tagWords = regexI "\\b(?:tag(?:s|ged)?|release)\\b"
 
 -- | The milestone's criteria in the order of its spec, each with the
 -- verdict the review gave it, if it reached it.

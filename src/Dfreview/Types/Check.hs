@@ -71,6 +71,9 @@ data CheckCode
     WholeRepository
   | -- | The delivered tests need a name that neither the README nor the report gives.
     Undocumented
+  | -- | The code checks found in the report no tag, release or commit that the
+    -- repository had.
+    Unnamed
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CheckCode where toJSON = genericToJSON (enumOptions "" '-')

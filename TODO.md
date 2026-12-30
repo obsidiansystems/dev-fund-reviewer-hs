@@ -72,6 +72,7 @@ The candidates, grouped by the job they run in:
 - **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env", `Checks.Links` "closed" or "superseded" beside a pull request, `Checks.Usage` nouns of a count, `Checks.Unfinished` TODO, TBD, TBA and the marks `<<<`, `FILL:` and `<TBD>`, `Checks.Versions` the word npm and the words before it; checks job).
 - **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).
 - **A line about funding or payment** (`Checks.Amounts.paymentWords`; verify job, which holds no model key).
+- **Words on a tag or a release** (`Post.Render.Criteria.tagWords`; verify job, which holds no model key).
 
 Decided (not yet started):
 

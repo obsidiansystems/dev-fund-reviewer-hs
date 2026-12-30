@@ -137,7 +137,7 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 - **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone, where the comment names them.
 - **`readingNotJudged`** — proposal-wide criteria set for other milestones, or for the whole grant when this milestone is not its last; listed but not checked. The comment shows each point of one on a line of its own.
 - **`readingProcess`** — sentences about how the Fund decides, numbered P1, P2, … and never judged.
-- **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged.
+- **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged. Where they name a tag or a release and MS-REF found none in the report, the comment says that after them.
 
 `readingCriteria` assembles the first three into a flat list of `Criterion` values: deliverables numbered D1, D2, … and acceptance criteria numbered A1, A2, … The numbering is computed by `numbered` in `Dfreview.Spec.Draft`, which calls `kept` first to drop items that name nothing, such as a number, or that only restate the milestone title.
 
