@@ -44,6 +44,7 @@ import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
+import Dfreview.Sandbox.Plan.Node (neitherScript)
 import Dfreview.Sandbox.Plan.Packages (probeCrate)
 import Dfreview.Text (cut, cutMiddle, linesOf, more, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -379,9 +380,12 @@ classify network fetch test = case test of
   Nothing
     -- phase 1 worked and the plan has no phase 2; a host refused along the
     -- way did not stop it
-    | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
-        (Pass, "the project has no build or test command that the review runs")
+    | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) -> (Pass, nothingRan)
     | otherwise -> fetchFailed fetch
+    where
+      nothingRan
+        | neitherScript `T.isInfixOf` phaseLog fetch = "the project's " <> neitherScript <> ", so only its dependencies were installed"
+        | otherwise = "the project has no build or test command that the review runs"
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result
     | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result

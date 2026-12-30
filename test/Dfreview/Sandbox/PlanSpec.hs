@@ -15,13 +15,13 @@ import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, nodeToolchain, shimsOnPath, withShims, writeLines)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, nodeToolchain, ownLine, shimsOnPath, withShims, writeLines)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, withDaml)
 import Dfreview.Sandbox.Plan.DamlNeededSpec (buildOf)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, packageFiles)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand, scriptsRun)
 import Dfreview.Sandbox.Plan.DamlShim (damlShim)
-import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
+import Dfreview.Sandbox.Plan.Node (layoutSetting, neitherScript, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
@@ -138,7 +138,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       installs "pnpm@9.15.0" `shouldBe` ["corepack pnpm install --ignore-scripts --ignore-pnpmfile"]
       installs "yarn@4.6.0" `shouldBe` ["corepack yarn install --no-immutable --mode=skip-build"]
 
-    it "only builds a Node project with no test script or the one that npm init writes, and only downloads the dependencies of one with no build script either" $ do
+    it "only builds a Node project with no test script or the one that npm init writes, and only downloads the dependencies of one with no build script either, whose log says so" $ do
       [built] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\"}}")])
       plannedCommand built `shouldBe` "npm run build"
       plannedTest built `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && npm run build"
@@ -147,6 +147,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isSuffixOf "npm install --ignore-scripts --no-audit --no-fund"
       plannedTest run `shouldBe` ""
       plannedCommand run `shouldBe` "npm install"
+      map (T.isInfixOf ("echo '[dfreview] " <> neitherScript <> "' && ") . plannedFetch) [built, run] `shouldBe` [False, True]
 
     it "runs go test with a line for each test, and with downloads, checksum lookups and go test's own time limit switched off" $ do
       [run] <- pure (planned [("go.mod", "module example.com/x\n\ngo 1.26\n")])
@@ -302,6 +303,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedCommand runs `shouldBe` ["cargo test", "dpm build && dpm test"]
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
+
+  describe "ownLine" $
+    it "prints the words after the review's own mark" $
+      ownLine "setup done" `shouldBe` "echo '[dfreview] setup done'"
 
   describe "writeLines" $
     it "writes each line to the file as it stands, one with a quote too" $

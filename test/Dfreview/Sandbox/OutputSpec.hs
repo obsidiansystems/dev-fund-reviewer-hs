@@ -13,6 +13,7 @@ import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
+import Dfreview.Sandbox.Plan.Node (neitherScript)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import System.Exit (ExitCode (..))
@@ -336,6 +337,8 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "passes a fetch that ended well although a host was refused on the way, and says why nothing ran after it" $ do
     let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
     classify Offline fetched Nothing `shouldBe` (Pass, "the project has no build or test command that the review runs")
+    classify Offline fetched{phaseLog = "[dfreview] " <> neitherScript <> "\nadded 3 packages in 2s"} Nothing
+      `shouldBe` (Pass, "the project's package.json has no script named build or test that the review runs, so only its dependencies were installed")
 
   it "passes a run whose tests passed" $ do
     let fetch = phase 0 "ok"

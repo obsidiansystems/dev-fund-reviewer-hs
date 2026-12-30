@@ -16,6 +16,7 @@ module Dfreview.Sandbox.Plan.Common
   , withShims
   , buildThen
   , afterBuild
+  , ownLine
   , setupDone
   , nodeToolchain
   , goToolchain
@@ -89,7 +90,7 @@ chain = T.intercalate " && " . filter (not . T.null)
 -- what its build writes, and a failed build then shows in both.
 -- "Dfreview.Sandbox.Output" reads the code.
 buildThen :: Text -> Text -> Text -> Text
-buildThen name build next = "{ " <> build <> "; echo '[dfreview] " <> name <> " exited' $?; } && " <> next
+buildThen name build next = "{ " <> build <> "; " <> ownLine (name <> " exited") <> " $?; } && " <> next
 
 -- | A script or a make target of the repository, after the project's build
 -- when it has one, since a test, a check or a demo can read what the build
@@ -120,10 +121,15 @@ shimsOnPath = "export PATH=/w/shims:$PATH"
 withShims :: [Text] -> [Text]
 withShims make = ["mkdir -p /w/shims"] <> make <> [shimsOnPath]
 
+-- | The command that prints a line of the review's own into the log of a
+-- phase, for words that hold no single quote.
+ownLine :: Text -> Text
+ownLine said = "echo '[dfreview] " <> said <> "'"
+
 -- | A line that the setup of phase 2 prints last. What follows it in the
 -- log is the project's own output.
 setupDone :: Text
-setupDone = "echo '[dfreview] setup done'"
+setupDone = ownLine "setup done"
 
 -- | Node 22, 24 or 26, the oldest of them that is no older than the version
 -- asked for, or else 26, with the headers that native modules compile
