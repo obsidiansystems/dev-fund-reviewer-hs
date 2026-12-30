@@ -15,6 +15,7 @@ module Dfreview.Types.Check
   , checkWithId
   , foldedDetail
   , findingDetail
+  , linkOpens
   , reportNames
   ) where
 
@@ -50,13 +51,13 @@ instance ToJSON Severity where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Severity where parseJSON = genericParseJSON (enumOptions "" '-')
 
 -- | What code reads of a check beside its status, such as why it has that
--- status. Nothing parses 'checkDetail'.
+-- status.
 data CheckCode
   = -- | The cited thing does not exist: a dead link, a missing file, version or tag.
     Absent
   | -- | GitHub answers a private repository as a missing one.
     MaybePrivate
-  | -- | The link asks for a sign-in.
+  | -- | The link asks for a sign-in, or did not open without one.
     SignIn
   | -- | Left unopened past the review's caps.
     NotChecked
@@ -163,6 +164,11 @@ foldedDetail = 400
 -- posted comment shows: it cuts a longer detail there.
 findingDetail :: Int
 findingDetail = 900
+
+-- | The detail of a link's check when the address answered and the check
+-- looked at nothing more.
+linkOpens :: Text
+linkOpens = "link opens"
 
 -- | A sentence of a check's detail that says what the delivery report
 -- names, given the words after its start.

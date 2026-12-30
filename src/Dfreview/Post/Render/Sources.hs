@@ -27,7 +27,7 @@ import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Text (cutMiddle, firstWithin)
-import Dfreview.Types.Check (Check (..), checkWithId)
+import Dfreview.Types.Check (Check (..), checkWithId, foldedDetail)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, quotedPage, reasonWords)
 import Dfreview.Types.Milestone (Proposal)
 import Dfreview.Verify.Claims.Common (fileLinesWords, linesWords, proposalUrl)
@@ -39,10 +39,9 @@ import Numeric (showHex)
 type Source = (Text, Maybe Text)
 
 -- | One source: a link when the address is a web address and has a form to
--- link, else the words with the address as code. Words over 240 characters
--- lose their middle, since a run's summary gives its command before it says
--- how the run ended, and a check names its paths before it says what it found
--- of them.
+-- link, else the words with the address as code. Words longer than a fold
+-- shows those of a check ('foldedDetail') lose their middle, since a check
+-- names its paths before it says what it found of them.
 -- Markdown reads a character reference in a link's address as the
 -- character it names, so each "&" is written "&amp;", which it reads back
 -- as "&".
@@ -53,8 +52,7 @@ sourceWord (words0, source) = case source of
     | otherwise -> shown <> " " <> codeOf url
   Nothing -> shown
   where
-    shown = plain longest (cutMiddle longest (longest `div` 2) words0)
-    longest = 240
+    shown = plain foldedDetail (cutMiddle foldedDetail (foldedDetail `div` 2) words0)
 
 -- | A source's address as Markdown reads it back from the comment's link,
 -- or 'Nothing' when it is shown as code. The checks before posting read an
@@ -126,7 +124,9 @@ lineOfProposal proposal line = (linesWords line line <> " of the proposal", Just
 -- gives its reason in words, without the reason's code and the searches made.
 -- A file whose summary is long loses the commit, then the repository, then
 -- parts of its path. A page is named by its address, and a code check by what
--- it found.
+-- it found. Of the others a summary longer than 'summaryLength' loses its
+-- middle, since that of a run gives its command before it says how the run
+-- ended.
 claimWords :: [Check] -> VerifiedClaim -> Text
 claimWords checks claim = case claimInput claim of
   NotVerifiable reason _ -> notVerifiable (reasonWords reason)
@@ -135,7 +135,11 @@ claimWords checks claim = case claimInput claim of
      in firstWithin placeLength [claimSummary claim, place <> " in " <> repo] place
   CodeCheck ident | Just check <- checkWithId checks ident -> foundWords check
   input | Just url <- quotedPage input -> "quote from " <> shortened (dropScheme url)
-  _ -> claimSummary claim
+  _ -> cutMiddle summaryLength (summaryLength `div` 2) (claimSummary claim)
+
+-- | The most characters of a claim's summary that its source shows.
+summaryLength :: Int
+summaryLength = 240
 
 -- | What a code check found, and after it what the check looked at where that
 -- is not named yet. Its rule and its status are left out: before what it

@@ -8,6 +8,7 @@ module Dfreview.StandIn
   , recordedAnswer
   , answeringAfter
   , answeringPages
+  , pagesFrom
   , unreadable
   , errorStarting
   , asking
@@ -45,6 +46,7 @@ import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub (..))
 import Dfreview.Http (Http (..))
 import Dfreview.State (withState)
+import Dfreview.Text (showText)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
@@ -86,6 +88,14 @@ answeringPages page = replying $ \_ call ->
    in reply (foldMap linkTo next) (200, entries)
   where
     linkTo path = "Link: <https://api.github.com" <> TE.encodeUtf8 path <> ">; rel=\"next\"\r\n"
+
+-- | These answers as the pages of a list whose first page has this path, for
+-- 'answeringPages'.
+pagesFrom :: Text -> [Value] -> Call -> (Value, Maybe Text)
+pagesFrom first answers call = fromMaybe (Null, Nothing) (lookup (callPath call) pages)
+  where
+    pages = zip paths (zip answers (map Just (drop 1 paths) <> [Nothing]))
+    paths = take (length answers) (first : [first <> "&page=" <> showText page | page <- [2 :: Int ..]])
 
 -- | A client that answers each request with the bytes the function gives for
 -- the requests before it and the request.

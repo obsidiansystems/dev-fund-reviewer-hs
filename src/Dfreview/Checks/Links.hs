@@ -44,6 +44,7 @@ import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
 import Dfreview.Checks.Input (CheckInput (..), packageHistory, reportText)
 import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
 import Dfreview.Checks.Refs (refNames)
+import Dfreview.Checks.Repos (isCodeLink)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
 import Dfreview.Checks.Versions (claimedPackages)
@@ -59,7 +60,7 @@ import Dfreview.Page (openPage)
 import Dfreview.Regex (Regex, allMatches, matches, regexI)
 import Dfreview.Spec.Notes (linesText)
 import Dfreview.Text (day, linesOf, plural, wasWere)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), linkOpens, reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles, workspaceRead)
@@ -128,7 +129,7 @@ linkChecks input = do
 notTried :: [Text] -> Check -> Check
 notTried deployed c
   | checkStatus c /= Pass = c
-  | normaliseUrl url `elem` deployed =
+  | checkDetail c == linkOpens && normaliseUrl url `elem` deployed =
       c{checkDetail = "the page opens, but the review did not try out what runs there"}
   | matches videoPattern url || matches pictureFile url =
       c{checkDetail = checkDetail c <> ", but the review did not look at what it shows"}
@@ -165,7 +166,9 @@ linkCheck input cited
       LinkIssueComment repo ident -> commentCheck input link repo ident
       LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
       LinkCompare repo _ -> pageCheck input link repo
-      LinkPage repo -> pageCheck input link repo
+      LinkPage repo
+        | isCodeLink (linkUrl link) -> pageCheck input link repo
+        | otherwise -> map (noFinding walled) <$> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
@@ -173,6 +176,7 @@ linkCheck input cited
   where
     link = citedLink cited
     kind = classifyLink (linkUrl link)
+    walled = finding input link Unverified "the page did not open without a sign-in" (Just SignIn)
 
 -- | Whether an address is a page of the Fund's repository that is no
 -- evidence, such as the issue or the proposal. A comment there can be
@@ -299,17 +303,23 @@ pullCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
 pullCheck input cited repo number = do
   answer <- getPull (inputGitHub input) repo number
   case answer of
-    Left err -> map noFinding <$> notGiven input link repo err
+    Left err -> map (noFinding (unread input link (describeError GhNotFound))) <$> notGiven input link repo err
     Right Pull{pullState = state, pullClosedAt = closedAt} ->
       pure [judged (if openAtCutoff input closedAt then PullOpen else state) closedAt]
   where
     link = citedLink cited
     posted = citedAt cited
-    -- a missing one is no finding, as GitHub answers so for an issue's number too
-    noFinding c = if checkCode c == Just Absent then unread input link (describeError GhNotFound) else c
     judged state closedAt =
       let (status, detail) = pullVerdict posted (citedText cited) state closedAt
        in finding input link status detail (pullCode posted state closedAt)
+
+-- | The first check in place of one that finds a page missing, and any other
+-- check as it is. GitHub answers so for an issue's number as that of a pull
+-- request too, and for a page that opens only after a sign-in.
+noFinding :: Check -> Check -> Check
+noFinding instead c
+  | checkCode c == Just Absent = instead
+  | otherwise = c
 
 -- | Whether an issue or a pull request that was closed at this time was
 -- still open at the cutoff of a measurement.
@@ -424,7 +434,7 @@ existsCheck input link kind path = do
 -- ones given when it does not, or when the link's ref is no commit there.
 opened :: CheckInput -> Link -> IO [Check] -> Either GhError Bool -> IO [Check]
 opened input link missing = \case
-  Right True -> pure [finding input link Pass "link opens" Nothing]
+  Right True -> pure [finding input link Pass linkOpens Nothing]
   Right False -> missing
   Left err
     | noSuchRef err -> missing
@@ -497,16 +507,19 @@ webFindings input link answer =
     Left why -> [unread input link why]
     Right response -> map (answeredAt (responseUrl response)) $ case responseStatus response of
       status
-        | status >= 200 && status < 300 -> [finding input link Pass "link opens" Nothing]
+        | status >= 200 && status < 300 -> [finding input link Pass linkOpens Nothing]
         | status == 401 ->
             [finding input link Unverified "the page asks for a sign-in" (Just SignIn)]
         | status == 403 ->
             [unread input link "the page refused the read (403); a browser may still open it"]
-        | status == 404 || status == 410 ->
-            [finding input link Fail "The delivery report cites it, but the page is gone." (Just Absent)]
+        | status == 404 -> [missing "was not found (404); it may be deleted or need a sign-in"]
+        | status == 405 ->
+            [finding input link Pass "the address answers, and takes another kind of request (405)" Nothing]
+        | status == 410 -> [missing "is gone"]
         | otherwise ->
             [finding input link Unverified ("the page answered " <> T.pack (show status)) Nothing]
   where
+    missing why = finding input link Fail ("The delivery report cites it, but the page " <> why <> ".") (Just Absent)
     -- a reader sees the page at the address that answered, after redirects
     answeredAt answered c = c{checkUrl = Just answered}
 

@@ -2,9 +2,9 @@
 -- it read when a @/verify@ linked its author to the grant, or left unread
 -- when its author is not linked to it, what was delivered and why the code
 -- of a delivered repository could not be read, the other repositories that
--- the report links or whose pull requests it links, which were not checked as
--- delivered code, who started it, and the fixed disclaimer with the model and
--- the bot's commit.
+-- the report links or whose pull requests or other pages it links, which were
+-- not checked as delivered code, who started it, and the fixed disclaimer with
+-- the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
 import Data.Bifunctor (first)
@@ -13,8 +13,8 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
-import Dfreview.Checks.Repos (codeRepos, sameRepo)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Checks.Repos (codeRepos, githubPath, sameRepo)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, pathParts)
 import Dfreview.Config (disclaimer, fundRepo)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..), assessmentOf, evidenceReader, reportRead, unjudged)
@@ -25,6 +25,7 @@ import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
 import Dfreview.Types.State (BotState (..))
 import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (StartArtifact (..))
+import Dfreview.Verify.Trust (repoOwner)
 
 -- | The first lines of the body: the title, a blank line, the meta line,
 -- a blank line, then the disclaimer in a quote with the model that served
@@ -98,28 +99,45 @@ deliveredLine review = "Delivered: " <> listed
 -- | The repositories the report links that the review did not check as
 -- delivered code, at most five of each kind: those it links as code (not
 -- taken as delivered, past the limit, or with no commit read), then the
--- others whose pull requests it links, with the number of these. A linked
--- pull request does not make its repository the delivery.
+-- others whose pull requests it links, with the number of these, and then
+-- those of which it links only other pages ('LinkPage'), with the number of
+-- these. Neither a linked pull request nor such a page makes its repository
+-- the delivery.
 alsoLinkedLine :: ReviewData -> [Text]
 alsoLinkedLine review =
   ["Also linked, not checked as delivered code: " <> named linked | not (null linked)]
-    <> [ "Also linked: " <> plural (length pulls) "pull request" <> " of " <> named (map fst pulls) <> ", whose code was not checked as delivered"
-       | not (null pulls)
-       ]
+    <> counting "pull request" pulls
+    <> counting "page" pages
   where
     context = checksContext (reviewChecks review)
     targets = map targetRepo (contextTargets context)
     reportLinks = concatMap linksOfReport (contextDelivery context)
     linked = filter (notIn targets) (codeRepos reportLinks)
+    unnamed = notIn (fundRepo : targets <> linked)
+    -- what each link leads to, and its path on GitHub
+    kinds = [(classifyLink url, pathParts (githubPath url)) | url <- reportLinks]
+    -- the repository of each pull request, and of each other page
     pulls =
-      nubOrdOn
-        (first T.toLower)
-        [ (repo, number)
-        | LinkPull repo number <- map classifyLink reportLinks
-        , notIn (fundRepo : targets <> linked) repo
+      map fst . nubOrdOn (first T.toLower) $
+        [(repo, number) | (LinkPull repo number, _) <- kinds, unnamed repo]
+    pages =
+      map fst . nubOrdOn snd $
+        [ (repo, path)
+        | (LinkPage repo, path) <- kinds
+        , unnamed repo && notIn pulls repo && repoOwner repo `notElem` notOwners
         ]
+    counting what repos =
+      [ "Also linked: " <> plural (length repos) what <> " of " <> named repos <> ", whose code was not checked as delivered"
+      | not (null repos)
+      ]
     notIn repos repo = not (any (sameRepo repo) repos)
     named = upTo 5 more . map (codeOf . cut 140) . nubOrdOn T.toLower
+
+-- | What the address of a page on GitHub has in the place of an owner when it
+-- is a page of an organization, a user, an app or the marketplace, not a
+-- repository's.
+notOwners :: [Text]
+notOwners = ["orgs", "users", "apps", "marketplace"]
 
 -- | Who started the run, in the comment's words: the starter's login in
 -- backticks, or the trigger alone for a run nobody started.

@@ -523,6 +523,15 @@ spec = do
       shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
       withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
 
+    it "says once, over the passed checks, that a check which says that a link opens did not look at the page, and says it only where one does" $ do
+      let page name = check Map.empty "MS-EVIDENCE" Pass ("https://docs.example.org/" <> name)
+          withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
+          note = "`link opens` says only that the address answered: the check did not look at what the page shows."
+          shown = withChecks [page "guide" "the page opens, but the review did not try out what runs there", page "faq" "link opens", page "api" "link opens"]
+      shown `shouldSatisfy` T.isInfixOf ("<details><summary>Passed checks (3)</summary>\n\n" <> note <> "\n\n- `")
+      T.count note shown `shouldBe` 1
+      withChecks [page "guide" "the page opens, but the review did not try out what runs there"] `shouldSatisfy` (not . T.isInfixOf "link opens")
+
     it "states the test counts of a run" $ do
       body `shouldSatisfy` T.isInfixOf "2 passed"
       body `shouldSatisfy` T.isInfixOf "1 failed"
@@ -650,6 +659,19 @@ spec = do
       linkedBody "https://github.com/other/toolkit https://github.com/other/toolkit/pull/1 https://github.com/other/node/pull/7"
         `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Also linked: 1 pull request of `other/node`, whose code was not checked as delivered · Started by"
       linkedBody "https://github.com/acme/sdk/pull/1 https://github.com/canton-foundation/canton-dev-fund/pull/2" `shouldSatisfy` (not . T.isInfixOf "Also linked")
+
+    it "counts the linked pages of another kind, each once, of repositories that it does not name for their code or a pull request, and no issue, attached file, page outside a repository or page of the Fund's repository" $ do
+      let linkedBody said = delivering [report said] [target] []
+      linkedBody "It is in https://github.com/other/wallet/wiki."
+        `shouldSatisfy` T.isInfixOf " · Also linked: 1 page of `other/wallet`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/other/wallet/wiki https://github.com/other/wallet/wiki/ https://www.github.com/other/wallet/wiki#install https://github.com/other/wallet/discussions/7 https://github.com/other/node/wiki"
+        `shouldSatisfy` T.isInfixOf " · Also linked: 3 pages of `other/wallet` and `other/node`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/other/toolkit https://github.com/other/toolkit/wiki https://github.com/other/node/pull/7 https://github.com/Other/node/wiki"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Also linked: 1 pull request of `other/node`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/acme/sdk/wiki https://github.com/canton-foundation/canton-dev-fund/wiki https://github.com/other/node/issues/3 https://github.com/user-attachments/assets/1"
+        `shouldSatisfy` (not . T.isInfixOf "Also linked")
+      linkedBody "https://github.com/orgs/other/projects/5 https://github.com/users/other/projects/2 https://github.com/apps/other-bot/installations/new https://github.com/marketplace/actions/other-lint"
+        `shouldSatisfy` (not . T.isInfixOf "Also linked")
 
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
       let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" (DefaultBranch (Just "main")) True True at))
@@ -924,6 +946,12 @@ spec = do
       beside Missing guideAsked [guide, faq, paths] `shouldBe` [faq, paths]
       beside Missing (checkDetail paths) [guide, paths] `shouldBe` [guide]
       beside CantVerify guideAsked [guide, paths] `shouldBe` [paths]
+
+    it "leaves out each check whose address an ask names beside others with the same cause, and keeps one that the ask only counts, one with another cause and one whose address only starts a longer one" $ do
+      let pull number = guide{checkSubject = "https://github.com/acme/sdk/pull/" <> number, checkDetail = "GitHub does not show this repository; it may be private."}
+          refused = (pull "78"){checkDetail = "the page answered 503"}
+          asked = "https://github.com/acme/sdk/pull/12, https://github.com/acme/sdk/pull/34, https://github.com/acme/sdk/pull/78 and 1 more link: GitHub does not show this repository; it may be private."
+      beside Missing asked [pull "12", pull "34", pull "56", refused, pull "1"] `shouldBe` [pull "56", refused, pull "1"]
 
     it "keeps every finding, a check whose words only an undecided item gives, and every check when there was no evidence check" $ do
       let failed = guide{checkStatus = Fail}
@@ -1246,6 +1274,14 @@ spec = do
       let ran = claim{claimInput = RunResult "a1", claimSummary = "run a1 (" <> T.replicate 240 "x" <> "), with no network, exit 0, 3 passed", claimSources = ["run a1"]}
       sourceWords (numberedSources (confirming [ran] []) [claimId ran])
         `shouldBe` ("run a1 \\(" <> T.replicate 111 "x" <> "…" <> T.replicate 84 "x" <> "\\), with no network, exit 0, 3 passed `run a1`")
+
+    it "shows what a code check found, and its subject, whole up to the 400 characters of a fold, and leaves out the middle of longer words" $ do
+      let named size =
+            let found = check Map.empty "MS-FILES" Pass "acme/sdk" (T.replicate size "x")
+                cited = claim{claimInput = CodeCheck (findingId found), claimSources = ["code check c1"]}
+             in sourceWords (numberedSources (confirming [cited] []){recheckedChecks = [found]} [claimId cited])
+      named 389 `shouldBe` T.replicate 389 "x" <> " \\(acme/sdk\\) `code check c1`"
+      named 390 `shouldBe` T.replicate 199 "x" <> "…" <> T.replicate 189 "x" <> " \\(acme/sdk\\) `code check c1`"
 
   describe "numberedSources" $ do
     -- the words of one claim, in a review that made these code checks

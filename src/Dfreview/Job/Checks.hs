@@ -21,6 +21,7 @@ import Control.Exception (SomeException, try)
 import Control.Monad (forM)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (partition)
+import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -132,7 +133,7 @@ collectChecks input = do
           }
   ioChecks <- readChecks checkInput
   let allChecks =
-        msRefChecks
+        catMaybes msRefChecks
           <> pastLimitChecks rules (ciLimits input) (ciReposPastLimit input)
           <> deliveryCheck (ciUnlinked input) (ciReports input)
           <> specChecks (ciSpec input)
@@ -172,8 +173,9 @@ pastLimitChecks rules limits pastLimit =
 
 -- | A delivered repository with the commit the review takes as delivered,
 -- and its MS-REF check. A repository whose commit could not be resolved
--- has an empty sha: its check says so and no later check reads it.
-deliveredOf :: Rules -> ChecksInput -> Text -> IO (Target, Check)
+-- has an empty sha: its check or those of its links say why, and no later
+-- check reads it.
+deliveredOf :: Rules -> ChecksInput -> Text -> IO (Target, Maybe Check)
 deliveredOf rules input repo =
   deliveredTarget rules (ciGitHub input) (ciReportAt input) repo (ciReportLinks input) (ciReportText input) (ciReports input)
 

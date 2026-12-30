@@ -22,9 +22,9 @@ sample =
     , "https://github.com/acme/sdk/releases/tag/v1.2.0."
     ]
 
--- | What the bot reads of a proposal of Acme Labs with this text.
+-- | What the bot reads of a proposal with this text that names no organization.
 proposing :: Text -> M.Spec
-proposing text = milestone{M.specProposal = Just openProposal{M.proposalText = text}}
+proposing text = milestone{M.specProposal = Just openProposal{M.proposalText = text}, M.specOrganization = Nothing}
 
 -- | An issue with this title and an empty body.
 titled :: Text -> M.IssueRef
@@ -106,14 +106,20 @@ spec = do
       deliveredRepos upstreamOwners upstreamGrant noIssue links' [] `shouldBe` ["digital-asset/gateway", "canton-network/ledger"]
 
     it "leaves out the upstream repositories whose files the report links or that it pins, for another organization's grant, for one that names no organization, and beside a repository outside them" $ do
+      deliveredRepos upstreamOwners noProposal{M.specOrganization = Just "Acme Labs"} noIssue upstreamLinks [] `shouldBe` []
       deliveredRepos upstreamOwners noProposal noIssue upstreamLinks [] `shouldBe` []
-      deliveredRepos upstreamOwners noProposal{M.specOrganization = Nothing} noIssue upstreamLinks [] `shouldBe` []
       deliveredRepos upstreamOwners upstreamGrant noIssue (upstreamLinks <> ["https://github.com/aggregator/adapters"]) [] `shouldBe` []
 
     it "keeps a repository whose owner the proposal also links or names in a code span" $ do
       let proposal = proposing "The SDK goes in `acme/sdk`, built on the package `@other/kit`; the tools stay at https://github.com/beta/tools."
           links' = ["https://github.com/acme/docs", "https://github.com/beta/cli/tree/main", "https://github.com/other/toolkit"]
       deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli"]
+
+    it "keeps a repository that the grant's organization owns, beside other parties' code, also when the report links only its page or its site on GitHub Pages" $ do
+      let ofGrant link = deliveredRepos upstreamOwners noProposal{M.specOrganization = Just "Acme Labs, Inc."} noIssue ["https://github.com/aggregator/adapters", link] []
+      ofGrant "https://github.com/acme-labs/analyzer" `shouldBe` ["acme-labs/analyzer"]
+      ofGrant "https://acmelabs.github.io/analyzer/start" `shouldBe` ["acmelabs/analyzer"]
+      ofGrant "https://github.com/labs/analyzer" `shouldBe` []
 
     it "reads the proposal's addresses in angle brackets, in bold and in code spans too" $ do
       let proposal = proposing "The SDK is <https://github.com/acme/sdk>, the tools **https://github.com/beta/tools**, the library `https://github.com/gamma/lib`."
@@ -145,6 +151,35 @@ spec = do
     it "counts a folder and a file's raw and blame views among a repository's files" $
       map (\view -> deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/team/contracts/" <> view <> "/dev/src"] []) ["tree", "raw", "blame"]
         `shouldBe` replicate 3 ["team/contracts"]
+
+    it "leaves out a repository whose code the report links once, by lines of a file, also at a commit or as the only one linked" $ do
+      let quoting links' = deliveredRepos upstreamOwners noProposal noIssue links' ["acme"]
+          atCommit = "https://github.com/other/app/blob/0123456789abcdef/src/Main.hs#L10-L20"
+      quoting ["https://github.com/acme/sdk", atCommit] `shouldBe` ["acme/sdk"]
+      quoting ["https://github.com/other/app/blob/main/src/Main.hs#L7"] `shouldBe` []
+      quoting ["https://github.com/canton-network/ledger/blob/main/README.md?plain=1#L7"] `shouldBe` []
+      quoting [atCommit, atCommit, "https://github.com/other/app/pull/9"] `shouldBe` []
+
+    it "keeps the only repository outside the upstream organizations whose files the report links, beside one that it quotes" $ do
+      let links' = ["https://github.com/team/contracts/blob/dev/DESIGN.md", "https://github.com/other/app/blob/0123456789abcdef/src/Main.hs#L10-L20"]
+      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["team/contracts"]
+
+    it "keeps a repository when the report links lines of its code and more of it" $ do
+      let andLines link = deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/team/contracts/blob/dev/Main.daml#L7", link] []
+      andLines "https://github.com/team/contracts" `shouldBe` ["team/contracts"]
+      andLines "https://github.com/team/contracts/blob/dev/Main.daml#L10-L20" `shouldBe` ["team/contracts"]
+
+    it "keeps a repository that the report only quotes, when the proposal or the issue names it, or a grantee or the grant's organization owns it" $ do
+      let quoting proposal issue = deliveredRepos upstreamOwners proposal issue ["https://github.com/other/demo-app/blob/0123456789abcdef/src/Main.hs#L10-L20"]
+      quoting (proposing "It extends other/demo-app.") noIssue [] `shouldBe` ["other/demo-app"]
+      quoting noProposal noIssue{M.issueRefBody = "It extends other/demo-app."} [] `shouldBe` ["other/demo-app"]
+      quoting noProposal (titled "Demo App #18 Milestone 1: The CLI") [] `shouldBe` ["other/demo-app"]
+      quoting noProposal noIssue ["other"] `shouldBe` ["other/demo-app"]
+      quoting noProposal{M.specOrganization = Just "Other GmbH"} noIssue [] `shouldBe` ["other/demo-app"]
+
+    it "keeps the quoted repositories of the grant's own organization, not those of the other upstream ones" $ do
+      let quotes = ["https://github.com/digital-asset/gateway/blob/main/README.md#L7", "https://github.com/canton-network/ledger/blob/main/README.md#L7"]
+      deliveredRepos upstreamOwners upstreamGrant noIssue quotes [] `shouldBe` ["digital-asset/gateway"]
 
     it "leaves out a repository nothing ties to the grant, when the report links only its page" $
       deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/aggregator/adapters"] ["acme"] `shouldBe` []
