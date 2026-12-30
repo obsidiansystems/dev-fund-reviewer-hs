@@ -76,6 +76,7 @@ library
     Dfreview.Agent.Wire
     Dfreview.AsOf
     Dfreview.Champion
+    Dfreview.Checks.Amounts
     Dfreview.Checks.Attestations
     Dfreview.Checks.Ci
     Dfreview.Checks.Delivered
@@ -377,6 +378,7 @@ test-suite spec
     Dfreview.Board.TestAnswers
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
+    Dfreview.Checks.AmountsSpec
     Dfreview.Checks.AttestationsSpec
     Dfreview.Checks.CiSpec
     Dfreview.Checks.DeliveredSpec

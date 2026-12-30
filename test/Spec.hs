@@ -21,6 +21,7 @@ import Dfreview.Board.GitHub.AnswersSpec qualified
 import Dfreview.Board.GitHubSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
+import Dfreview.Checks.AmountsSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
 import Dfreview.Checks.CiSpec qualified
 import Dfreview.Checks.DeliveredSpec qualified
@@ -209,6 +210,7 @@ main = hspec $ do
   Dfreview.Board.GitHubSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
+  Dfreview.Checks.AmountsSpec.spec
   Dfreview.Checks.AttestationsSpec.spec
   Dfreview.Checks.CiSpec.spec
   Dfreview.Checks.DeliveredSpec.spec

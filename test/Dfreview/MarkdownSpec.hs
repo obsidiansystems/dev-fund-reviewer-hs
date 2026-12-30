@@ -77,6 +77,10 @@ spec = do
       linesOutsideCode "Run it:\n\n```\nmake\n```\nDone, or:\n\n    make test\n"
         `shouldBe` [(1, "Run it:"), (2, ""), (6, "Done, or:"), (7, "")]
 
+  describe "shownLines" $
+    it "gives each line outside code with its number, without what a reader does not see" $
+      shownLines "One.<!-- not shown -->\n\n```\nmake\n```\nTwo." `shouldBe` [(1, "One."), (2, ""), (6, "Two.")]
+
   describe "fields" $ do
     it "reads a bold label line in both colon forms and a two-cell table row" $
       fields sampleFields
