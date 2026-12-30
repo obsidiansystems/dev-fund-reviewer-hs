@@ -24,6 +24,7 @@ module Dfreview.StandIn
   , issueComment
   , stateComment
   , issueAddress
+  , pullAddress
   , issuesPath
   , commentAddress
   ) where
@@ -265,7 +266,7 @@ proposalPull number given =
     , "created_at" .= ("2026-10-28T00:00:00Z" :: Text)
     , "head" .= object ["sha" .= ("abc123" :: Text)]
     , "base" .= object ["ref" .= ("main" :: Text)]
-    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/pull/" <> T.pack (show number))
+    , "html_url" .= pullAddress number
     ]
       <> given
 
@@ -291,6 +292,10 @@ stateComment time ident state =
 -- | The address of an issue of the Fund's repository.
 issueAddress :: Int -> Text
 issueAddress number = "https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)
+
+-- | The address of a pull request of the Fund's repository.
+pullAddress :: Int -> Text
+pullAddress number = "https://github.com/canton-foundation/canton-dev-fund/pull/" <> T.pack (show number)
 
 -- | The address of a comment, by its id, on an issue of the Fund's
 -- repository.

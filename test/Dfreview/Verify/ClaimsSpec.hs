@@ -12,6 +12,7 @@ import Dfreview.Config (Root (..), ThirdParties (..), loadThirdParties)
 import Dfreview.Http (escapedPath)
 import Dfreview.Page.TestPage (textPage)
 import Dfreview.Registry (Published (..))
+import Dfreview.StandIn (pullAddress)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
@@ -708,6 +709,9 @@ spec = do
     it "is Stated for a merged pull request in the repository of an owner who is not listed" $ do
       claim <- checkClaim strangerPullCheck
       claimStanding claim `shouldBe` Stated
+    it "takes a merged amendment to the proposal as the team's word, though the account of the Fund is listed" $ do
+      claim <- checkClaimIn facts{factsThirdParties = ThirdParties ["canton-foundation"] [] []} (linkCheck Pass (pullAddress 31))
+      claimTrust claim `shouldBe` Grantee
     it "takes a pull request a listed third party has not merged as the team's word" $ do
       claim <- checkClaim openPullCheck
       claimTrust claim `shouldBe` Grantee

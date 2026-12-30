@@ -38,7 +38,8 @@ data MapStatus
     MapStatement
   | -- | The report says the criterion was deferred, changed or not delivered.
     MapNotDelivered
-  | -- | The report says the evidence went to the committee only.
+  | -- | The report says the evidence went to the committee only, or offers it
+    -- on request.
     MapPrivate
   | MapNone
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)

@@ -14,6 +14,7 @@ import Dfreview.Evidence.Artifacts
 import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Checklist.Words (Signal (..))
 import Dfreview.Evidence.TestAsk (docsEntry)
+import Dfreview.StandIn (pullAddress)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -145,6 +146,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
         `shouldBe` [True, True, True]
       map cannotOpen [found "MS-EVIDENCE" Fail (Just Absent), found "MS-EVIDENCE" Pass Nothing, found "MS-ONCHAIN" Unverified Nothing, found "MS-FILES" Fail (Just Absent)]
         `shouldBe` [False, False, False, False]
+
+  describe "checksAmendment" $
+    it "is true for the link check of a pull request of the Fund, and not for that of a comment on one or of another repository's pull request, nor for the check of an attestation" $
+      [checksAmendment (check mempty rule Pass url "It opens.") | (rule, url) <- [("MS-EVIDENCE", pullAddress 31), ("MS-EVIDENCE", pullAddress 31 <> "#issuecomment-5"), ("MS-EVIDENCE", "https://github.com/acme/sdk/pull/31"), ("AT-ATTEST", pullAddress 31)]]
+        `shouldBe` [True, False, False, False]
 
   describe "artifactsIn" $ do
     it "finds a link" $
@@ -279,6 +285,12 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 9 9))
       judgeMapping theContext [] accepted (Mapping "A1" MapPrivate ["abc123"]) `shouldBe` Right ()
 
+    it "takes lines that offer the evidence on request for private, and refuses them for a statement" $ do
+      let offered = theContext{contextDelivery = [aComment 0 10 "The signed letter is available on request."]}
+          judged status = judgeMapping offered [] (Map.singleton "abc123" (aClaim "abc123" (comment0 1 1))) (Mapping "A1" status ["abc123"])
+      judged MapPrivate `shouldBe` Right ()
+      judged MapStatement `shouldSatisfy` refusedWith "set private if they say so of all that the item asks for"
+
     it "accepts evidence whose lines hold a link" $ do
       let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 2 2))
       judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"]) `shouldBe` Right ()
@@ -328,15 +340,22 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
           absent = (check mempty "MS-FILES" Fail "acme/sdk" "docs/guide.md is not there."){checkCode = Just Absent}
           rejected = check mempty "MS-ONCHAIN" Fail "1220ab" "The network rejected the update."
           run = check mempty "MS-CI" Pass "acme/sdk" "The run passed."
-          cited = [walled, opened, absent, rejected, run]
+          amendment = check mempty "MS-EVIDENCE" Pass (pullAddress 31) "the pull request is merged"
+          cited = [walled, opened, absent, rejected, run, amendment]
           taken status c = isRight (judgeMapping theContext [c] (Map.singleton (findingId c) (aClaim (findingId c) (CodeCheck (findingId c)))) (Mapping "A1" status [findingId c]))
-      map (taken MapPrivate) cited `shouldBe` [True, False, False, False, False]
-      map (taken MapEvidence) cited `shouldBe` [False, True, False, False, False]
+      map (taken MapPrivate) cited `shouldBe` [True, False, False, False, False, False]
+      map (taken MapEvidence) cited `shouldBe` [False, True, False, False, False, False]
 
     it "refuses a code check that this review does not have" $
       forM_ [MapPrivate, MapEvidence] $ \status ->
         judgeMapping theContext [] (Map.singleton "abc123" (aClaim "abc123" (CodeCheck "abc123"))) (Mapping "A1" status ["abc123"])
           `shouldSatisfy` isLeft
+
+  describe "offersOnRequest" $
+    it "finds what is available, given, disclosed, granted, provided, shared, sent or supplied on request, or available on demand, with up to eight words between, and not what runs or is built, loaded or sent on demand, nor what an API answers on request" $ do
+      let offers = ["The signed letter is available on request.", "The findings are available to the Fund's security sub-committee on demand.", "Access to the team\8217s sheet is granted upon request.", "We provide the report on request.", "The report can be provided on request.", "We share the contracts on request.", "The contracts can be shared\nwith the committee on request.", "We send the letter on request.", "The letter is sent to Tech & Ops on request.", "The letter can be given to the committee, on request.", "The report is supplied **on request**.", "The findings are disclosed to a reviewer (on request)."]
+          others = ["The suite runs daily and on demand.", "The provided image is built on demand.", "We provide a CLI that loads the contracts on demand.", "The faucet can send test tokens on demand.", "We share an API that answers on request.", "The report is available. The index is built on demand.", "The report is available to every reader of the site whose index is built on demand."]
+      filter offersOnRequest (offers <> others) `shouldBe` offers
 
   describe "judgeDrop" $
     it "takes accepted claims on the report, a page, a code check or the milestone's own words, those on a file's lines only for the item whose ask quotes a README, and at least one" $ do

@@ -22,7 +22,7 @@ import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Checks (checkSources, checkWords, guessedChecks, listedChecks)
 import Dfreview.Post.Render.Criteria (criterionSources, namedCriterion)
-import Dfreview.Post.Render.Evidence (droppedWords)
+import Dfreview.Post.Render.Evidence (criteriaLines, droppedWords)
 import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (amountNotice, notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, lineOfProposal, numberedSources, sourceWords)
@@ -478,10 +478,10 @@ spec = do
       let asked = CheckedItem{checkedId = "EC-02", checkedTitle = "Which versions are supported?", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report states none.", checkedAsk = "State the versions"}
       withEvidence [asked] [] `shouldSatisfy` T.isInfixOf "` **Which versions are supported?** The report states none."
 
-    it "lists the items asked only for criteria whose evidence went to the committee" $ do
+    it "lists the items asked only for criteria whose evidence went to the committee or is offered on request" $ do
       let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
           held = withEvidence [nodeSteps] []
-      held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
+      held `shouldSatisfy` T.isInfixOf "These are asked for only for criteria whose evidence went to the committee or is offered on request, so they are Can't verify and do not stop the review:\n"
       held `shouldSatisfy` T.isInfixOf "**Steps that need a node, and proof they ran.** No network, steps, log or update IDs are given for the steps that need a node."
 
     it "says the evidence check is partly done when the evidence map was not made" $
@@ -990,6 +990,15 @@ spec = do
         `shouldBe` ("**acme/sdk.** The build fails. Sources: [acme/sdk](<" <> page <> ">). MS-CI, a tool rule")
       map checkWords (deliveryCheck [] [report "Delivered."])
         `shouldBe` ["**Delivery report.** 1 delivery comment by grantee-one, first on 2026-01-01. Sources: [Delivery report](<https://example.test/issues/12#issuecomment-5>). MS-DELIVERY, a tool rule"]
+
+  describe "criteriaLines" $
+    it "gives a criterion with no evidence its own line, and those with the same words one line, by the id of the first, that names each of them" $ do
+      let found ident state = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = state, criterionEvidenceWhy = Just "the report gives only a statement for it"}
+          decided = (evidenceCompleteness evidence){completenessCriteria = [found "D1" NoEvidence, found "D2" NoEvidence, found "A1" NoEvidence, found "A2" HasEvidence]}
+      criteriaLines (,) [criterion "D1" "An audit is done.", criterion "D2" "The SDK is released.", criterion "A1" "An audit is done.", criterion "A2" "An audit is done."] decided
+        `shouldBe` [ ("EC-G2|D1", "D1 and A1, \"An audit is done.\": the report gives only a statement for it.")
+                   , ("EC-G2|D2", "D2, \"The SDK is released.\": the report gives only a statement for it.")
+                   ]
 
   describe "droppedWords" $ do
     let wordsOf reason cited = droppedWords (confirming [claim] []) DroppedAsk{droppedItem = "EC-12", droppedReason = reason, droppedClaims = cited}

@@ -5,7 +5,9 @@
 -- use or an audit of the team's own ("internal security audit"), and the
 -- kinds a criterion can only be by its own words — an audit, adoption, a
 -- period of upkeep, a performance run — are read from the first clause of
--- each item alone, so a remark after the semicolon types no milestone.
+-- each item alone, so a remark after the semicolon types no milestone. An
+-- audit of the team's own brings the item on the security review whatever
+-- the kinds are ('namesOwnReview').
 module Dfreview.Evidence.Kinds
   ( milestoneKinds
   , saidIn
@@ -14,12 +16,16 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , negationWords
   , sharedNetworks
+  , sharedNetworkPattern
+  , localNetworks
   , publicOnNetwork
   , goesLive
   , ledgerStep
   , docsWords
   , auditWords
   , notInternal
+  , penetrationTest
+  , namesOwnReview
   , namesPackage
   , numeral
   , beforeNoun
@@ -73,7 +79,9 @@ kindPattern = \case
       ( notInternal
           <> "\\b("
           <> auditWords
-          <> "|security review|penetration test\\w*|pen-?test\\w*)\\b"
+          <> "|security review|"
+          <> penetrationTest
+          <> ")\\b"
       )
   Usage ->
     regexI
@@ -145,6 +153,19 @@ auditWords =
   "audit(?:s|ed)?(?![\\s-]+(?:trails?|logs?|logging|views?|metadata|records?|references?"
     <> "|events?|entries|history|pipelines?|attestations?|schemas?|status(?:es)?|badges?)\\b)"
     <> "|auditors?(?![\\s-]+(?:identit(?:y|ies)|signatures?|keys?|onboarding)\\b)"
+
+-- | The words for a penetration test.
+penetrationTest :: Text
+penetrationTest = "penetration test\\w*|pen-?test\\w*"
+
+-- | Whether the text asks by name for a review that a team can do itself:
+-- an internal audit, an internal security review or a penetration test. The
+-- word audit alone names none, and neither does an audit trail, also an
+-- internal one.
+namesOwnReview :: Text -> Bool
+namesOwnReview = saidIn ownReview
+  where
+    ownReview = regexI ("\\b(?:internal (?:(?:security )?(?:" <> auditWords <> ")|security reviews?)|" <> penetrationTest <> ")\\b")
 
 -- | A negation up to three words before the word, also as "hasn't" and
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do
@@ -314,6 +335,14 @@ adoptionClause =
 -- the work can be looked up.
 sharedNetworks :: Text
 sharedNetworks = "(?:devnet|testnet|mainnet)"
+
+-- | One of 'sharedNetworks' by its name.
+sharedNetworkPattern :: Regex
+sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
+
+-- | The networks that a team starts itself.
+localNetworks :: Text
+localNetworks = "(?:local ?net|cn-quickstart|sandbox)"
 
 -- | A public deployment that names its network, as in "a public testnet
 -- deployment"; not "MainNet deployment" alone, which also says that a new

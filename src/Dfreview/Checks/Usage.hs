@@ -9,7 +9,7 @@ import Dfreview.Checks.Input (CheckInput (..), atLine)
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Seen (..), ownText, seen, visible, withoutEndMarks)
-import Dfreview.Regex (Regex, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check, Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..))
@@ -17,7 +17,8 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 -- | The sentences of a text with a count of usage in them: a number within
 -- two words of users, transactions, validators, wallets, teams and the
 -- like, or after such a word in a label or a table's cell, however short
--- that is. Dates, versions, CIP numbers, test counts, amounts of CC and the
+-- that is, or how many times something was downloaded, installed, pulled or
+-- cloned. Dates, versions, CIP numbers, test counts, amounts of CC and the
 -- projects of a workspace are removed first, because a number beside those
 -- words is not a usage claim. Text a reader does not see is left out.
 usageSentences :: Text -> [(Int, Text)]
@@ -88,9 +89,10 @@ workspacePattern = regexI "\\b(?:\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+)?)?workspace p
 -- | The two ways to write a count.
 data CountPatterns = CountPatterns
   { countBefore :: Regex
-  -- ^ A number, at most two words, and what is counted. Teams, projects,
-  -- partners and integrations are counted only in the plural, since a year
-  -- may stand before one, as in "a 2025 project".
+  -- ^ A number, at most two words, and what is counted, and in 'usageCounts'
+  -- also how many times something was downloaded. Teams, projects, partners
+  -- and integrations are counted only in the plural, since a year may stand
+  -- before one, as in "a 2025 project".
   , countAfter :: Regex
   -- ^ A count after its label: at the head of a sentence what is counted,
   -- as a label or a table's cell, and its number after it, as in
@@ -123,17 +125,22 @@ countOf nouns =
   where
     counted = "(?:" <> nouns <> ")\\b"
 
--- | The number of a count, as in "20,000", "1.2k+" or "3 million".
+-- | The number of a count, as in "20,000", "1.2k+" or "3 million". Its
+-- figures end in a digit: the comma in "from 1 to 2, both wallets" ends a
+-- clause.
 countNumber :: Text
-countNumber = "\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?"
+countNumber = "\\d(?:[\\d,.]*\\d)?(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?"
 
--- | A count of usage.
+-- | A count of usage, also as in "downloaded more than 20,000 times".
 usageCounts :: CountPatterns
-usageCounts =
-  countOf
-    ( "users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|projects?|partners?"
-        <> "|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic"
-    )
+usageCounts = nouns{countBefore = regexI (regexSource (countBefore nouns) <> "|" <> timesTaken)}
+  where
+    nouns =
+      countOf
+        ( "users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|projects?|partners?"
+            <> "|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic"
+        )
+    timesTaken = "\\b(?:downloaded|installed|pulled|cloned)\\s+(?:[A-Za-z-]+\\s+){0,2}" <> countNumber <> "\\s+times\\b"
 
 -- | Up to ten usage claims of the delivery, each an unverified check with the
 -- address of the comment that makes it.

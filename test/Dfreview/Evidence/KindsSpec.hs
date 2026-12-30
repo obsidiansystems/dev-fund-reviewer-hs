@@ -9,7 +9,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Dfreview.Evidence.Checklist.Words (Kind (..))
-import Dfreview.Evidence.Kinds (milestoneKinds, namesPackage, saidIn)
+import Dfreview.Evidence.Kinds (milestoneKinds, namesOwnReview, namesPackage, saidIn)
 import Dfreview.Regex (regexI)
 import Test.Hspec
 
@@ -50,6 +50,11 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
     it "finds a word of the pattern, but not one that a negation stands before on its line" $
       map (saidIn (regexI "\\baudit\\w*")) ["The wallet was audited.", "The wallet was not yet audited.", "The scope is not final\nThe wallet was audited.", "No audit, but the adapter was audited.", "The wallet was tested."]
         `shouldBe` [True, False, True, True, False]
+
+  describe "namesOwnReview" $
+    it "holds for an internal audit, an internal security review and a penetration test, and not for an audit trail, another firm's audit or a review that a negation stands before" $ do
+      let own = ["Internal audit of the contracts", "An internal security audit", "Internal security reviews of the wallet", "A penetration test", "Internal penetration testing", "A pen-test of the wallet", "A pentest by the team"]
+      filter namesOwnReview (own <> ["An audit trail of each vote", "An internal audit log of each signature", "An audit by an outside firm", "An internal review of the docs", "A wallet with no internal audit"]) `shouldBe` own
 
   describe "namesPackage" $
     it "holds for a package and its version in backticks, with a scope or without one, and not without the backticks, the version or its third number" $

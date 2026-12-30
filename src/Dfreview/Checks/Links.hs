@@ -7,18 +7,20 @@
 -- report cites it. Links past the read limit, and links left when the time
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked, except for
--- its comments: the others point at the issue and the proposal, not at
--- evidence. Files attached to the report on GitHub are not opened, and one
--- check tells their lines. A picture or a recording that the report embeds
--- from elsewhere is opened like a link, unless it is a badge. A link that
--- names a version of a package on its registry is left to the check of
--- claimed versions. The check of a deployment whose page opens says that the
--- review did not try it out, and that of a recording or a picture that it did
--- not look at what it shows.
+-- its comments and the pull request that the report calls its amendment: the
+-- others point at the issue, the proposal or related work, not at evidence.
+-- Files attached to the report on GitHub are not opened, and one check tells
+-- their lines. A picture or a recording that the report embeds from elsewhere
+-- is opened like a link, unless it is a badge. A link that names a version of
+-- a package on its registry is left to the check of claimed versions. The
+-- check of a deployment whose page opens says that the review did not try it
+-- out, and that of a recording or a picture that it did not look at what it
+-- shows.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
   , reportLinks
+  , amendsProposal
   , untilDeadline
   , webFindings
   , notCheckedDetail
@@ -47,6 +49,7 @@ import Dfreview.Checks.Refs (refNames)
 import Dfreview.Checks.Repos (isCodeLink)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
+import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
@@ -62,7 +65,7 @@ import Dfreview.Spec.Notes (linesText)
 import Dfreview.Text (day, linesOf, plural, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), linkOpens, reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
+import Dfreview.Types.Milestone (Context (..), Proposal (..), ReportComment (..), Spec (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles, workspaceRead)
 import GHC.Clock (getMonotonicTime)
 
@@ -120,12 +123,11 @@ linkChecks input = do
   (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
   pure (map (notTried deployed) (concat checks) <> notChecked input (length leftOut) (length late) <> attachedNote input)
 
--- | The check of a link, given the addresses that the report calls live,
--- deployed, hosted, a demo or a public deployment, each as 'normaliseUrl'
--- gives it. Where the page of one opens, the check says that the review did
--- not try it out. That of a recording ('videoPattern') or a picture
--- ('pictureFile') keeps its words and adds that the review did not look at
--- what it shows.
+-- | The check of a link, given the addresses that the report calls the
+-- deployment ('deploymentLinks'), each as 'normaliseUrl' gives it. Where the
+-- page of one opens, the check says that the review did not try it out. That
+-- of a recording ('videoPattern') or a picture ('pictureFile') keeps its
+-- words and adds that the review did not look at what it shows.
 notTried :: [Text] -> Check -> Check
 notTried deployed c
   | checkStatus c /= Pass = c
@@ -153,7 +155,7 @@ untilDeadline clock deadline act = fmap partitionEithers . mapM beforeDeadline
 -- | The checks of one link of the report.
 linkCheck :: CheckInput -> Cited -> IO [Check]
 linkCheck input cited
-  | fundPage kind = pure []
+  | fundPage kind && not (amendsProposal (specProposal (contextSpec (inputContext input))) cited) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
       LinkBlob repo ref path -> fileCheck input cited False Place{placeRepo = repo, placeRef = ref, placePath = path}
@@ -185,6 +187,24 @@ fundPage :: LinkKind -> Bool
 fundPage = \case
   LinkIssueComment _ _ -> False
   kind -> maybe False (sameRepo fundRepo) (linkRepo kind)
+
+-- | Whether the report calls a link an amendment to this proposal: a pull
+-- request of the Fund, not the proposal's own, in a sentence that speaks of
+-- an amendment.
+amendsProposal :: Maybe Proposal -> Cited -> Bool
+amendsProposal proposal cited = case kind of
+  LinkPull repo number ->
+    sameRepo repo fundRepo
+      && Just number /= (proposalPr <$> proposal)
+      && any amending (splitSentences (citedText cited))
+  _ -> False
+  where
+    kind = classifyLink (linkUrl (citedLink cited))
+    amending sentence = matches amendmentWord sentence && kind `elem` map (classifyLink . linkUrl) (links sentence)
+
+-- | The word for an amendment, as in "the amended scope".
+amendmentWord :: Regex
+amendmentWord = regexI "\\bamend\\w*"
 
 -- | Where a file or folder is: its repository, the branch, tag or commit,
 -- and its path there, which is empty for the whole repository.

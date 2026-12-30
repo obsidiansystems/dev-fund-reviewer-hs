@@ -26,7 +26,7 @@ import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
-import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
+import Dfreview.Evidence.Artifacts (checksAmendment, citedClaims, deadEvidence)
 import Dfreview.Evidence.Checklist
   ( Checklist (..)
   , ChecklistItem (..)
@@ -34,8 +34,9 @@ import Dfreview.Evidence.Checklist
   , scopeHolds
   )
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
-import Dfreview.Evidence.Kinds (milestoneKinds)
+import Dfreview.Evidence.Kinds (milestoneKinds, namesOwnReview)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Evidence.Signals.Conditions (onlyOnSharedNetworks)
 import Dfreview.Evidence.Signals.Facts (allText, checksOf, claimsOf, criteriaOf, criteriaTexts, failureAmong, mappingsOf)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (isAre, showText, upTo)
@@ -103,13 +104,15 @@ asksOf checklist facts complete =
   ]
 
 -- | What the code checks settle: whether the links open, whether the files
--- and packages that the report names exist, and that the documents and the
--- code do not agree on environment variables. The model has no say in
--- these. A README's sentence on work still to come settles nothing, since
--- code cannot tell whose work it is about.
+-- and packages that the report names exist, whether an amendment that it
+-- links was merged, and that the documents and the code do not agree on
+-- environment variables. The model has no say in these. A README's sentence
+-- on work still to come settles nothing, since code cannot tell whose work
+-- it is about.
 settledByChecks :: Facts -> [Signal]
 settledByChecks facts =
   [SignalLinksOpen, SignalNamedFiles, SignalPackagePublished]
+    <> [SignalAmendment | any checksAmendment (factsChecks facts)]
     <> [SignalDocsMatch | isJust (failureAmong (checksOf facts "MS-NAMES"))]
 
 -- | Whether the review stops at the evidence check: an item that blocks
@@ -172,7 +175,7 @@ criterionStates facts = map stateOf criteria
       Just MapNone -> (NoEvidence, Just "the report gives no link, file, package version, pull request or test log that shows it")
       Just MapStatement -> (NoEvidence, Just "the report gives only a statement for it, with nothing a reviewer can open")
       Just MapNotDelivered -> (NotDelivered, Just "the report says it was deferred, changed or not delivered")
-      Just MapPrivate -> (PrivateEvidence, Just "the report says its evidence went to the committee only or is private")
+      Just MapPrivate -> (PrivateEvidence, Just "the report says its evidence went to the committee only, is private or is offered on request")
       Just MapEvidence
         | null gone -> (HasEvidence, Nothing)
         | otherwise -> (NoEvidence, Just ("the only evidence given does not exist: " <> upTo 1 moreGone gone))
@@ -184,15 +187,17 @@ criterionStates facts = map stateOf criteria
     moreGone n = showText n <> " more " <> isAre n <> " gone"
 
 -- | One checklist item, decided. An item that does not apply to the
--- milestone's kinds, or whose trigger does not hold, is not applicable.
--- Otherwise the first signal that finds the item present decides; failing
--- that, the first that finds it missing; failing that, code cannot tell,
--- and the first that says what is unclear gives the reason. Only a missing
--- or undecided item can block the review. A missing item that would block
--- only for criteria whose evidence went to the committee is Can't verify,
--- and blocks nothing. The item that asks the report to declare such
--- evidence is never missing: with none declared, it does not apply. Nor is
--- one that blocks nothing and that the model's pass dropped.
+-- milestone's kinds, or whose trigger does not hold, is not applicable; the
+-- one on security claims applies to every kind where a criterion names a
+-- review of the team's own. Otherwise the first signal that finds the item
+-- present decides; failing that, the first that finds it missing; failing
+-- that, code cannot tell, and the first that says what is unclear gives the
+-- reason. Only a missing or undecided item can block the review. A missing
+-- item that would block only for criteria whose evidence went to the
+-- committee or is offered on request is Can't verify, and blocks nothing.
+-- The item that asks the report to declare such evidence is never missing:
+-- with none declared, it does not apply. Nor is one that blocks nothing and
+-- that the model's pass dropped.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
@@ -202,7 +207,11 @@ checkedItem facts item
   | why : _ <- [why | No why <- answers] = missing why
   | otherwise = result NotDecided (listToMaybe [why | Unclear why <- answers]) blocks
   where
-    applies = any (scopeHolds (factsKinds facts)) (itemAppliesTo item) && maybe True (`condition` facts) (itemTrigger item)
+    applies = maybe ofItsKinds triggered (itemTrigger item)
+    triggered trigger =
+      condition trigger facts
+        && (ofItsKinds || (trigger == CondSecurityClaims && any namesOwnReview (criteriaTexts facts)))
+    ofItsKinds = any (scopeHolds (factsKinds facts)) (itemAppliesTo item)
     answers = map (`signal` facts) (itemPresentIf item)
     blocks = condition (itemBlocks item) facts
     dropped = map droppedItem (foldMap evidenceMapDropped (factsMap facts))
@@ -231,5 +240,14 @@ checkedItem facts item
         , checkedState = itemState
         , checkedBlocks = blocking
         , checkedWhy = why
-        , checkedAsk = itemAsk item
+        , checkedAsk = askOf facts item
         }
+
+-- | What the grantee is asked to add: the checklist's words, but where the
+-- criteria put the steps that need a node only on networks that others can
+-- reach, only what a reviewer can look up there.
+askOf :: Facts -> ChecklistItem -> Text
+askOf facts item
+  | SignalNodeSteps `elem` itemPresentIf item && onlyOnSharedNetworks facts =
+      "Give the update IDs of the transactions on DevNet, TestNet or MainNet that do what the criteria say, or link the deployment there."
+  | otherwise = itemAsk item
