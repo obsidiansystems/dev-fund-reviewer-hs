@@ -4,11 +4,14 @@
 module Dfreview.Spec.Leads (leadScopes) where
 
 import Control.Applicative ((<|>))
+import Control.Monad ((<=<))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
+import Dfreview.Regex (capture, regexI)
 import Dfreview.Spec.Draft (maxCriterion)
 import Dfreview.Spec.Labels (Label (..), labelOf)
 import Dfreview.Spec.Page (Line (..), Page, leadOf)
@@ -16,6 +19,7 @@ import Dfreview.Spec.Plan (Plan)
 import Dfreview.Spec.Reference (numKey)
 import Dfreview.Spec.Scope (Scope (..), scopeIn)
 import Dfreview.Spec.Section (Block (..))
+import Dfreview.Spec.Sentences (sentences)
 import Dfreview.Spec.Walk (Source, sourceOf)
 
 -- | For each line of a proposal-wide acceptance section, the scope that
@@ -25,7 +29,8 @@ import Dfreview.Spec.Walk (Source, sourceOf)
 -- nearest heading. Any other line takes the heading's. A paragraph that
 -- ends in a colon before labelled parts (@**Security:**@ and its list)
 -- holds for each of them, as a heading does, up to the next heading or to
--- words over a list that name another milestone.
+-- words over a list that name another milestone. A sentence that starts a
+-- paragraph and ends in "the following" holds for the rest of it.
 leadScopes :: Page -> Plan -> Block -> Map Int (Maybe Scope)
 leadScopes page plan block = leadOut (foldl' (step source plan) start [blockStart block + 1 .. blockEnd block])
   where
@@ -68,7 +73,24 @@ step source plan l n = case source n of
       | otherwise -> worded raw (if leadBlank l then [] else leadPara l) l
   where
     -- a label alone on its line, or a line of a paragraph with those before it
-    worded raw before state = (put n (leadHeading state) state){leadPara = T.strip raw : before, leadItem = False, leadBlank = False}
+    worded raw before state =
+      let now = state{leadPara = T.strip raw : before, leadItem = False, leadBlank = False}
+          scope
+            | null (drop openingLines before) =
+                maybe (leadHeading now) (leadScope plan now) (leadSentence (leadText now))
+            | otherwise = Map.findWithDefault (leadHeading now) (n - 1) (leadOut now)
+       in put n scope now
+
+-- | The most lines before a line of a paragraph that are still read with it
+-- for the paragraph's first sentence. After them a line has the scope of the
+-- one before it, so that a long paragraph is not read again at each line.
+openingLines :: Int
+openingLines = 5
+
+-- | The first sentence of a paragraph, when it introduces the ones after
+-- it, as @The committee judges each milestone on the following.@
+leadSentence :: Text -> Maybe Text
+leadSentence = capture (regexI "\\A(.*\\bthe following)[.:]") <=< listToMaybe . sentences . Md.seen
 
 -- | What is carried over to a label. A paragraph right before it that ends
 -- in a colon holds for each labelled part from here on, as a heading does.

@@ -432,6 +432,32 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     [textsFor (doc lead) "1" | lead <- ["Each milestone can be evaluated on its own.", "Each milestone is judged on two grounds:\nthe code and the tests."]]
       `shouldBe` replicate 2 (Just ["A wallet for every user."])
 
+  it "sets a paragraph for every milestone when its first sentence is on each milestone and ends in \"the following\"" $ do
+    let doc paragraph =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "## Acceptance Criteria"
+            , paragraph
+            ]
+        lead = "The committee judges each milestone on the following."
+        sentences = "All code is published under Apache 2.0. An audit report is published."
+        first paragraph = textsFor (doc paragraph) "1"
+    [first (lead <> between <> sentences) | between <- [" ", "\n"]]
+      `shouldBe` replicate 2 (Just ["A wallet for every user.", "All code is published under Apache 2.0.", "An audit report is published."])
+    -- also those far down in a long paragraph
+    fmap length (first (T.unlines (lead : replicate 9 "Every call has a test."))) `shouldBe` Just 10
+    -- what follows a colon is part of that sentence, and the next one is set for every milestone too
+    first ("The committee judges each milestone on the following: " <> sentences)
+      `shouldBe` Just ["A wallet for every user.", "The committee judges each milestone on the following: All code is published under Apache 2.0.", "An audit report is published."]
+    -- a full stop inside the first sentence does not end it
+    first ("The committee judges each milestone of CIP-0127 v1.0 on the following. " <> sentences)
+      `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0.", "An audit report is published."]
+    -- otherwise they stay with the last milestone
+    map first [lead <> "\n\n" <> sentences, "The code is ready. " <> lead <> " " <> sentences, "Each milestone is paid on its own. " <> sentences, "The committee judges the grant on the following. " <> sentences]
+      `shouldBe` replicate 4 (Just ["A wallet for every user."])
+
   it "lets a sentence on some milestones hold for the lists with titles under it, until the next heading or until the words over a list name another milestone" $ do
     let doc parts =
           T.intercalate "\n\n" $
