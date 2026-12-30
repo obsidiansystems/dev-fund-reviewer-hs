@@ -96,11 +96,15 @@ renamedTo files path =
 -- of fields comes first, and it is what the field means. Older proposals
 -- have no such field and name the organization as their author.
 organizationLine :: Text -> Maybe Text
-organizationLine text = listToMaybe (fieldValues organizationLabels text <> fieldValues ["Author"] text)
+organizationLine text = listToMaybe (fieldValues organizationLabels text <> fieldValues authorLabels text)
 
 -- | The labels under which a proposal may name its organization.
 organizationLabels :: [Text]
 organizationLabels = ["Organization", "Organisation", "Org"]
+
+-- | The labels under which a proposal names its author, or its authors.
+authorLabels :: [Text]
+authorLabels = ["Author", "Authors"]
 
 -- | Every value of a labelled field, in document order. A proposal that states
 -- a field twice, once in its table of fields and once in its prose, states it
