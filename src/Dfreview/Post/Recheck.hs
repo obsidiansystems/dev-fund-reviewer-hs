@@ -144,7 +144,7 @@ findClaim stored ident = case [claim | claim <- stored, claimId claim == ident] 
 applyRecheck
   :: [Criterion]
   -> Facts
-  -- ^ What the review knew: its runs, with how each ended, and its code checks.
+  -- ^ What the review knew: the report it read, its runs, with how each ended, and its code checks.
   -> Assessment
   -> Map Text VerifiedClaim
   -- ^ The claims that passed, by id.
@@ -163,7 +163,7 @@ applyRecheck criteria facts assessment passed dropped =
     verdict v
       | Nothing <- verdictRefutation v = demoted v (if verdictReason v == notReached then notReached else notRefuted)
       | any (`elem` droppedIds) (verdictClaims v) = demoted v sourceChanged
-      | otherwise = case checkVerdict criteria (factsRuns facts) (keptOf v) v of
+      | otherwise = case checkVerdict criteria facts (keptOf v) v of
           Right () -> v
           Left why -> demoted v ("The verdict did not pass the final check by code: " <> why)
     keptOf v = Map.filterWithKey (\ident _ -> ident `elem` verdictClaims v) passed

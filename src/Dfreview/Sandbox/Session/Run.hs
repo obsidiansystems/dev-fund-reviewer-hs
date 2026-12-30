@@ -10,10 +10,14 @@ module Dfreview.Sandbox.Session.Run
   , phaseSeconds
   , notRun
   , rerunOf
+  , restOf
   ) where
 
 import Control.Exception (finally, onException)
+import Control.Monad (guard)
 import Data.ByteString qualified as BS
+import Data.Containers.ListUtils (nubOrd)
+import Data.List ((\\))
 import Data.Maybe (fromMaybe, isNothing, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -22,17 +26,19 @@ import Data.Time (UTCTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Process (cmd)
+import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Sandbox.Disk (removeFolder)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
-import Dfreview.Sandbox.Output.Counts (testCounts)
+import Dfreview.Sandbox.Output.Counts (clean, testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups)
 import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts)
 import Dfreview.Sandbox.Session.Usage (diskUsed, limitReached, sliceCpu)
 import Dfreview.Steps (andThen, orWhy)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.Directory (removePathForcibly)
@@ -58,7 +64,7 @@ data SessionConfig = SessionConfig
   , sessionRepository :: FilePath
   -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.
   , sessionReruns :: Int
-  -- ^ How many runs of the delivery may run once more on LocalNet.
+  -- ^ How many reruns of the delivery's own runs the session may make.
   }
   deriving stock (Eq, Show)
 
@@ -102,7 +108,7 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 --
 -- All runs share the session's disk, so a run's folder is removed when the
 -- run ends, also when it throws. Nothing needs it later: the logs are in
--- 'sessionLogDir', and a rerun has a folder of its own ('rerunOf').
+-- 'sessionLogDir', and a rerun has a folder of its own ('rerunOf', 'restOf').
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
 oneRun open localnet run
   | Just why <- plannedSkip run = pure (notRun run why)
@@ -287,7 +293,49 @@ rerunOf run record = do
       again = case planned of
         RerunOn version -> rerun{plannedLocalnet = Just version}
         NoRerun why -> rerun{plannedSkip = Just why}
-  pure (again, "a rerun of " <> plannedId run <> ", whose tests needed " <> need)
+  pure (again, rerunWords run ("tests needed " <> need))
+
+-- | What a rerun is, for its record and the log: of which run, and what became
+-- of that one.
+rerunWords :: PlannedRun -> Text -> Text
+rerunWords run became = "a rerun of " <> plannedId run <> ", whose " <> became
+
+-- | The tests of a Rust workspace once more without the packages that did not
+-- build, given the log of a run that counted no test, since cargo then runs none
+-- of the others, and what that is: a rerun of which run, and why. The names come
+-- out of the log, which the delivery's code writes, so there is a rerun only
+-- when each is one of the run's 'plannedMembers'. A package that was left out is
+-- none of them any more, so when cargo stops at it again, since another needs
+-- it, no rerun follows. At most 'restCap' such reruns follow a run.
+restOf :: PlannedRun -> Text -> Maybe (PlannedRun, Text)
+restOf run@PlannedRun{plannedId = ident, plannedMembers = members} logged = do
+  guard (T.count "-rest" ident < restCap)
+  guard (not (any null [stopped, others]) && all (`elem` members) stopped)
+  pure
+    ( run
+        { plannedId = ident <> "-rest"
+        , plannedRepo = plannedRepo run <> " (without " <> names <> ", which did not build)"
+        , plannedCommand = leavingOut (plannedCommand run)
+        , plannedTest = leavingOut (plannedTest run)
+        , plannedMembers = others
+        }
+    , rerunWords run ("build stopped at " <> names)
+    )
+  where
+    stopped = nubOrd (concat (allCaptures stoppedAt (clean logged)))
+    names = sentenceList stopped
+    others = members \\ stopped
+    -- cargo takes --exclude only with --workspace, which the command that the comment shows leaves out
+    leavingOut = T.replace "cargo test" (T.unwords ("cargo test --workspace" : map ("--exclude " <>) stopped)) . T.replace " --workspace" ""
+
+-- | The most reruns without the packages that did not build that follow a run.
+restCap :: Int
+restCap = 2
+
+-- | The package at which cargo stops, when its code does not compile or its
+-- build script fails.
+stoppedAt :: Regex
+stoppedAt = regex "^error: (?:could not compile|failed to run custom build command for) `([^\\s`]+)"
 
 -- | The record of a run that never started, or whose log could not be
 -- written, with the reason and no log.

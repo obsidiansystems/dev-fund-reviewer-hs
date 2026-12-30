@@ -257,6 +257,7 @@ requestRunTool =
         <> ("or in up to " <> T.pack (show packageCap) <> " packages in its folders when the root holds no Daml project, ")
         <> ("and in up to " <> T.pack (show folderCap) <> " projects of the other kinds in its folders when the root holds no project, ")
         <> "so do not ask for one of these again. "
+        <> "Its `cargo test` has --all-features only where a workflow of the repository tests all packages with it. "
         <> "Ask for one only when the team's flags cover more code or tests, as --all-features does, with localnet for tests that skip without a node, "
         <> "or for the tests that the review leaves out: when a root holds projects of two or more of Node.js, Rust, Python and Go, it runs only the first in this order. "
         <> ("Ask for the other steps the team describes, at most " <> T.pack (show runLimit) <> " runs in all. ")

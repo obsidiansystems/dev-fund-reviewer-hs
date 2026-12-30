@@ -40,6 +40,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       listed others files = planRepo ["3.6.3"] target (filesWith files){projectPaths = Just (Set.fromList (others <> map fst files))}
       -- every phase 2 starts in the repository, with the held files back
       inRepository = "cd /w/src && if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi && "
+      -- the command that the comment shows for a Rust project whose workflow has a job of these steps
+      rustCommand steps = map plannedCommand (planned [("Cargo.toml", "[package]\n"), (".github/workflows/ci.yml", workflowWith steps)])
 
   describe "the clone" $ do
     it "fetches exactly the delivered commit and prints what it checked out" $ do
@@ -75,6 +77,55 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       let toolchain = "export PATH=/opt/toolchains/rustup/bin:$PATH RUSTUP_HOME=/w/rustup RUSTUP_TOOLCHAIN=1.80.0"
       plannedFetch run `shouldSatisfy` T.isSuffixOf (toolchain <> " && rustup toolchain install --no-self-update --profile minimal 1.80.0 --component clippy && cargo fetch")
       plannedTest run `shouldBe` inRepository <> toolchain <> " && cargo test --offline --workspace -- --show-output"
+
+    it "tests a Rust project with all features when a workflow of the repository does, also one in a folder, and not for a comment, the flag of another command, the tests of some packages or those on nightly Rust" $ do
+      [run] <- pure (listed [] [("cli/Cargo.toml", "[package]\n"), (".github/workflows/ci.yaml", workflowWith ["run: cargo test --all-features"])])
+      plannedTest run `shouldSatisfy` T.isSuffixOf " && cd 'cli' && cargo test --offline --workspace --all-features -- --show-output"
+      let shown command = rustCommand ["run: " <> command]
+      map shown ["cargo test --no-run --all-features", "cargo nextest run --all-features", "cargo +stable test --all-features", "|\n        cargo test \\\n          --all-features"]
+        `shouldBe` replicate 4 ["cargo test --all-features"]
+      let others =
+            [ "cargo test"
+            , "# cargo test --all-features"
+            , "cargo test # not --all-features"
+            , "cargo test && cargo clippy --all-features"
+            , "cargo test; cargo clippy --all-features"
+            , "cargo test -p acme-cli --all-features"
+            , "cargo test --all-features --package acme-cli"
+            , "cargo test --workspace --exclude acme-cli --all-features"
+            , "cargo test --manifest-path cli/Cargo.toml --all-features"
+            , "cargo +nightly test --all-features"
+            , "cargo test -Zminimal-versions --all-features"
+            , T.replicate 1100 "cargo test "
+            ]
+      map shown others `shouldBe` (["cargo test"] <$ others)
+
+    it "takes that flag from what the steps of a workflow run, also when a command is folded over two lines or another step is for nightly Rust, and not from a step's name, a step that runs only on nightly Rust or one after a step that installs it" $ do
+      let flagged = "run: cargo test --all-features"
+          onNightly step = step <> "\n      if: matrix.rust == 'nightly'"
+          counted =
+            [ ["run: >-\n        cargo test\n        --all-features"]
+            , [flagged, "run: rustup default nightly"]
+            , [onNightly "run: cargo bench", flagged]
+            , [flagged <> "\n      timeout-minutes: 30"]
+            ]
+          others =
+            [ ["name: cargo test --all-features"]
+            , [onNightly flagged]
+            , [flagged <> "\n      env: {RUSTUP_TOOLCHAIN: nightly}"]
+            , ["uses: example/rust-toolchain@nightly", flagged]
+            , ["uses: example/rust-toolchain@v1\n      with: {toolchain: nightly}", flagged]
+            ]
+      map rustCommand counted `shouldBe` (["cargo test --all-features"] <$ counted)
+      map rustCommand others `shouldBe` (["cargo test"] <$ others)
+
+    it "gives its own run of a Rust project, and no requested one, the packages of the lock file that cargo does not download, but for a name that is not safe in a command" $ do
+      let package name = "[[package]]\nname = \"" <> name <> "\"\nversion = \"0.1.0\"\n"
+          lock = foldMap package ["acme-cli", "acme-core", "$(id)", "serde"] <> "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+          workspace = ("Cargo.toml", "[workspace]\n")
+      map (concatMap plannedMembers . planned . (workspace :)) [[("Cargo.lock", lock)], [("Cargo.lock", "version = 4\n")], []]
+        `shouldBe` [["acme-cli", "acme-core"], [], []]
+      fmap plannedMembers (planQueued versions [] target (filesWith [workspace, ("Cargo.lock", lock)]) (queued CargoTest [])) `shouldBe` Right []
 
     it "runs npm ci without scripts, npm install when that fails, then the scripts, the build and the tests offline" $ do
       [run] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"jest\"}}"), ("package-lock.json", "{}")])
@@ -584,9 +635,14 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       web [] `shouldBe` filesWith [(".nvmrc", "26\n"), ("package.json", "{}")]
       web [("web/.node-version", "24\n")] `shouldBe` filesWith [(".node-version", "24\n"), ("package.json", "{}")]
 
-    it "gives the build files of a folder by their paths in it, without those of a Daml package, of the root or of a folder whose name only starts alike" $
-      filesIn "api" (filesWith [("go.mod", "module x\n"), ("api/go.mod", "module api\n"), ("api/daml.yaml", ""), ("api2/go.mod", "module api2\n")])
-        `shouldBe` filesWith [("go.mod", "module api\n")]
+    it "gives the build files of a folder by their paths in it, without those of a Daml package, of the root or of a folder whose name only starts alike, and the repository's workflows" $
+      filesIn "api" (filesWith [(".github/workflows/ci.yml", "on: push\n"), ("go.mod", "module x\n"), ("api/go.mod", "module api\n"), ("api/daml.yaml", ""), ("api2/go.mod", "module api2\n")])
+        `shouldBe` filesWith [(".github/workflows/ci.yml", "on: push\n"), ("go.mod", "module api\n")]
+
+  describe "workflowsOf" $
+    it "gives the .yml and .yaml files of .github/workflows, and no file of another kind there, in a folder inside it or beside it" $
+      Map.keys (workflowsOf (filesWith [(path, "") | path <- [".github/dependabot.yml", ".github/workflows/README.md", ".github/workflows/ci.yml", ".github/workflows/nightly.yaml", ".github/workflows/shared/setup.yml", "Cargo.toml"]]))
+        `shouldBe` [".github/workflows/ci.yml", ".github/workflows/nightly.yaml"]
 
   it "reads the build files of sbt and of Cabal, so that such a project gets a run of its own" $
     ["build.sbt", "cabal.project"] `shouldSatisfy` all (`elem` wantedFiles)
@@ -635,6 +691,13 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     projectFolders paths `shouldBe` ["api", "web", "api2/site"]
     folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "web/.nvmrc", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml", "api2/site/.node-version"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml", "ledger.cabal"]] `shouldBe` [[], [], [], []]
+
+  it "reads at most ten workflows of a repository whose root, or a folder that the review takes, holds a Cargo.toml, and none of any other" $ do
+    let workflow name = ".github/workflows/" <> name
+        workflows = [workflow (name : ".yml") | name <- ['a' .. 'k']]
+    folderFiles (Set.fromList ("Cargo.toml" : workflows)) `shouldBe` take 10 workflows
+    folderFiles (Set.fromList ["cli/Cargo.toml", workflow "ci.yaml"]) `shouldBe` ["cli/Cargo.toml", workflow "ci.yaml"]
+    folderFiles (Set.fromList ["package.json", "cli/Cargo.toml", workflow "ci.yml"]) `shouldBe` []
 
   it "takes a folder with a cabal.project or a package's .cabal file for a Cabal project when the root holds none, and reads these files, the root's too" $ do
     let found root = (projectFolders paths, folderFiles paths, foldersNotBuilt [] paths)
@@ -853,6 +916,10 @@ needing needed files = (filesWith files){projectPaths = Just (Set.fromList (map 
 -- | A @daml.yaml@ that takes these DARs.
 takes :: [Text] -> Text
 takes dars = T.unlines ("data-dependencies:" : ["  - " <> dar | dar <- dars])
+
+-- | A workflow with one job, which has these steps.
+workflowWith :: [Text] -> Text
+workflowWith steps = T.unlines (["jobs:", "  test:", "    steps:"] <> map ("    - " <>) steps)
 
 -- | A DAR of another git repository, as a @daml.yaml@ names it.
 remoteDar :: Text

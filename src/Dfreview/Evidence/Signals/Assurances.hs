@@ -18,6 +18,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Amounts (Amount (..), coinAmounts)
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
 import Dfreview.Evidence.Artifacts (saysPrivate, updatePattern)
@@ -273,16 +274,12 @@ partClaimed facts
   where
     text = allText facts
     said =
-      [ "an amount (" <> amount <> ")"
-      | Just amount <- [firstMatch ccAmountPattern text]
+      [ "an amount (" <> amountWords amount <> ")"
+      | amount <- take 1 (coinAmounts text)
       ]
         <> [ "a part named (" <> part <> ")"
            | Just part <- [firstMatch partNamedPattern text]
            ]
-
--- | An amount in Canton Coins.
-ccAmountPattern :: Regex
-ccAmountPattern = regexI "\\b\\d{1,3}(?:,\\d{3})+\\s*(?:\\$?CC|Canton Coins?)\\b|\\b\\d+(?:\\.\\d+)?\\s*[kKmM]?\\s*CC\\b"
 
 -- | A part of a payment, by number, by place or by month.
 partNamedPattern :: Regex

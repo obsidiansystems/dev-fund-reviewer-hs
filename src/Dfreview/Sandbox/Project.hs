@@ -9,6 +9,7 @@ module Dfreview.Sandbox.Project
   , hasFile
   , filesIn
   , nodeVersionFiles
+  , workflowsOf
   , wantedFiles
   , damlFiles
   , damlInRoot
@@ -62,11 +63,12 @@ hasFile :: FilePath -> ProjectFiles -> Bool
 hasFile path files = isJust (filesOf path files)
 
 -- | The build files of the project in a folder, as its planner reads those
--- of a root. A Daml package's are left out: the Daml packages in folders
--- are built together. Where the folder has none of 'nodeVersionFiles', the
--- root's count, since nvm looks in the folders above too.
+-- of a root, and the workflows of the repository. A Daml package's are left
+-- out: the Daml packages in folders are built together. Where the folder has
+-- none of 'nodeVersionFiles', the root's count, since nvm looks in the folders
+-- above too.
 filesIn :: FilePath -> ProjectFiles -> ProjectFiles
-filesIn folder files = emptyFiles{projectMap = if namesNode then inFolder else inFolder <> ofRoot}
+filesIn folder files = emptyFiles{projectMap = workflowsOf files <> if namesNode then inFolder else inFolder <> ofRoot}
   where
     namesNode = any (`Map.member` inFolder) nodeVersionFiles
     ofRoot = Map.restrictKeys ofRepository (Set.fromList nodeVersionFiles)
@@ -84,11 +86,16 @@ filesIn folder files = emptyFiles{projectMap = if namesNode then inFolder else i
 nodeVersionFiles :: [FilePath]
 nodeVersionFiles = [".nvmrc", ".node-version"]
 
+-- | The workflows of the repository that the review read, by their paths. A
+-- project in a folder has its tests run by these too.
+workflowsOf :: ProjectFiles -> Map FilePath Text
+workflowsOf = Map.filterWithKey (\path _ -> isWorkflow path) . projectMap
+
 -- | Every file the bot reads of a repository root at its commit, to plan
 -- its runs: build files, the version files that may pin a Splice version,
 -- and the READMEs, which may pin one too. A path that is not in the
 -- repository simply comes back as missing. The @.cabal@ file of a package
--- has no fixed name, so 'folderFiles' names it.
+-- and a workflow have no fixed name, so 'folderFiles' names them.
 wantedFiles :: [FilePath]
 wantedFiles = plannerFiles <> damlFiles <> versions <> readmes
   where
@@ -152,6 +159,10 @@ cabalProject = "cabal.project"
 packageDescriptions :: Set FilePath -> Set FilePath
 packageDescriptions = Set.filter (".cabal" `isExtensionOf`)
 
+-- | Whether a path is that of a workflow which GitHub runs for a repository.
+isWorkflow :: FilePath -> Bool
+isWorkflow path = takeDirectory path == ".github/workflows" && any (`isExtensionOf` path) [".yml", ".yaml"]
+
 -- | The build files of a Rust, Python, Go, Maven, Gradle, sbt or Cabal
 -- project, but for a package's @.cabal@ file, whose name is not fixed.
 buildFiles :: [FilePath]
@@ -195,18 +206,28 @@ neededCap = 20
 folderCap :: Int
 folderCap = 3
 
+-- | The most workflows of a repository that the review reads.
+workflowCap :: Int
+workflowCap = 10
+
 -- | The build files in folders that the review reads, given every path of a
 -- repository: when its root holds no Daml project, each folder's
 -- @multi-package.yaml@, which stands for the packages it lists, and the
 -- other packages' @daml.yaml@, 'packageCap' at most; then the other build
--- files of the folders 'projectFolders' takes; and last the @.cabal@ files of
--- these folders and of the root, which only the list of paths can name.
+-- files of the folders 'projectFolders' takes; and last those that only the
+-- list of paths can name: the @.cabal@ files of these folders and of the root,
+-- and the repository's workflows, 'workflowCap' at most, when one of these
+-- holds a Rust project.
 folderFiles :: Set FilePath -> [FilePath]
-folderFiles paths = daml <> [folder </> name | folder <- taken, name <- plannerFiles, has folder name] <> descriptions
+folderFiles paths =
+  daml <> [folder </> name | folder <- taken, name <- plannerFiles, has folder name] <> descriptions <> workflows
   where
     has = holdsFile paths
     taken = projectFolders paths
     descriptions = [path | path <- Set.toList (packageDescriptions paths), takeDirectory path `elem` "." : taken]
+    workflows
+      | any (`has` "Cargo.toml") ("" : taken) = take workflowCap (filter isWorkflow (Set.toList paths))
+      | otherwise = []
     found = folders paths
     projects = filter (`has` "multi-package.yaml") found
     packages = [folder | folder <- found, has folder "daml.yaml", not (any (`holds` folder) projects)]

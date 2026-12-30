@@ -19,7 +19,7 @@ module Dfreview.Sandbox.Plan.DamlPackages
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
-import Data.Aeson (Object, Value (..))
+import Data.Aeson (Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (fold, toList)
@@ -29,9 +29,8 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
-import Data.Yaml qualified as Yaml
 import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Sandbox.Plan.Common (fieldsOf)
 import Dfreview.Sandbox.Plan.DamlNeeded (DarBuild (..))
 import Dfreview.Sandbox.Project (ProjectFiles (..), damlInRoot, filesOf, holds, insideRepository, neededCap, packageCap)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
@@ -256,12 +255,6 @@ dependenciesOf yaml =
         , Just (String url) <- KeyMap.lookup "url" parts ->
             Just ("git:" <> url <> mconcat ["?asset=" <> asset | Just (String asset) <- [KeyMap.lookup "asset" parts]])
       _ -> Nothing
-
--- | The top-level fields of a YAML file, none when it does not hold fields.
-fieldsOf :: Text -> Object
-fieldsOf yaml = case Yaml.decodeEither' (TE.encodeUtf8 yaml) of
-  Right (Object fields) -> fields
-  _ -> KeyMap.empty
 
 -- | A path with each @..@ taken back, as the file system reads it, which
 -- filepath's @normalise@ does not do.

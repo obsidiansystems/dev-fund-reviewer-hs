@@ -81,9 +81,9 @@ setVerdictTool inRunsPass =
               Right () -> (setVerdict verdict{verdictRefutation = Nothing} state, accepted)
     )
 
--- | The verdict rules, on the criteria, the runs and the claims of a pass.
+-- | The verdict rules, on the criteria, the facts and the claims of a pass.
 checkInPass :: AgentState -> ItemVerdict -> Either Text ()
-checkInPass state = checkVerdict (criteriaOf state) (factsRuns (agentFacts state)) (agentClaims state)
+checkInPass state = checkVerdict (criteriaOf state) (agentFacts state) (agentClaims state)
 
 -- | The criteria of the milestone that a pass reviews.
 criteriaOf :: AgentState -> [Criterion]
