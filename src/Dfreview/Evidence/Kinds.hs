@@ -16,6 +16,8 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , negationWords
   , sharedNetworks
+  , sharedNetworkPattern
+  , localNetworks
   , publicOnNetwork
   , goesLive
   , ledgerStep
@@ -333,6 +335,14 @@ adoptionClause =
 -- the work can be looked up.
 sharedNetworks :: Text
 sharedNetworks = "(?:devnet|testnet|mainnet)"
+
+-- | One of 'sharedNetworks' by its name.
+sharedNetworkPattern :: Regex
+sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
+
+-- | The networks that a team starts itself.
+localNetworks :: Text
+localNetworks = "(?:local ?net|cn-quickstart|sandbox)"
 
 -- | A public deployment that names its network, as in "a public testnet
 -- deployment"; not "MainNet deployment" alone, which also says that a new

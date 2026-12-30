@@ -14,7 +14,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
+import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion, onlyOnSharedNetworks)
 import Dfreview.Evidence.Signals.Facts (criteriaMarkdown, withoutMarks)
 import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.StandIn (pullAddress)
@@ -909,6 +909,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       namesNetwork "Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths." `shouldBe` True
       namesNetwork "Submit a command and read back the transaction" `shouldBe` True
       namesNetwork "Initial SDK surface for create/query/withdraw/cancel." `shouldBe` False
+
+  describe "onlyOnSharedNetworks" $
+    it "holds where the delivery's own steps are on DevNet, TestNet or MainNet, and not where one is on LocalNet, CN Quickstart or a sandbox or none names a network" $ do
+      let shared criteria = onlyOnSharedNetworks (factsOf (reviewOf criteria "" []) [])
+      filter (not . shared) [["TestNet deployment"], ["An end-to-end transfer between two parties", "The bridge settles on Canton MainNet"], ["The flow runs on DevNet in a sandboxed browser"]]
+        `shouldBe` []
+      filter shared [["The flow runs on LocalNet and DevNet"], ["TestNet deployment", "Tests in a sandbox"], ["TestNet deployment", "Tests against a cn-quickstart deployment"], ["An end-to-end transfer between two parties", "Security audit completed before MainNet launch"], ["An end-to-end transfer between two parties", "Other teams run the SDK on MainNet."]]
+        `shouldBe` []
 
   describe "the signal that the steps that need a node ran" $ do
     it "takes no CI run whose paragraph says nothing of the node" $

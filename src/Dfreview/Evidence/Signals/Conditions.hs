@@ -3,11 +3,14 @@
 -- whether they count apps or validators, which the adopters signal asks.
 -- The signal of a published package finds a version in the report as the
 -- promise of one is found in a criterion ('namesPublishedVersion'), and
--- that of the wallet flow takes no tool for a wallet ('toolNames').
+-- that of the wallet flow takes no tool for a wallet ('toolNames'). What is
+-- asked for steps that need a node depends on the networks that the
+-- criteria put them on ('onlyOnSharedNetworks').
 module Dfreview.Evidence.Signals.Conditions
   ( condition
   , criteriaCountApps
   , namesPublishedVersion
+  , onlyOnSharedNetworks
   , toolNames
   ) where
 
@@ -18,7 +21,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesOwnReview, namesPackage, negationWords, numeral, ownProduction, ownValidators, saidIn, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, localNetworks, namesOwnReview, namesPackage, negationWords, numeral, ownProduction, ownValidators, saidIn, sharedNetworkPattern, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Evidence.Signals.Live (article, openCode, registries, saysLive, takenFrom)
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, regexSource, replaceAll)
@@ -39,7 +42,7 @@ condition = \case
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
   CondCriteriaNameOutputs -> criteriaNameOutputs
-  CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
+  CondCriteriaNameNetwork -> not . null . networkSteps
   CondCriteriaSayLive -> anyCriterion (any saysLive . clausesOf . ownProduction)
   CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
   CondCriteriaNamePrs -> anyCriterion (matches prsPattern)
@@ -327,11 +330,27 @@ networkPattern =
     , "\\b" <> steps <> "(?: [\\w-]+){0,2} " <> endToEnd <> "\\b"
     ]
   where
-    network = "(?:canton |splice |global synchronizer )?(?:local ?net|" <> sharedNetworks <> "|cn-quickstart|(?:daml |dpm )?sandbox)"
+    network = "(?:canton |splice |global synchronizer )?(?:" <> sharedNetworks <> "|(?:daml |dpm )?" <> localNetworks <> ")"
     endToEnd = "(?:end[- ]to[- ]end|e2e)"
     steps =
       "(?:deployments?|validations?|instances?|environments?|flows?|workflows?|scenarios?|steps?|runs?|logs?|test(?:s|ed|ing)?"
         <> "|demo(?:s|nstrations?)?|transactions?|transfers?|payments?|settle\\w*)"
+
+-- | The criteria that name steps of the delivery's own that need a node
+-- ('networkPattern'), without what they say of others' use.
+networkSteps :: Facts -> [Text]
+networkSteps = filter (matches networkPattern) . map withoutAdoption . criteriaTexts
+
+-- | Whether the criteria put the steps that need a node on a network that
+-- others can reach, and none of them on one that a team starts itself.
+onlyOnSharedNetworks :: Facts -> Bool
+onlyOnSharedNetworks facts = any (matches sharedNetworkPattern) steps && not (any (matches localNetworkPattern) steps)
+  where
+    steps = networkSteps facts
+
+-- | One of 'localNetworks' by its name.
+localNetworkPattern :: Regex
+localNetworkPattern = regexI ("\\b" <> localNetworks <> "\\b")
 
 -- | A wallet, or the words of a wallet flow.
 walletPattern :: Regex

@@ -175,7 +175,7 @@ The parsed `Checklist` is carried in `CollectedRequirements.reqsChecklist`, plac
 
 ### Applying (step 2 — evidence)
 
-`Job.Evidence` reads the `Checklist` from `checksChecklist checks` — the deserialized `StaticAnalysisArtifact` read from `checks.json`. It calls `decideWith checklist facts` twice, first without the model's map to find the asks that the evidence pass looks at once more, then with the map, and writes the second result to `evidence.json`.
+`Job.Evidence` reads the `Checklist` from `checksChecklist checks` — the deserialized `StaticAnalysisArtifact` read from `checks.json`. It calls `decideWith checklist facts` twice, first without the model's map to find the asks that the evidence pass looks at once more, then with the map, and writes the second result to `evidence.json`. Its asks are in the checklist's words, but for one: where the criteria put the steps that need a node only on DevNet, TestNet or MainNet, it asks for the update IDs of the transactions there or a link to the deployment.
 
 ### Milestone type detection
 

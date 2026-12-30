@@ -19,7 +19,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo, shortPulls)
 import Dfreview.Evidence.Artifacts (checksAmendment, offersOnRequest, showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (docsWords, publicOnNetwork, sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, localNetworks, publicOnNetwork, sharedNetworkPattern, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
@@ -101,17 +101,13 @@ nodePlacePattern :: Regex
 nodePlacePattern =
   regexI ("\\b(?:" <> nodeWords <> "|live[ -](?:suite|tests?|runs?)|e2e|end[- ]to[- ]end)\\b")
 
--- | A shared network, where a deployment of the delivery can be checked.
-sharedNetworkPattern :: Regex
-sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
-
 -- | A network the steps can run on.
 nodeWordPattern :: Regex
 nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
 
 -- | The words for a network the steps can run on, or for a node of one.
 nodeWords :: Text
-nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
+nodeWords = localNetworks <> "|" <> sharedNetworks <> "|participants?|validators?"
 
 -- | A public URL of the deployment: a link, or an address in code marks,
 -- whose line calls it the deployment ('deployedWordPattern'), on a host that

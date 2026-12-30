@@ -436,6 +436,14 @@ spec = describe "Dfreview.Evidence.Decide" $ do
             }
     map statesOf ["Internal audit of the payment flow", "Internal security review of the payment flow", "The payment flow is secure"] `shouldBe` [[Missing], [Missing], [NotApplicable]]
 
+  it "asks in the checklist's words, but for update IDs or the deployment alone where the steps that need a node are on a network that others can reach" $ do
+    list <- theChecklist
+    let asksOn network = [(checkedId item, checkedAsk item) | item <- completenessItems (decide list (askingFor ("The transfer runs on " <> network)) [] Nothing)]
+        inItsWords = [(itemId item, itemAsk item) | item <- checklistItems list]
+    asksOn "LocalNet" `shouldBe` inItsWords
+    filter (`notElem` inItsWords) (asksOn "TestNet")
+      `shouldBe` [("EC-08", "Give the update IDs of the transactions on DevNet, TestNet or MainNet that do what the criteria say, or link the deployment there.")]
+
   it "decides EC-19, evidence that went to the committee, as present when the report declares some and as not applicable when it declares none, and blocks nothing for it" $ do
     list <- theChecklist
     let decided context = [(checkedState item, checkedBlocks item) | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-19"]

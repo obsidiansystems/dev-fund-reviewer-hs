@@ -36,6 +36,7 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Kinds (milestoneKinds, namesOwnReview)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Evidence.Signals.Conditions (onlyOnSharedNetworks)
 import Dfreview.Evidence.Signals.Facts (allText, checksOf, claimsOf, criteriaOf, criteriaTexts, failureAmong, mappingsOf)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (isAre, showText, upTo)
@@ -239,5 +240,14 @@ checkedItem facts item
         , checkedState = itemState
         , checkedBlocks = blocking
         , checkedWhy = why
-        , checkedAsk = itemAsk item
+        , checkedAsk = askOf facts item
         }
+
+-- | What the grantee is asked to add: the checklist's words, but where the
+-- criteria put the steps that need a node only on networks that others can
+-- reach, only what a reviewer can look up there.
+askOf :: Facts -> ChecklistItem -> Text
+askOf facts item
+  | SignalNodeSteps `elem` itemPresentIf item && onlyOnSharedNetworks facts =
+      "Give the update IDs of the transactions on DevNet, TestNet or MainNet that do what the criteria say, or link the deployment there."
+  | otherwise = itemAsk item
