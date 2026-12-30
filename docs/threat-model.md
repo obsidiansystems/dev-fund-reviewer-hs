@@ -219,7 +219,7 @@ From the outside in:
 **T26. The orchestrator is attacked through its input.**
 - Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands. It is the text of `start.json`, `checks.json` and `queued.json`, from which the host takes the delivered commits, the package versions the report claims and the runs named by template and arguments, and it checks and quotes these itself. A log that the proxy wrote is read only when it is a plain file, without following a link, and at most 16 MiB of it at a time.
 - Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Sandbox.Proxy.Logs`; `Dfreview.Process`.
-- Left: the orchestrator runs as root and parses the plan's three files, container output, proxy logs and, when it plans the runs, the delivery report's text for package names and the delivered repositories' build files; a bug there has root's reach.
+- Left: the orchestrator runs as root and parses the plan's three files, container output, proxy logs and, when it plans the runs, the delivery report's text for package names, the delivered repositories' build files and the workflows of those with a Rust project; a bug there has root's reach.
 
 **T27. Someone sends the host a plan, or the host forges a result.**
 - Mitigation: a plan needs a valid token whose audience carries the plan's digest. The host signs its result with its Ed25519 key over the result's canonical JSON with a fixed context, and the result names the issue, the run and the plan's digest. `assess` and `verify` use a result only when a key listed in `config/test-host.json` signed it for this plan.
