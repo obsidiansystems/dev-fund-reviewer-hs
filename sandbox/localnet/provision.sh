@@ -6,8 +6,8 @@
 #
 # The tokens come in the environment (LN_JWT_ADMIN, LN_JWT_APP_PROVIDER, LN_JWT_APP_USER, LN_JWT_SV,
 # LN_JWT_ALICE, LN_JWT_BOB, LN_JWT_CAROL): HS256 tokens signed with LocalNet's public secret
-# "unsafe", so they protect nothing. No DAR is uploaded: a run has the admin token, with which the
-# project's own test or script uploads the DARs it needs (sandbox/README.md).
+# "unsafe", so they protect nothing. One DAR is uploaded, which the run image holds. For any other, a
+# run has the admin token, with which the project's own test or script uploads it (sandbox/README.md).
 #
 # Output, one fact per line, which the runner parses:
 #   step <name> <seconds> s at <time>        a step and how long it took
@@ -98,4 +98,11 @@ c -X POST -H "Authorization: Bearer $LN_JWT_ADMIN" -H "$J" http://canton:3975/v2
   rights: [{kind: {CanActAs: {value: {party: $p}}}}, {kind: {CanReadAs: {value: {party: $p}}}}]}')" >/dev/null || fail "the user carol"
 echo "party carol $carol"
 step party-and-user
+
+# 6. The licensing package of cn-quickstart, on the participants of the app provider and the app user.
+for p in 3975 2975; do
+  c -o /dev/null -X POST -H "Authorization: Bearer $LN_JWT_ADMIN" -H 'Content-Type: application/octet-stream' \
+    --data-binary @/opt/dars/quickstart-licensing.dar "http://canton:$p/v2/packages" || fail "the licensing package on canton:$p"
+done
+step licensing-package
 awk -v a="$T0" -v b="$EPOCHREALTIME" 'BEGIN { printf "done %.2f s\n", b - a }'

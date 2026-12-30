@@ -15,6 +15,7 @@ import Data.Text qualified as T
 import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Plan.Node (nodeMajor, npmFetch)
 import Dfreview.Sandbox.Plan.Python (pythonMinor, wheelPlan)
+import Dfreview.Sandbox.Project (emptyFiles)
 import Dfreview.Sandbox.Shell (shellQuote, validPackage)
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..), ecosystemName)
 
@@ -39,7 +40,7 @@ packagePlan :: Ecosystem -> [PackageVersion] -> LangPlan
 packagePlan ecosystem packages = case ecosystem of
   Npm ->
     (testedBy "npm ls")
-      { langEnv = nodeToolchain (nodeMajor [])
+      { langEnv = nodeToolchain (nodeMajor emptyFiles [])
       , langSources = ["npm"]
       , langFetch = ["npm init -y >/dev/null", T.unwords (npmFetch "install" : "--save-exact" : quoted "@")]
       }

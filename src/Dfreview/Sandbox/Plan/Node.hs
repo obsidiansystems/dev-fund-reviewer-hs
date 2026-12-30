@@ -20,6 +20,7 @@ import Data.Aeson (Value (..), decodeStrict')
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isDigit)
+import Data.Foldable (asum)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -27,7 +28,7 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Regex (Regex, capture, regex)
 import Dfreview.Sandbox.Output.Counts (ownBuild)
 import Dfreview.Sandbox.Plan.Common
-import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
+import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile, nodeVersionFiles)
 import Dfreview.Sandbox.Shell (shellQuote)
 import Text.Read (readMaybe)
 
@@ -48,13 +49,24 @@ packageJson files = do
         _ -> []
   pure (fields, scripts)
 
--- | The major version of Node the project's @engines@ field asks for; 22
--- when it names none.
-nodeMajor :: [(Text, Value)] -> Int
-nodeMajor fields = fromMaybe 22 $ do
-  Object engines <- lookup "engines" fields
-  String range <- KeyMap.lookup "node" engines
-  readMaybe (T.unpack (T.takeWhile isDigit (T.dropWhile (`elem` (">=^~v \t" :: String)) range)))
+-- | The major version of Node that the project's @.nvmrc@ or
+-- @.node-version@ names, by its number or as one of 'ltsLines', or else the
+-- first that its @engines@ field asks for; 22 when none of them names one.
+nodeMajor :: ProjectFiles -> [(Text, Value)] -> Int
+nodeMajor files fields =
+  fromMaybe 22 (asum (map (majorIn =<<) (map (`filesOf` files) nodeVersionFiles <> [engine])))
+  where
+    engine = do
+      Object engines <- lookup "engines" fields
+      String range <- KeyMap.lookup "node" engines
+      pure range
+    -- a .nvmrc can have comments and blank lines
+    majorIn text = asum [lookup name ltsLines <|> number name | line <- T.lines text, let name = T.strip (T.takeWhile (/= '#') line)]
+    number = readMaybe . T.unpack . T.takeWhile isDigit . T.dropWhile (`elem` (">=^~v \t" :: String))
+
+-- | The LTS lines of Node that the image holds, by the names that nvm takes.
+ltsLines :: [(Text, Int)]
+ltsLines = [("lts/jod", 22), ("lts/krypton", 24), ("lts/lithium", 26)]
 
 -- | Which package manager the project uses: pnpm when it has pnpm's lock
 -- file or names pnpm in @packageManager@; Yarn when the release of Yarn that
@@ -99,7 +111,7 @@ nodePlan files = do
       (shown, own) = ownCommands manager hasBuild hasTest
   pure
     emptyPlan
-      { langEnv = nodeToolchain (nodeMajor fields)
+      { langEnv = nodeToolchain (nodeMajor files fields)
       , langSources = if manager == Npm || manager == Pnpm then ["npm"] else ["npm", "yarn"]
       , langFetch = shims manager <> [keepLayout, install manager files]
       , langSetup = [shimsOnPath | manager /= Npm] <> offlineSetup manager files <> [setupDone]
@@ -108,9 +120,9 @@ nodePlan files = do
       , langCommand = shown
       }
 
--- | pnpm and Yarn are started through corepack, which comes with Node.
--- Scripts in @package.json@ may call them by name, so corepack's shims go
--- into a folder that is put on the @PATH@. A Yarn release that only
+-- | pnpm and Yarn are started through corepack, which every Node of the
+-- image has. Scripts in @package.json@ may call them by name, so corepack's
+-- shims go into a folder that is put on the @PATH@. A Yarn release that only
 -- @.yarnrc.yml@ names is installed as corepack's default, which both phases
 -- then run. Corepack's own default is the latest Yarn 1.
 shims :: Manager -> [Text]

@@ -42,6 +42,13 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
     let described name = any (T.isPrefixOf (name <> ": ")) (T.lines describeTemplates)
     filter (not . described) (map enumWord [minBound .. maxBound :: RunTemplate]) `shouldBe` []
 
+  it "tells the model the name of the package that provisioning uploads, and that a participant refuses another build of it" $ do
+    describeTemplates `shouldSatisfy` T.isInfixOf "LOCALNET_LICENSING_PACKAGE gives its name, #quickstart-licensing."
+    describeTemplates `shouldSatisfy` T.isInfixOf "KNOWN_PACKAGE_VERSION"
+
+  it "tells the model on which participant each test party lives, and which one has no Canton Coin" $
+    describeTemplates `shouldSatisfy` T.isInfixOf "Alice and Carol live on the participant of the app provider, and Bob on that of the app user. Carol has no wallet and no Canton Coin."
+
   describe "the templates that run a program of the delivery" $ do
     it "runs an example of a crate" $
       templateCommand CargoRun ["--example", "transfer", "--features", "demo"]
