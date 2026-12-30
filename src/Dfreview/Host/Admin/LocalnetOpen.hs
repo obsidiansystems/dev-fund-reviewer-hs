@@ -78,5 +78,6 @@ open root@(Root repository) minutes version = do
         , plannedSources = []
         , plannedLocalnet = Just version
         , plannedRerun = Nothing
+        , plannedMembers = []
         , plannedSkip = Nothing
         }

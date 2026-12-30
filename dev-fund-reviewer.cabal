@@ -497,6 +497,7 @@ test-suite spec
     Dfreview.Sandbox.Output.ReportsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.Plan.CabalSpec
+    Dfreview.Sandbox.Plan.CommonSpec
     Dfreview.Sandbox.Plan.DamlNeededSpec
     Dfreview.Sandbox.Plan.DamlPackagesSpec
     Dfreview.Sandbox.Plan.DamlScriptSpec
@@ -525,6 +526,7 @@ test-suite spec
     Dfreview.StepsSpec
     Dfreview.TestPdf
     Dfreview.TextSpec
+    Dfreview.TomlSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.FactsSpec
     Dfreview.Trigger.HistorySpec

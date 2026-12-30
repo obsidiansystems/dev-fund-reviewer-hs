@@ -22,10 +22,15 @@ module Dfreview.Sandbox.Plan.Common
   , pythonToolchain
   , rustupToolchain
   , javaToolchain
+  , fieldsOf
   ) where
 
+import Data.Aeson (Object, Value (..))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Yaml qualified as Yaml
 import Dfreview.Sandbox.Output.Counts (buildBeforeScript)
 import Dfreview.Sandbox.Shell (shellQuote)
 
@@ -60,6 +65,9 @@ data LangPlan = LangPlan
   , langCommand :: Text
   -- ^ The project's own command in the short form the review's comment
   -- shows, such as @cargo test@.
+  , langMembers :: [Text]
+  -- ^ The packages of the project's own workspace, by names that are safe in a
+  -- command, when its tests can run without one of them.
   , langSkip :: Maybe Text
   -- ^ Why the review does not run this project at all, if it does not.
   }
@@ -77,6 +85,7 @@ emptyPlan =
     , langBuild = ""
     , langTest = []
     , langCommand = ""
+    , langMembers = []
     , langSkip = Nothing
     }
 
@@ -168,3 +177,9 @@ javaToolchain jdk =
   [("JAVA_HOME", home), ("PATH", home <> "/bin:$PATH")]
   where
     home = "/opt/toolchains/jdk" <> T.pack (show jdk)
+
+-- | The top-level fields of a YAML file, none when it does not hold fields.
+fieldsOf :: Text -> Object
+fieldsOf yaml = case Yaml.decodeEither' (TE.encodeUtf8 yaml) of
+  Right (Object fields) -> fields
+  _ -> KeyMap.empty

@@ -25,6 +25,10 @@ The container between the two has no network either. For a Haskell project it bu
 
 The review builds projects of Node, Rust, Python, Go, Daml, Maven, Gradle, sbt and Cabal. The image has one GHC and no Stack, so a Haskell project that does not allow this GHC is left unverified, and one that has only the files of Stack gets no run.
 
+The tests of a Rust project run with `--all-features` when a workflow of its repository tests all packages with it, and not only on nightly Rust. Without such a workflow they run without it, since not every project builds with all features at once.
+
+When a package of a Rust workspace does not build, cargo tests none of the others. When the project has a `Cargo.lock`, which names its packages, the review then tests these in another run without that package, and once more when a second package stops that run too. Such runs take the places that the delivery's own runs leave free.
+
 The image has Daml's `dpm` and not the older `daml` assistant. When a review runs a script of a repository whose Daml packages pin no SDK 2.x, the second container makes a small `daml` that hands its words on to `dpm`. A Daml package that the review does not test, such as one under `vendor`, is built first when one that it tests takes its DAR. A DAR that a package takes from another git repository or from a registry is downloaded in the first container, with `dpm install package`. A build that needs one from a host that is not approved is unverified.
 
 Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline is 15 minutes past.
