@@ -166,13 +166,14 @@ namedIn title repo = T.any (\c -> c == '-' || c == '_') name && sameTitle (Just 
 --    it pins to a version is the delivery too, unless the report also links
 --    a repository outside those organizations.
 --  * Any other repository is the delivery only when its owner is a grantee
---    or owns a repository the proposal links or names in a code span,
---    when the report pins it to a version ('pinsVersion'), or when it is
---    the only one outside the upstream organizations that the report links
---    and the report links files of it or the issue's title names it
---    ('namedIn'). A link to its page alone is not enough: a report also
---    links other parties' code as its evidence, and the proposal's text
---    names such code too, so only the title's words count.
+--    or the grant's organization, or owns a repository the proposal links or
+--    names in a code span, when the report pins it to a version
+--    ('pinsVersion'), or when it is the only one outside the upstream
+--    organizations that the report links and the report links files of it or
+--    the issue's title names it ('namedIn'). A link to its page alone is not
+--    enough: a report also links other parties' code as its evidence, and
+--    the proposal's text names such code too, so only the title's words
+--    count.
 --  * A report that links a repository's code once, by lines of a file
 --    ('quotesOnly'), quotes it. That repository then counts as not linked,
 --    unless the proposal or the issue names it, or its owner makes it the
@@ -195,7 +196,7 @@ deliveredRepos
   -- ^ The logins of the grantee set.
   -> [Text]
 deliveredRepos upstreams spec issue reportLinks grantees = case filter isDelivered linked of
-  [] -> filter (\repo -> ownerIn owners repo || named repo) published
+  [] -> filter (\repo -> owned repo || named repo) published
   delivered -> delivered
   where
     linked = filter (not . isQuoted) (codeRepos reportLinks)
@@ -207,7 +208,9 @@ deliveredRepos upstreams spec issue reportLinks grantees = case filter isDeliver
     proposed = inProposal proposal (issueRefBody issue)
     owners = grantees <> proposalOwners proposal
     -- whether the owner alone makes a repository the delivery
-    owned repo = ownerIn (if upstream repo then grantees else owners) repo
+    owned repo
+      | upstream repo = ownerIn grantees repo
+      | otherwise = ownerIn owners repo || ofGrant (repoOwner repo)
     ofGrant login = maybe False (sameOrg login) (specOrganization spec)
     upstreamGrant = any ofGrant upstreams
     isQuoted repo =

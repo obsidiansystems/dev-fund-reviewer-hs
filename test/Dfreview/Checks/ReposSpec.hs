@@ -22,9 +22,9 @@ sample =
     , "https://github.com/acme/sdk/releases/tag/v1.2.0."
     ]
 
--- | What the bot reads of a proposal of Acme Labs with this text.
+-- | What the bot reads of a proposal with this text that names no organization.
 proposing :: Text -> M.Spec
-proposing text = milestone{M.specProposal = Just openProposal{M.proposalText = text}}
+proposing text = milestone{M.specProposal = Just openProposal{M.proposalText = text}, M.specOrganization = Nothing}
 
 -- | An issue with this title and an empty body.
 titled :: Text -> M.IssueRef
@@ -106,14 +106,20 @@ spec = do
       deliveredRepos upstreamOwners upstreamGrant noIssue links' [] `shouldBe` ["digital-asset/gateway", "canton-network/ledger"]
 
     it "leaves out the upstream repositories whose files the report links or that it pins, for another organization's grant, for one that names no organization, and beside a repository outside them" $ do
+      deliveredRepos upstreamOwners noProposal{M.specOrganization = Just "Acme Labs"} noIssue upstreamLinks [] `shouldBe` []
       deliveredRepos upstreamOwners noProposal noIssue upstreamLinks [] `shouldBe` []
-      deliveredRepos upstreamOwners noProposal{M.specOrganization = Nothing} noIssue upstreamLinks [] `shouldBe` []
       deliveredRepos upstreamOwners upstreamGrant noIssue (upstreamLinks <> ["https://github.com/aggregator/adapters"]) [] `shouldBe` []
 
     it "keeps a repository whose owner the proposal also links or names in a code span" $ do
       let proposal = proposing "The SDK goes in `acme/sdk`, built on the package `@other/kit`; the tools stay at https://github.com/beta/tools."
           links' = ["https://github.com/acme/docs", "https://github.com/beta/cli/tree/main", "https://github.com/other/toolkit"]
       deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli"]
+
+    it "keeps a repository that the grant's organization owns, beside other parties' code, also when the report links only its page or its site on GitHub Pages" $ do
+      let ofGrant link = deliveredRepos upstreamOwners noProposal{M.specOrganization = Just "Acme Labs, Inc."} noIssue ["https://github.com/aggregator/adapters", link] []
+      ofGrant "https://github.com/acme-labs/analyzer" `shouldBe` ["acme-labs/analyzer"]
+      ofGrant "https://acmelabs.github.io/analyzer/start" `shouldBe` ["acmelabs/analyzer"]
+      ofGrant "https://github.com/labs/analyzer" `shouldBe` []
 
     it "reads the proposal's addresses in angle brackets, in bold and in code spans too" $ do
       let proposal = proposing "The SDK is <https://github.com/acme/sdk>, the tools **https://github.com/beta/tools**, the library `https://github.com/gamma/lib`."
