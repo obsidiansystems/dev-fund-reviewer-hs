@@ -13,6 +13,7 @@ import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
+import Dfreview.Sandbox.Plan.Node (neitherScript)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
 import System.Exit (ExitCode (..))
@@ -133,11 +134,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "gives no counts when no runner printed a summary" $
     testCounts "hello world" `shouldBe` Nothing
 
-  it "quotes the last error line of a failed log, and not npm's pointer to its own log" $ do
+  it "quotes the last error line of a failed log, not npm's pointer to its own log or a later warning, and a warning when the log has nothing else" $ do
+    let warned = "warning: build failed, waiting for other jobs to finish..."
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
     failLine "npm error code EUSAGE\nnpm error A complete log of this run can be found in: /w/home/.npm/_logs/debug-0.log"
       `shouldBe` "npm error code EUSAGE"
+    failLine ("error: failed to run custom build command for `demo v0.1.0`\n" <> warned) `shouldBe` "error: failed to run custom build command for `demo v0.1.0`"
+    failLine warned `shouldBe` warned
 
   it "quotes the last line of a failed log that has no error line, not an earlier one that starts with Missing" $
     failLine "Missing optional dependency 'tables'.\nTraceback (most recent call last):\n  File \"pay.py\", line 3, in <module>\nKeyError: 'amount'"
@@ -146,6 +150,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "quotes the words of Cabal's error, not the heading with its number" $
     failLine "Error: [Cabal-7107]\nCould not resolve dependencies:\n[__0] next goal: ledger (user goal)\nAfter searching the rest of the dependency tree exhaustively, these were the goals I've had most trouble fulfilling: ledger"
       `shouldBe` "After searching the rest of the dependency tree exhaustively, these were the goals I've had most trouble fulfilling: ledger"
+
+  it "quotes the words of a Haskell program's error, not the call stack below them" $ do
+    failLine "damlc: Failed to parse daml.yaml at /w/src/v1a\nNo TARGET_ROOT\nCallStack (from HasCallStack):\n  error, called at compiler/Damlc.hs:1641:14 in damlc:Damlc\n"
+      `shouldBe` "damlc: Failed to parse daml.yaml at /w/src/v1a"
+    failLine "loader: no such party\n\nHasCallStack backtrace:\n  error, called at app/Main.hs:7:3 in main:Main\n" `shouldBe` "loader: no such party"
 
   it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
     let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
@@ -177,18 +186,45 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         warned = "warning: spurious network error (3 tries remaining): [35] SSL connect error (TLS connect error)"
         failure = "error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`"
     refused (warned <> "\n" <> failure)
-      `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused telemetry.example.com")
+      `shouldBe` (Unverified, fetchUnclean <> failure <> "; the proxy refused telemetry.example.com")
     refused warned `shouldBe` (Unverified, "the fetch needed telemetry.example.com, which is not an approved package source")
 
   it "quotes the error of a failed sbt, Gradle or Yarn fetch, not the total that the tool prints after it"
     $ forM_
       [ ("[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0", "[error] Total time: 3 s, completed Nov 17, 2026, 10:00:00 AM")
-      , ("Execution failed for task ':compileJava'.", "BUILD FAILED in 1s")
+      , ("> Could not GET 'https://repo.example.com/b-1.0.pom'. Received status code 403 from server: Forbidden", "BUILD FAILED in 1s")
       , ("➤ YN0035: │ left-pad@npm:1.3.0: The remote server failed to provide the requested resource", "➤ YN0000: └ Completed in 2s 34ms\n➤ YN0000: · Failed with errors in 2s 51ms")
       ]
     $ \(failure, total) ->
       classify Offline (phase 1 (failure <> "\n" <> total)){phaseRefused = ["repo.example.com"]} Nothing
         `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused repo.example.com")
+
+  it "says that the dependencies could not be downloaded when the log of a failed fetch shows a download that failed"
+    $ forM_
+      [ "go: example.com/x@v1.0.0: Get \"https://proxy.golang.org/example.com/x/@v/v1.0.0.mod\": Forbidden"
+      , "fatal: unable to access 'https://github.com/acme/ledger.git/': The requested URL returned error: 503"
+      , "error: failed to download from `https://index.crates.io/config.json`"
+      , "error: failed to fetch into: /w/home/.cargo/git/db/ledger-4b98"
+      , "failed to clone into: /w/home/.cargo/git/db/ledger-4b98"
+      , "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+      , "> Could not HEAD 'https://repo.example.com/b-1.0.pom'. Received status code 403 from server: Forbidden"
+      , "npm error network request to https://registry.npmjs.org/left-pad failed, reason: connect ETIMEDOUT 192.0.2.7:443"
+      , "[ERROR] Could not transfer artifact com.acme:b:pom:1.0 from/to central: status code: 503, reason phrase: Service Unavailable"
+      , "error: failed to resolve address for github.com: Temporary failure in name resolution; class=Net (12)"
+      ]
+    $ \failure -> classify Offline (phase 1 failure) Nothing `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure)
+
+  it "says of a fetch that shows no failed download that its step did not end cleanly, and quotes the last cause of Java, cargo or Gradle, else the last error"
+    $ forM_
+      [ ("Caused by: java.lang.ExceptionInInitializerError\nCaused by: java.util.NoSuchElementException: key not found: ACME_COMPILER\n\t... 97 more\n[error] java.lang.ExceptionInInitializerError", "java.util.NoSuchElementException: key not found: ACME_COMPILER")
+      , ("[error] Caused by: java.util.NoSuchElementException: key not found: ACME_COMPILER\n[error] (acmeInstall) failed", "java.util.NoSuchElementException: key not found: ACME_COMPILER")
+      , ("error: failed to get `rounds` as a dependency of package `widget v0.1.0 (/w/src)`\n\nCaused by:\n  failed to read `/w/rounds/Cargo.toml`\n\nCaused by:\n  No such file or directory (os error 2)", "No such file or directory (os error 2)")
+      , ("\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Could not resolve all files for configuration ':compileClasspath'.\n   > Could not find com.acme:b:1.0.\n     Required by:\n         root project :\n\n* Try:\n> Run with --info or --debug option to get more log output.\n\nBUILD FAILED in 4s", "Could not find com.acme:b:1.0.")
+      , ("[warn] Caused by: java.io.IOException: no statistics\n[error] (acmeInstall) Cannot run program \"acme\"", "[error] (acmeInstall) Cannot run program \"acme\"")
+      , ("Caused by: " <> T.replicate 201 "x", T.replicate 199 "x" <> "…")
+      , ("[error] /w/src/build.sbt:3: error: ';' expected but string constant found.\n[error] Use 'last' for the full log.\nProject loading failed: (r)etry, (q)uit, (l)ast, or (i)gnore?", "[error] /w/src/build.sbt:3: error: ';' expected but string constant found.")
+      ]
+    $ \(logText, line) -> classify Offline (phase 1 logText) Nothing `shouldBe` (Unverified, fetchUnclean <> line)
 
   it "says that a tool ran out of memory during the fetch, and names the host that the proxy refused after that" $ do
     let compiling = "[warn] In the last 10 seconds, 9.73 (99.1%) were spent in GC. [Heap: 0.00GB free of 2.00GB, max 2.00GB]\nAborting due to java.lang.OutOfMemoryError: Java heap space\n#\n# A fatal error has been detected by the Java Runtime Environment:"
@@ -233,7 +269,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "does not say so when the image has the Java asked for, when its Maven is too new, or when Maven's enforcer only warned" $ do
     let fetchFailed logText line =
           classify Offline (phase 1 logText) Nothing
-            `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> line)
+            `shouldBe` (Unverified, fetchUnclean <> line)
         quotedWhole =
           [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range [25,)."
           , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.6.0,3.9.0)."
@@ -289,7 +325,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     afterWarning "[warn] /w/src/src/main/scala/App.scala:3:8: Unused import" "[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0"
     afterWarning "npm warn EBADENGINE Unsupported engine {" "npm error 502 Bad Gateway - GET https://registry.npmjs.org/left-pad"
     afterWarning " WARN  Unsupported engine: wanted: {\"node\":\">=22\"} (current: {\"node\":\"v20.18.1\",\"pnpm\":\"9.15.0\"})" " ERR_PNPM_FETCH_502  GET https://registry.npmjs.org/left-pad: Bad Gateway - 502"
-    forM_ checkstyleFindings $ \finding -> afterWarning finding checkstyleViolation
+    forM_ checkstyleFindings $ \finding -> fetched (finding <> "\n" <> checkstyleViolation) `shouldBe` (Unverified, fetchUnclean <> checkstyleViolation)
     fetched "warnings/App.java:3: error: cannot find symbol"
       `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
 
@@ -301,6 +337,8 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "passes a fetch that ended well although a host was refused on the way, and says why nothing ran after it" $ do
     let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
     classify Offline fetched Nothing `shouldBe` (Pass, "the project has no build or test command that the review runs")
+    classify Offline fetched{phaseLog = "[dfreview] " <> neitherScript <> "\nadded 3 packages in 2s"} Nothing
+      `shouldBe` (Pass, "the project's package.json has no script named build or test that the review runs, so only its dependencies were installed")
 
   it "passes a run whose tests passed" $ do
     let fetch = phase 0 "ok"
@@ -360,11 +398,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 101 (both <> "error: failed to run custom build command for `demo v0.1.0`")
         `shouldBe` (Unverified, "the run's command did not end cleanly: error: failed to run custom build command for `demo v0.1.0`; " <> notBuilt)
       ended 101 (both <> "curl: (6) Could not resolve host: github.com")
-        `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
+        `shouldBe` (Unverified, "the run's command needs the network, which the test environment does not provide: curl: (6) Could not resolve host: github.com; " <> notBuilt)
       ended 0 (leftOut "demo" "demo-cli") `shouldBe` (Pass, "the project's own command exited 0")
 
     it "takes Rust's NotPresent for a missing credential where an error ends in it, not where a build script printed it before its download failed" $ do
-      let needing what line = (Unverified, "the run needs " <> what <> ", which the test environment does not provide: " <> line)
+      let needing what line = (Unverified, "the run's command needs " <> what <> ", which the test environment does not provide: " <> line)
           unset = "called `Result::unwrap()` on an `Err` value: NotPresent"
           wrapped = "Error: Env(NotPresent)"
           offline = "curl: (6) Could not resolve host: github.com"
@@ -385,11 +423,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       onSandbox 1 sandboxStarted [failing, "Main:swaps SUCCESS"] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed")
       onSandbox 1 sandboxStarted [taken, "Main:pays SUCCESS"]
         `shouldBe` (Unverified, "the project's own tests need a fresh ledger, which the test environment does not provide: Party already exists: party Alice::1220d42e4dc9... is already allocated")
-      onSandbox 1 sandboxStarted [taken, failing] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed")
+      onSandbox 1 sandboxStarted [taken, failing] `shouldBe` (Fail, "the project's own tests failed: Main:pays: Command Submit failed; and 1 more")
       onSandbox 1 sandboxStarted ["Main:slow FAILURE (com.digitalasset.daml.lf.engine.script.Script$FailedCmd: Command Submit failed: UNAVAILABLE: io exception"]
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, and the sandbox that the review started for the scripts stopped answering: Command Submit failed: UNAVAILABLE: io exception")
       onSandbox 1 sandboxStarted ["Connection refused: localhost/127.0.0.1:6865"]
-        `shouldBe` (Unverified, "the run needs a running Canton node, and the sandbox that the review started for the scripts stopped answering: Connection refused: localhost/127.0.0.1:6865")
+        `shouldBe` (Unverified, "the run's command needs a running Canton node, and the sandbox that the review started for the scripts stopped answering: Connection refused: localhost/127.0.0.1:6865")
 
     it "fails when a Node build fails, even though the tests then ran and passed" $
       ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"
@@ -409,12 +447,13 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         ended 1 ("File:     daml/Main.daml\nSeverity: DsError\nMessage: \n  daml/Main.daml:10:5: error:\n    Variable not in scope: total\n" <> next)
           `shouldBe` (Fail, "the delivered code did not compile: daml/Main.daml:10:5: error: Variable not in scope: total")
 
-    it "fails a Daml package for a script that failed, and not as code that does not compile, and quotes the line that names it, also when another package was tested after it" $ do
+    it "fails a Daml package for the scripts that failed, and not as code that does not compile, and quotes the lines that name them, also when another package was tested after it" $ do
       let scriptError = "Source:   Script: pays\nSeverity: DsError\nMessage: \nScript execution failed:\n  Failed with status: UNHANDLED_EXCEPTION/DA.Exception.AssertionFailed:AssertionFailed: the sum is wrong\n"
           olderSummary = "Test Summary\n\ndaml/Main.daml:pays: failed\ndaml/Main.daml:refunds: ok, 1 active contracts, 1 transactions.\n"
           summary = "Test Summary (escrow): 1 failed, 1 passed\nFailed tests (passing tests omitted):\ndaml/Main.daml: 1 test failed: pays\n"
           next = "\n2026-12-29 22:05:06.08 [ERROR]  [test ScriptService] \nSCRIPT SERVICE STDERR: Failed to find a usable hardware address from the network interfaces; using random bytes: 58:c1:4a\nTest Summary (auction): 2 passed\ndaml/Main.daml: 2 tests passed\n"
       ended 1 (scriptError <> olderSummary) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml:pays: failed")
+      ended 1 (scriptError <> olderSummary <> "daml/Main.daml:swaps: failed\n") `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml:pays: failed; daml/Main.daml:swaps: failed")
       ended 1 (scriptError <> summary <> next) `shouldBe` (Fail, "the project's own tests failed: daml/Main.daml: 1 test failed: pays")
 
     it "names the package of a pnpm or npm workspace whose build fails, unless the compiler's line names it" $ do
@@ -484,13 +523,27 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fetchEnded ["ghcr.io"] ["installing dar \"" <> registry <> "\"...", denied]
         `shouldBe` (Unverified, "the build needs " <> registry <> remoteWords <> ": " <> denied <> "; the proxy refused ghcr.io")
       fetchEnded [] [held, "No opt-in components to install", other]
-        `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> other)
+        `shouldBe` (Unverified, fetchUnclean <> other)
 
     it "names an asset of a release that a fetch did not find, and of dpm's long error the start and the cause" $ do
       let dar = "git:github.com/example/registry?asset=token-v1-1.0.0.dar&release=token-v1-1.0.0"
           cause = "asset \"token-v1-1.0.0.dar\" not found in example/registry release \"token-v1-1.0.0\": check that the release tag and the asset name both exist"
       classify Offline (phase 1 ("Error: git release asset \"" <> dar <> "\": failed to download release asset \"token-v1-1.0.0.dar\" (release \"token-v1-1.0.0\"): " <> cause)) Nothing
         `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords <> ": Error: git release asset \"git:github.com/example/registry?asset=token-v1-1.0.0.…r\" (release \"token-v1-1.0.0\"): " <> cause)
+
+    it "does not blame the delivery for a package that TypeScript did not find, also when another error stands before that one, but for a file of its own that is not there" $ do
+      let missing =
+            [ "[typedoc] error TS2688: Cannot find type definition file for 'node'."
+            , "../src/yaml.ts:3:36 - error TS2307: Cannot find module 'yaml' or its corresponding type declarations."
+            , "src/a.ts(1,8): error TS2307: Cannot find module '@acme/sdk' or its corresponding type declarations."
+            , "src/a.ts(1,22): error TS2580: Cannot find name 'node:path'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`."
+            ]
+      map (ended 1 . ("src/a.ts(9,3): error TS7006: Parameter 'x' implicitly has an 'any' type.\n" <>)) missing
+        `shouldBe` [(Unverified, "the build needs a package that it did not find: " <> line) | line <- missing]
+      let ownFiles =
+            "error TS2688: Cannot find type definition file for './worker.d.ts'."
+              : ["src/a.ts(1,8): error TS2307: Cannot find module '" <> file <> "' or its corresponding type declarations." | file <- ["./client", "../src/client", "@/client", "~/client", "#client"]]
+      map (ended 1) ownFiles `shouldBe` [(Fail, "the delivered code did not compile: " <> line) | line <- ownFiles]
 
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
@@ -572,7 +625,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "does not blame the delivery when the log shows no cause, and says of a run or a fetch that printed nothing that there was no output" $ do
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
       ended 1 "" `shouldBe` (Unverified, "the run's command did not end cleanly: no output")
-      classify Offline (phase 1 "") Nothing `shouldBe` (Unverified, "the dependencies could not be downloaded: no output")
+      classify Offline (phase 1 "") Nothing `shouldBe` (Unverified, fetchUnclean <> "no output")
 
     it "says that the build step failed when a Node build shows no cause, though the tests then passed, and quotes a line of the build, whatever the tests printed" $
       forM_ [("Build failed: no space left on device", ""), ("Missing protobuf source (tried: /w/src/protobuf)", "\n  Or set PROTOBUF_VERSION."), ("Error: no such schema: ledger.json", "\nMissing files are listed in build.log.")] $ \(line, later) ->
@@ -628,19 +681,19 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
       ended 1 "connecting to localhost:5012\nconnection refused"
-        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: connecting to localhost:5012")
+        `shouldBe` (Unverified, "the run's command needs a running Canton node, which the test environment does not provide: connecting to localhost:5012")
       ended 1 "connection refused\nwhile connecting to localhost:5012"
-        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
+        `shouldBe` (Unverified, "the run's command needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
       let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
           services = ["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000"]
           loopback = ["127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "ipv6:%5B::1%5D:3975", "/[0:0:0:0:0:0:0:1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"]
       forM_ (nodes <> services <> loopback) $ \address ->
         snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly: "
 
-    it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
+    it "names the build step and what it needed when a Node build failed and the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
       let noFonts = "Error: getaddrinfo EAI_AGAIN fonts.example.org"
           built exit = ended 0 (noFonts <> "\n[dfreview] build exited " <> exit <> "\n# pass 3\n# fail 0")
-      built "1" `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: " <> noFonts)
+      built "1" `shouldBe` (Unverified, "the project's build step needs the network, which the test environment does not provide: " <> noFonts)
       fst (built "0") `shouldBe` Pass
 
     it "tells a run each of whose failed tests lacked a node from any other unverified run" $ do
@@ -1106,10 +1159,30 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
       fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
 
-    it "quotes the first failed test that failed for a reason of its own, its name and its error, cut to 200 characters" $ do
-      let vitest failure = " FAIL  test/ledger.test.ts > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n⎯⎯⎯⎯[1/2]⎯\n FAIL  test/ledger.test.ts > counts\n" <> failure <> "\n⎯⎯⎯⎯[2/2]⎯\n      Tests  2 failed (2)"
-      ended 1 (vitest "AssertionError: 2 == 3") `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: AssertionError: 2 == 3")
-      ended 1 (vitest (T.replicate 300 "x")) `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: " <> T.replicate 169 "x" <> "…")
+    it "names the first three tests that failed for a reason of their own, each with its error and cut to 150 characters, and says how many more failed" $ do
+      let report (name, failure) = " FAIL  a.test.ts > " <> name <> "\n" <> failure <> "\n⎯⎯⎯⎯\n"
+          said failures = ended 1 (foldMap report failures <> "      Tests  " <> T.pack (show (length failures)) <> " failed | 4 passed")
+          named failures = (Fail, "the project's own tests failed: " <> T.intercalate "; " failures)
+          refused = ("submits", "Error: connect ECONNREFUSED 127.0.0.1:3975")
+          own = [("a", "2 == 3"), ("b", "3 == 4"), ("c", "4 == 5"), ("d", "5 == 6"), ("e", "6 == 7")]
+          firstThree = ["a.test.ts > a: 2 == 3", "a.test.ts > b: 3 == 4", "a.test.ts > c: 4 == 5"]
+      said [refused, ("a", "2 == 3")] `shouldBe` named ["a.test.ts > a: 2 == 3", "and 1 more"]
+      said (take 3 own) `shouldBe` named firstThree
+      said own `shouldBe` named (firstThree <> ["and 2 more"])
+      -- go counts the test that holds the failed one too
+      ended 1 "=== RUN   TestRounds\n=== RUN   TestRounds/up\n    rounds_test.go:20: got 1, want 2\n--- FAIL: TestRounds (0.00s)\n    --- FAIL: TestRounds/up (0.00s)\nFAIL\nFAIL\texample.com/x/rounds\t0.014s\n"
+        `shouldBe` named ["TestRounds/up: rounds_test.go:20: got 1, want 2", "and 1 more"]
+      said [("a", T.replicate 200 "x")] `shouldBe` named ["a.test.ts > a: " <> T.replicate 134 "x" <> "…"]
+
+    it "names once a test that Gradle tried three times, and then the other that failed" $ do
+      let failing test failure = "LedgerTest > " <> test <> "() FAILED\n    java.lang.AssertionError: " <> failure <> "\n\n"
+      ended 1 (T.replicate 3 (failing "transfers" "expected:<1> but was:<2>") <> failing "balances" "expected:<3> but was:<4>" <> "5 tests completed, 4 failed\n")
+        `shouldBe` (Fail, "the project's own tests failed: LedgerTest > transfers(): java.lang.AssertionError: expected:<1> but was:<2>; LedgerTest > balances(): java.lang.AssertionError: expected:<3> but was:<4>")
+
+    it "says how many tests past the third a go test without -v names, beside a package that failed with no failed test" $ do
+      let failing name = "--- FAIL: " <> name <> " (0.00s)\n    rounds_test.go:9: got 1, want 2\n"
+      ended 1 (foldMap failing ["TestA", "TestB", "TestC", "TestD"] <> "FAIL\nFAIL\texample.com/x/rounds\t0.014s\npanic: open testdata/ledger.json: no such file or directory\nFAIL\texample.com/x/ledger\t0.039s\n")
+        `shouldBe` (Fail, "the project's own tests failed: TestA: rounds_test.go:9: got 1, want 2; TestB: rounds_test.go:9: got 1, want 2; TestC: rounds_test.go:9: got 1, want 2; and 1 more; each package that failed with no failed test counts as one: example.com/x/ledger")
 
     it "quotes the log's last error when no report gives a failed test with its error, as of MUnit or of a go test that panicked" $ do
       let logs =
@@ -1182,6 +1255,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "ran when docker exited with another code than 125 and gave no start time" $
       forM_ [1, 126, 127] $ \exit ->
         notStarted (Just exit) Nothing "sh: exit" `shouldBe` Nothing
+
+-- | How the reason starts of a fetch whose log shows no failed download.
+fetchUnclean :: Text
+fetchUnclean = "the step that fetches the dependencies did not end cleanly: "
 
 -- | Two findings of Maven's checkstyle plugin, which name a place in the
 -- two forms that a Java compiler does too.

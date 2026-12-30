@@ -13,6 +13,7 @@ module Dfreview.Sandbox.Plan.Node
   , npmFetch
   , layoutSetting
   , scriptRun
+  , neitherScript
   ) where
 
 import Control.Applicative ((<|>))
@@ -113,7 +114,7 @@ nodePlan files = do
     emptyPlan
       { langEnv = nodeToolchain (nodeMajor files fields)
       , langSources = if manager == Npm || manager == Pnpm then ["npm"] else ["npm", "yarn"]
-      , langFetch = shims manager <> [keepLayout, install manager files]
+      , langFetch = [ownLine neitherScript | null own] <> shims manager <> [keepLayout, install manager files]
       , langSetup = [shimsOnPath | manager /= Npm] <> offlineSetup manager files <> [setupDone]
       , langBuild = if hasBuild then buildScript manager else ""
       , langTest = own
@@ -187,7 +188,7 @@ install :: Manager -> ProjectFiles -> Text
 install manager files = case manager of
   Npm ->
     if npmLocked files
-      then "{ " <> npmFetch "ci" <> " || { echo '[dfreview] npm ci failed, so npm install runs'; " <> npmFetch "install" <> "; }; }"
+      then "{ " <> npmFetch "ci" <> " || { " <> ownLine "npm ci failed, so npm install runs" <> "; " <> npmFetch "install" <> "; }; }"
       else npmFetch "install"
   Pnpm ->
     T.unwords (["corepack pnpm install"] <> ["--frozen-lockfile" | hasFile "pnpm-lock.yaml" files] <> ["--ignore-scripts", "--ignore-pnpmfile"])
@@ -235,7 +236,7 @@ scriptRun files plan script = do
 
 -- | The project's own build and test scripts, as the review's comment shows
 -- them and as they run. Of a project with neither, only the dependencies are
--- downloaded, and the comment shows that install.
+-- downloaded, and the comment shows that install and says why.
 ownCommands :: Manager -> Bool -> Bool -> (Text, [Text])
 ownCommands manager hasBuild hasTest
   | hasBuild && hasTest = (build <> "; " <> test, [buildThen ownBuild build test])
@@ -245,3 +246,8 @@ ownCommands manager hasBuild hasTest
   where
     build = buildScript manager
     test = toolOf manager <> " test"
+
+-- | What phase 1 prints of a project with neither script.
+-- "Dfreview.Sandbox.Output" reads it.
+neitherScript :: Text
+neitherScript = "package.json has no script named build or test that the review runs"

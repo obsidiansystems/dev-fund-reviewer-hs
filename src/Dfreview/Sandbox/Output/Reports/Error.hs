@@ -58,9 +58,12 @@ panicked = "thread '.*?panicked at "
 
 -- | What only marks an error at the start of its line: pytest's @E@, the bar
 -- of a Python exception group, the key in node's TAP output, the start of a
--- Rust panic's line, or the whole of a heading that testify puts first.
+-- Rust panic's line, the kind and the code that Daml puts before the message of
+-- an exception, or the whole of a heading that testify puts first.
 errorMark :: Regex
-errorMark = regex ("^\\s*(?:E\\s|\\| |error: (?:\\|-$)?|Error: *\\t.*:\\s*$|" <> panicked <> ")")
+errorMark = regex ("^\\s*(?:E\\s|\\| |error: (?:\\|-$)?|Error: *\\t.*:\\s*$|" <> damlException <> "|" <> panicked <> ")")
+  where
+    damlException = "Error: User failure: UNHANDLED_EXCEPTION/\\S+ \\(error category \\d+\\): "
 
 -- | A line that shows where a test failed: one of its source, after its
 -- number, as vitest and jest print them, one of a stack trace, testify's

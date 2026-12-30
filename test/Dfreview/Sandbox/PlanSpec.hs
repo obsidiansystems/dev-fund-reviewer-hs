@@ -15,13 +15,13 @@ import Dfreview.Regex (matches, regex)
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Cabal (targetsCommand)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, nodeToolchain, shimsOnPath, withShims, writeLines)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, nodeToolchain, ownLine, shimsOnPath, withShims, writeLines)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, folderPlan, foldersPlan, withDaml)
 import Dfreview.Sandbox.Plan.DamlNeededSpec (buildOf)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, packageFiles)
 import Dfreview.Sandbox.Plan.DamlScript (scriptsCommand, scriptsRun)
 import Dfreview.Sandbox.Plan.DamlShim (damlShim)
-import Dfreview.Sandbox.Plan.Node (layoutSetting, nodeMajor, npmFetch, scriptRun)
+import Dfreview.Sandbox.Plan.Node (layoutSetting, neitherScript, nodeMajor, npmFetch, scriptRun)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
@@ -189,7 +189,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       installs "pnpm@9.15.0" `shouldBe` ["corepack pnpm install --ignore-scripts --ignore-pnpmfile"]
       installs "yarn@4.6.0" `shouldBe` ["corepack yarn install --no-immutable --mode=skip-build"]
 
-    it "only builds a Node project with no test script or the one that npm init writes, and only downloads the dependencies of one with no build script either" $ do
+    it "only builds a Node project with no test script or the one that npm init writes, and only downloads the dependencies of one with no build script either, whose log says so" $ do
       [built] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\"}}")])
       plannedCommand built `shouldBe` "npm run build"
       plannedTest built `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && npm run build"
@@ -198,6 +198,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isSuffixOf "npm install --ignore-scripts --no-audit --no-fund"
       plannedTest run `shouldBe` ""
       plannedCommand run `shouldBe` "npm install"
+      map (T.isInfixOf ("echo '[dfreview] " <> neitherScript <> "' && ") . plannedFetch) [built, run] `shouldBe` [False, True]
 
     it "runs go test with a line for each test, and with downloads, checksum lookups and go test's own time limit switched off" $ do
       [run] <- pure (planned [("go.mod", "module example.com/x\n\ngo 1.26\n")])
@@ -354,6 +355,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
 
+  describe "ownLine" $
+    it "prints the words after the review's own mark" $
+      ownLine "setup done" `shouldBe` "echo '[dfreview] setup done'"
+
   describe "writeLines" $
     it "writes each line to the file as it stands, one with a quote too" $
       writeLines "/w/notes" ["two words", "it's"] `shouldBe` "printf '%s\\n' 'two words' 'it'\\''s' > /w/notes"
@@ -483,13 +488,13 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       commands project ["main"] `shouldBe` Right ("cd 'main' && " <> scriptsCommand, "cd 'main' && " <> scriptsRun)
       snd . T.breakOnEnd " && " . plannedFetch <$> asked project DamlScript ["main"] `shouldBe` Right "dpm install 3.7.1"
       commands [("daml.yaml", "")] [] `shouldBe` Right (scriptsCommand, scriptsRun)
-      commands project [] `shouldBe` Left "the root of the repository has no readable daml.yaml at the delivered commit, so a run of a package's scripts must name its folder"
+      commands project [] `shouldBe` Left "the root of the repository has no readable daml.yaml of a package at the delivered commit, so a run of a package's scripts must name its folder"
 
     it "refuses a run in a folder of a Daml package that it cannot build, or whose daml.yaml it did not read, and one in a root with no Daml project" $ do
       let refused files = asked files DamlTest
       refused [("main/daml.yaml", "sdk-version: 2.10.0\n")] ["main"] `shouldBe` Left "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
       refused [("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("daml/main/daml.yaml", "")] ["daml"] `shouldBe` Left "the review read no daml.yaml in the folder daml"
-      refused [("main/daml.yaml", "")] [] `shouldBe` Left "the root of the repository has no readable daml.yaml or multi-package.yaml at the delivered commit, and the review runs this command only there"
+      refused [("main/daml.yaml", "")] [] `shouldBe` Left "the root of the repository has no readable multi-package.yaml or daml.yaml of a package at the delivered commit, and the review runs this command only there"
 
     it "refuses a repository whose name is not safe on a command line" $
       planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest [])
@@ -662,6 +667,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       (rootFiles, asked) <- asking (answers held True) (`filesAt` target)
       rootFiles `shouldBe` Right emptyFiles
       asked `shouldBe` list : map ((raw <>) . T.pack) wantedFiles
+
+    it "asks for the packages in the folders when the daml.yaml of the root only pins the SDK, and leaves that one out" $ do
+      let app = ("app/daml.yaml", "name: app\n")
+      (files, _) <- asking (answers [("daml.yaml", "sdk-version: 3.6.3\n"), app] False) (`filesAt` target)
+      files `shouldBe` Right (needing [] [app])
 
     it "asks last, step by step, for the daml.yaml of the packages whose DARs the others take" $ do
       let held = [("app/daml.yaml", takes ["../vendor/b/.daml/dist/b.dar"]), ("vendor/a/daml.yaml", ""), ("vendor/b/daml.yaml", takes ["../a/.daml/dist/a.dar"])]

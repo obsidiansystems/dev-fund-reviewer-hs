@@ -102,7 +102,7 @@ damlPlan imageSdks files = case (damlSdks files, newestFirst imageSdks) of
       [] -> [build, "dpm test"]
       _ ->
         [build, "dfr_failed=0"]
-          <> ["{ echo '[dfreview] dpm test in " <> package <> "'; (cd " <> shellQuote package <> " && dpm test) || dfr_failed=1; }" | package <- packages]
+          <> ["{ " <> ownLine ("dpm test in " <> package) <> "; (cd " <> shellQuote package <> " && dpm test) || dfr_failed=1; }" | package <- packages]
           <> ["[ \"$dfr_failed\" = 0 ]"]
 
 -- | Whether a version is one of SDK 2, which the image cannot run.

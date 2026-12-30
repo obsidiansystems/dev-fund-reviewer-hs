@@ -5,7 +5,8 @@ module Dfreview.Sandbox.Output.NeedsSpec (spec) where
 
 import Data.Foldable (forM_)
 import Data.Text qualified as T
-import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, ownFailure, testsNeed, withNeeds)
+import Dfreview.Regex (matches)
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, noLogin, noNetwork, ownFailures, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Output.Reports.Common (ofOne)
 import Dfreview.Types.Sandbox (Network (..))
@@ -20,7 +21,8 @@ spec = do
       let noDocker = "Cannot connect to the Docker daemon at unix:///run/user/1000/docker.sock. Is the docker daemon running?"
           noHost = "Error: getaddrinfo ENOTFOUND api.example.org"
           takenParty = "Command AllocateParty failed: INVALID_ARGUMENT: Party already exists: party Alice::1220d42e4dc9... is already allocated on this node"
-          inOrder = ["Error: the participant at ledger.example.com is unreachable", takenParty, noDocker, "Run \"playwright install chrome\"", "npm error code E401", noHost, "Error: connect ECONNREFUSED 127.0.0.1:5432"]
+          noModule = "ModuleNotFoundError: No module named 'hypothesis'"
+          inOrder = ["Error: the participant at ledger.example.com is unreachable", takenParty, noDocker, "Run \"playwright install chrome\"", "npm error code E401", noModule, noHost, "Error: connect ECONNREFUSED 127.0.0.1:5432"]
       forM_ ["Canton", "LocalNet", "participant", "Ledger API", "JSON API", "Splice"] $ \name ->
         needed "a running Canton node" ("Error: " <> name <> " at localhost:3902 is not running")
       forM_ ["Canton", "LocalNet", "participant", "ledger", "JSON API", "Splice"] $ \name ->
@@ -73,6 +75,7 @@ spec = do
       needed "credentials" "git@github.com: Permission denied (publickey)."
       needed "credentials" "npm error code E401"
       needed "credentials" "Error response from daemon: authentication required"
+      needed "a Python module" noModule
       needed "the network" noHost
       needed "the network" "npm error code EAI_AGAIN"
       needed "the network" "curl: (6) Could not resolve host: api.example.org"
@@ -94,7 +97,7 @@ spec = do
       needed "a running service" "ConnectionRefusedError: [Errno 111] Connection refused"
       forM_ (zip inOrder (drop 1 inOrder)) $ \(first, next) ->
         logNeed Offline (next <> "\n" <> first) `shouldBe` logNeed Offline first
-      forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined", "Error: User already exists: alice", "AssertionError: expected 'INTERNAL' to be 'USER_ALREADY_EXISTS'"] $ \own ->
+      forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined", "Error: User already exists: alice", "AssertionError: expected 'INTERNAL' to be 'USER_ALREADY_EXISTS'", "FileNotFoundError: [Errno 2] No such file or directory: 'ledger.json'"] $ \own ->
         logNeed Offline own `shouldBe` Nothing
 
     it "names a fresh ledger where LocalNet refused another build of a package, and no need where the run's own ledger did" $ do
@@ -136,6 +139,16 @@ spec = do
       logNeed Localnet (again <> "\n" <> database) `shouldBe` Just Need{needWhat = "a running service", needLine = database}
       logNeed Localnet refused `shouldBe` Just Need{needWhat = "a running service", needLine = refused}
 
+  describe "noLogin" $
+    it "has the words of a server that wanted a login, and not those of a variable that is not set" $
+      map (matches noLogin) ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", "npm error code E401", "Error: CANTON_TOKEN is not set"]
+        `shouldBe` [True, True, False]
+
+  describe "noNetwork" $
+    it "has the words of a host that was not found and of a font that a build did not download, and not those of a service that refused, of any other fetch or of a file that is not there" $
+      [any (`matches` line) noNetwork | line <- ["Error: getaddrinfo ENOTFOUND api.example.org", "Failed to fetch `Inter` from Google Fonts.", "Error: connect ECONNREFUSED 127.0.0.1:5432", "TypeError: Failed to fetch", "java.io.FileNotFoundException: ledger.json"]]
+        `shouldBe` [True, True, False, False, False]
+
   describe "testsNeed" $ do
     it "reads what a failed cargo test wrote to stderr as a part of its one report" $ do
       let refused = "thread 'main' panicked at 'error sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)', tests/live.rs:70:9"
@@ -160,8 +173,8 @@ spec = do
       testsNeed 1 (withNeeds Offline (failedReports [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"])) `shouldBe` Nothing
       testsNeed 1 (withNeeds Offline (failedReports ["FAIL test/codec.test.ts", "  ● codec › rounds", "    expect(received).toBe(expected)", "Test Suites: 1 failed, 1 total", "Tests:       1 failed, 1 total", refused])) `shouldBe` Nothing
 
-  describe "ownFailure" $ do
-    it "names the first failed test that needed nothing the network lacks, with its error, and passes over a report with no error or no name" $ do
+  describe "ownFailures" $ do
+    it "names each failed test that needed nothing the network lacks, with its error, and passes over a report with no error or no name" $ do
       let reports =
             [ ofOne "submits" ["Error: connect ECONNREFUSED 127.0.0.1:3975"]
             , ofOne "stops" []
@@ -169,9 +182,10 @@ spec = do
             , ofOne "counts" ["AssertionError: 2 == 3"]
             , ofOne "rounds" ["AssertionError: 1 == 2"]
             ]
-      ownFailure (withNeeds Offline reports) `shouldBe` Just "counts: AssertionError: 2 == 3"
-      ownFailure (withNeeds Localnet reports) `shouldBe` Just "submits: Error: connect ECONNREFUSED 127.0.0.1:3975"
+          own = ["counts: AssertionError: 2 == 3", "rounds: AssertionError: 1 == 2"]
+      ownFailures (withNeeds Offline reports) `shouldBe` own
+      ownFailures (withNeeds Localnet reports) `shouldBe` "submits: Error: connect ECONNREFUSED 127.0.0.1:3975" : own
 
     it "cuts a long name, so that the error stays in sight" $
-      ownFailure (withNeeds Offline [ofOne (T.replicate 121 "n") ["AssertionError: 2 == 3"]])
-        `shouldBe` Just (T.replicate 119 "n" <> "…: AssertionError: 2 == 3")
+      ownFailures (withNeeds Offline [ofOne (T.replicate 81 "n") ["AssertionError: 2 == 3"]])
+        `shouldBe` [T.replicate 79 "n" <> "…: AssertionError: 2 == 3"]

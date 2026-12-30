@@ -2,7 +2,8 @@
 -- describe them: the folders that hold them, the DARs that they take and the
 -- packages that build those, and why some of them cannot be built.
 module Dfreview.Sandbox.Plan.DamlPackages
-  ( packageFiles
+  ( withoutPin
+  , packageFiles
   , damlPackages
   , packageFolders
   , packagesRead
@@ -32,8 +33,19 @@ import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Sandbox.Plan.Common (fieldsOf)
 import Dfreview.Sandbox.Plan.DamlNeeded (DarBuild (..))
-import Dfreview.Sandbox.Project (ProjectFiles (..), damlInRoot, filesOf, holds, insideRepository, neededCap, packageCap)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlInRoot, filesOf, hasFile, holds, insideRepository, neededCap, packageCap)
 import System.FilePath (joinPath, normalise, splitDirectories, takeDirectory, takeFileName, (</>))
+
+-- | The files of a repository without the @daml.yaml@ of its root when that
+-- one only pins the SDK. It is no package, and @dpm@ ignores it, so the
+-- packages are looked for in the folders. Beside a @multi-package.yaml@ it
+-- stays, as the root holds a project then.
+withoutPin :: ProjectFiles -> ProjectFiles
+withoutPin files
+  | not (hasFile "multi-package.yaml" files)
+  , Just ["sdk-version"] <- KeyMap.keys . fieldsOf <$> filesOf "daml.yaml" files =
+      files{projectMap = Map.delete "daml.yaml" (projectMap files), projectPaths = Set.delete "daml.yaml" <$> projectPaths files}
+  | otherwise = files
 
 -- | The @daml.yaml@ of each package that a @multi-package.yaml@ the review
 -- read lists, in the root or in a folder, which pins the package's own SDK.
@@ -143,19 +155,23 @@ unbuildable files wanted
 
 -- | Why a package does not build together with these, in words that follow its
 -- name: it takes a DAR that the repository does not hold and that none of them
--- builds.
+-- builds. When a package that the review read has the name and the version of
+-- that DAR, the words name it.
 darNotHeld :: ProjectFiles -> [FilePath] -> FilePath -> Maybe Text
 darNotHeld files packages package = notHeld <$> find (not . builtHere) (darsNotHeld files [package])
   where
     builtHere dar = any (`builds` dar) packages
     notHeld dar
       | elsewhere dar = taken <> ", which comes from a package that the review does not build"
+      | Just folder <- lookup (T.pack (takeFileName dar)) madeIn =
+          notAtCommit taken <> "; " <> T.pack folder <> " builds a DAR of that name, and the review runs no step that copies it" <> untested
       | otherwise = notAtCommit taken <> fetchWords name
       where
         taken = " takes " <> name
         name = T.pack dar
     -- another package of the repository builds it, such as one past a cap
     elsewhere = isJust . builderOf files
+    madeIn = [(built, folder) | (folder, built) <- namedIn ownDar files (packagesRead files)]
 
 -- | The DARs that these packages take and that the repository does not hold,
 -- which are all of them when GitHub did not list its paths.
@@ -233,6 +249,14 @@ notAtCommit need = need <> ", which the repository does not hold at the delivere
 -- it writes them.
 darsOf :: Text -> [Text]
 darsOf yaml = [dar | dar <- dependenciesOf yaml, ".dar" `T.isSuffixOf` dar, not (matches remoteDar dar)]
+
+-- | The file name of the DAR that a package builds: the name and the version
+-- in its @daml.yaml@.
+ownDar :: Text -> [Text]
+ownDar yaml =
+  [ name <> "-" <> version <> ".dar"
+  | Just [String name, String version] <- [traverse (`KeyMap.lookup` fieldsOf yaml) ["name", "version"]]
+  ]
 
 -- | The dependencies that a package's @daml.yaml@ lists, as it writes them.
 -- One that is written with the id of its main package is given by its @value@,
