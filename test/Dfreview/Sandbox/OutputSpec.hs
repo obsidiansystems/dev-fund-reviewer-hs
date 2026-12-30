@@ -133,11 +133,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "gives no counts when no runner printed a summary" $
     testCounts "hello world" `shouldBe` Nothing
 
-  it "quotes the last error line of a failed log, and not npm's pointer to its own log" $ do
+  it "quotes the last error line of a failed log, not npm's pointer to its own log or a later warning, and a warning when the log has nothing else" $ do
+    let warned = "warning: build failed, waiting for other jobs to finish..."
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
     failLine "npm error code EUSAGE\nnpm error A complete log of this run can be found in: /w/home/.npm/_logs/debug-0.log"
       `shouldBe` "npm error code EUSAGE"
+    failLine ("error: failed to run custom build command for `demo v0.1.0`\n" <> warned) `shouldBe` "error: failed to run custom build command for `demo v0.1.0`"
+    failLine warned `shouldBe` warned
 
   it "quotes the last line of a failed log that has no error line, not an earlier one that starts with Missing" $
     failLine "Missing optional dependency 'tables'.\nTraceback (most recent call last):\n  File \"pay.py\", line 3, in <module>\nKeyError: 'amount'"
@@ -146,6 +149,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "quotes the words of Cabal's error, not the heading with its number" $
     failLine "Error: [Cabal-7107]\nCould not resolve dependencies:\n[__0] next goal: ledger (user goal)\nAfter searching the rest of the dependency tree exhaustively, these were the goals I've had most trouble fulfilling: ledger"
       `shouldBe` "After searching the rest of the dependency tree exhaustively, these were the goals I've had most trouble fulfilling: ledger"
+
+  it "quotes the words of a Haskell program's error, not the call stack below them" $ do
+    failLine "damlc: Failed to parse daml.yaml at /w/src/v1a\nNo TARGET_ROOT\nCallStack (from HasCallStack):\n  error, called at compiler/Damlc.hs:1641:14 in damlc:Damlc\n"
+      `shouldBe` "damlc: Failed to parse daml.yaml at /w/src/v1a"
+    failLine "loader: no such party\n\nHasCallStack backtrace:\n  error, called at app/Main.hs:7:3 in main:Main\n" `shouldBe` "loader: no such party"
 
   it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
     let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
@@ -177,18 +185,45 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         warned = "warning: spurious network error (3 tries remaining): [35] SSL connect error (TLS connect error)"
         failure = "error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`"
     refused (warned <> "\n" <> failure)
-      `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused telemetry.example.com")
+      `shouldBe` (Unverified, fetchUnclean <> failure <> "; the proxy refused telemetry.example.com")
     refused warned `shouldBe` (Unverified, "the fetch needed telemetry.example.com, which is not an approved package source")
 
   it "quotes the error of a failed sbt, Gradle or Yarn fetch, not the total that the tool prints after it"
     $ forM_
       [ ("[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0", "[error] Total time: 3 s, completed Nov 17, 2026, 10:00:00 AM")
-      , ("Execution failed for task ':compileJava'.", "BUILD FAILED in 1s")
+      , ("> Could not GET 'https://repo.example.com/b-1.0.pom'. Received status code 403 from server: Forbidden", "BUILD FAILED in 1s")
       , ("➤ YN0035: │ left-pad@npm:1.3.0: The remote server failed to provide the requested resource", "➤ YN0000: └ Completed in 2s 34ms\n➤ YN0000: · Failed with errors in 2s 51ms")
       ]
     $ \(failure, total) ->
       classify Offline (phase 1 (failure <> "\n" <> total)){phaseRefused = ["repo.example.com"]} Nothing
         `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure <> "; the proxy refused repo.example.com")
+
+  it "says that the dependencies could not be downloaded when the log of a failed fetch shows a download that failed"
+    $ forM_
+      [ "go: example.com/x@v1.0.0: Get \"https://proxy.golang.org/example.com/x/@v/v1.0.0.mod\": Forbidden"
+      , "fatal: unable to access 'https://github.com/acme/ledger.git/': The requested URL returned error: 503"
+      , "error: failed to download from `https://index.crates.io/config.json`"
+      , "error: failed to fetch into: /w/home/.cargo/git/db/ledger-4b98"
+      , "failed to clone into: /w/home/.cargo/git/db/ledger-4b98"
+      , "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+      , "> Could not HEAD 'https://repo.example.com/b-1.0.pom'. Received status code 403 from server: Forbidden"
+      , "npm error network request to https://registry.npmjs.org/left-pad failed, reason: connect ETIMEDOUT 192.0.2.7:443"
+      , "[ERROR] Could not transfer artifact com.acme:b:pom:1.0 from/to central: status code: 503, reason phrase: Service Unavailable"
+      , "error: failed to resolve address for github.com: Temporary failure in name resolution; class=Net (12)"
+      ]
+    $ \failure -> classify Offline (phase 1 failure) Nothing `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> failure)
+
+  it "says of a fetch that shows no failed download that its step did not end cleanly, and quotes the last cause of Java, cargo or Gradle, else the last error"
+    $ forM_
+      [ ("Caused by: java.lang.ExceptionInInitializerError\nCaused by: java.util.NoSuchElementException: key not found: ACME_COMPILER\n\t... 97 more\n[error] java.lang.ExceptionInInitializerError", "java.util.NoSuchElementException: key not found: ACME_COMPILER")
+      , ("[error] Caused by: java.util.NoSuchElementException: key not found: ACME_COMPILER\n[error] (acmeInstall) failed", "java.util.NoSuchElementException: key not found: ACME_COMPILER")
+      , ("error: failed to get `rounds` as a dependency of package `widget v0.1.0 (/w/src)`\n\nCaused by:\n  failed to read `/w/rounds/Cargo.toml`\n\nCaused by:\n  No such file or directory (os error 2)", "No such file or directory (os error 2)")
+      , ("\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Could not resolve all files for configuration ':compileClasspath'.\n   > Could not find com.acme:b:1.0.\n     Required by:\n         root project :\n\n* Try:\n> Run with --info or --debug option to get more log output.\n\nBUILD FAILED in 4s", "Could not find com.acme:b:1.0.")
+      , ("[warn] Caused by: java.io.IOException: no statistics\n[error] (acmeInstall) Cannot run program \"acme\"", "[error] (acmeInstall) Cannot run program \"acme\"")
+      , ("Caused by: " <> T.replicate 201 "x", T.replicate 199 "x" <> "…")
+      , ("[error] /w/src/build.sbt:3: error: ';' expected but string constant found.\n[error] Use 'last' for the full log.\nProject loading failed: (r)etry, (q)uit, (l)ast, or (i)gnore?", "[error] /w/src/build.sbt:3: error: ';' expected but string constant found.")
+      ]
+    $ \(logText, line) -> classify Offline (phase 1 logText) Nothing `shouldBe` (Unverified, fetchUnclean <> line)
 
   it "says that a tool ran out of memory during the fetch, and names the host that the proxy refused after that" $ do
     let compiling = "[warn] In the last 10 seconds, 9.73 (99.1%) were spent in GC. [Heap: 0.00GB free of 2.00GB, max 2.00GB]\nAborting due to java.lang.OutOfMemoryError: Java heap space\n#\n# A fatal error has been detected by the Java Runtime Environment:"
@@ -233,7 +268,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "does not say so when the image has the Java asked for, when its Maven is too new, or when Maven's enforcer only warned" $ do
     let fetchFailed logText line =
           classify Offline (phase 1 logText) Nothing
-            `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> line)
+            `shouldBe` (Unverified, fetchUnclean <> line)
         quotedWhole =
           [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range [25,)."
           , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.6.0,3.9.0)."
@@ -289,7 +324,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     afterWarning "[warn] /w/src/src/main/scala/App.scala:3:8: Unused import" "[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0"
     afterWarning "npm warn EBADENGINE Unsupported engine {" "npm error 502 Bad Gateway - GET https://registry.npmjs.org/left-pad"
     afterWarning " WARN  Unsupported engine: wanted: {\"node\":\">=22\"} (current: {\"node\":\"v20.18.1\",\"pnpm\":\"9.15.0\"})" " ERR_PNPM_FETCH_502  GET https://registry.npmjs.org/left-pad: Bad Gateway - 502"
-    forM_ checkstyleFindings $ \finding -> afterWarning finding checkstyleViolation
+    forM_ checkstyleFindings $ \finding -> fetched (finding <> "\n" <> checkstyleViolation) `shouldBe` (Unverified, fetchUnclean <> checkstyleViolation)
     fetched "warnings/App.java:3: error: cannot find symbol"
       `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
 
@@ -484,7 +519,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fetchEnded ["ghcr.io"] ["installing dar \"" <> registry <> "\"...", denied]
         `shouldBe` (Unverified, "the build needs " <> registry <> remoteWords <> ": " <> denied <> "; the proxy refused ghcr.io")
       fetchEnded [] [held, "No opt-in components to install", other]
-        `shouldBe` (Unverified, "the dependencies could not be downloaded: " <> other)
+        `shouldBe` (Unverified, fetchUnclean <> other)
 
     it "names an asset of a release that a fetch did not find, and of dpm's long error the start and the cause" $ do
       let dar = "git:github.com/example/registry?asset=token-v1-1.0.0.dar&release=token-v1-1.0.0"
@@ -572,7 +607,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "does not blame the delivery when the log shows no cause, and says of a run or a fetch that printed nothing that there was no output" $ do
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
       ended 1 "" `shouldBe` (Unverified, "the run's command did not end cleanly: no output")
-      classify Offline (phase 1 "") Nothing `shouldBe` (Unverified, "the dependencies could not be downloaded: no output")
+      classify Offline (phase 1 "") Nothing `shouldBe` (Unverified, fetchUnclean <> "no output")
 
     it "says that the build step failed when a Node build shows no cause, though the tests then passed, and quotes a line of the build, whatever the tests printed" $
       forM_ [("Build failed: no space left on device", ""), ("Missing protobuf source (tried: /w/src/protobuf)", "\n  Or set PROTOBUF_VERSION."), ("Error: no such schema: ledger.json", "\nMissing files are listed in build.log.")] $ \(line, later) ->
@@ -1182,6 +1217,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "ran when docker exited with another code than 125 and gave no start time" $
       forM_ [1, 126, 127] $ \exit ->
         notStarted (Just exit) Nothing "sh: exit" `shouldBe` Nothing
+
+-- | How the reason starts of a fetch whose log shows no failed download.
+fetchUnclean :: Text
+fetchUnclean = "the step that fetches the dependencies did not end cleanly: "
 
 -- | Two findings of Maven's checkstyle plugin, which name a place in the
 -- two forms that a Java compiler does too.

@@ -211,7 +211,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
     let denied host = "1797968888.508 10.231.77.1 CONNECT " <> host <> ":443 200 TCP_DENIED 0 131 28 - bump " <> host <> "\n"
         failing suffix host = container suffix (proxyWrote "access.log" (denied host) (answer 1 cargoFetchFailed))
-        refusedIn host = "the dependencies could not be downloaded: error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`; the proxy refused " <> host
+        refusedIn host = "the step that fetches the dependencies did not end cleanly: error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`; the proxy refused " <> host
     (records, _) <- session dir [failing "-a1-fetch" "other.example.org", failing "-a2-fetch" "registry.example.org"] [planned "a1" Nothing, planned "a2" Nothing]
     map recordDetail records `shouldBe` map refusedIn ["other.example.org", "registry.example.org"]
 

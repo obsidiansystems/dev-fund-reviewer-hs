@@ -15,6 +15,8 @@ module Dfreview.Sandbox.Output.Needs
   , testsNeed
   , ownFailure
   , logNeed
+  , noLogin
+  , noNetwork
   , localnetNeeds
   ) where
 
@@ -208,12 +210,17 @@ noCredentials =
   , regex (secret <> ".{0,60}?\\b(?:" <> unset <> ")")
   , regexI "\\b(?:missing|no)\\s+(?:api[ _-]?key|credentials?|access token|auth(?:entication)? token)\\b"
   , regex "\\bNotPresent\\b|KeyError: '[A-Z][A-Z0-9]*_[A-Z0-9_]+'"
-  , regexI "could not read Username for|Permission denied \\(publickey\\)|\\bE401\\b|401 Unauthorized|authentication required"
+  , noLogin
   ]
   where
     variable = "\\b(?:environment variable|env var)s?\\b"
     secret = "(?<!ReferenceError: )(?<!NameError: name ')\\b[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|PASSWORD|MNEMONIC|CREDENTIALS?)\\b"
     unset = "not set|not defined|undefined|missing|required|must be set|is empty"
+
+-- | The words of a line that shows that a server wanted a login which the
+-- client did not have, as git, ssh, npm and Docker print them.
+noLogin :: Regex
+noLogin = regexI "could not read Username for|Permission denied \\(publickey\\)|\\bE401\\b|401 Unauthorized|authentication required"
 
 -- | The words of a line that shows that a Python module is not installed. The
 -- project can declare it in a place that "Dfreview.Sandbox.Plan.Python" does

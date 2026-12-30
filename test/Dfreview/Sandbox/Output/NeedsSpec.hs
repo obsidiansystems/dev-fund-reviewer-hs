@@ -5,7 +5,8 @@ module Dfreview.Sandbox.Output.NeedsSpec (spec) where
 
 import Data.Foldable (forM_)
 import Data.Text qualified as T
-import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, ownFailure, testsNeed, withNeeds)
+import Dfreview.Regex (matches)
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, noLogin, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Output.Reports.Common (ofOne)
 import Dfreview.Types.Sandbox (Network (..))
@@ -137,6 +138,11 @@ spec = do
       logNeed Localnet ("could not connect (LedgerSpec.scala:22)\n" <> again) `shouldBe` Nothing
       logNeed Localnet (again <> "\n" <> database) `shouldBe` Just Need{needWhat = "a running service", needLine = database}
       logNeed Localnet refused `shouldBe` Just Need{needWhat = "a running service", needLine = refused}
+
+  describe "noLogin" $
+    it "has the words of a server that wanted a login, and not those of a variable that is not set" $
+      map (matches noLogin) ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", "npm error code E401", "Error: CANTON_TOKEN is not set"]
+        `shouldBe` [True, True, False]
 
   describe "testsNeed" $ do
     it "reads what a failed cargo test wrote to stderr as a part of its one report" $ do
