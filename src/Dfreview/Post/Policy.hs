@@ -9,7 +9,8 @@
 -- people, and the comment links only what the second read confirmed, what
 -- the gates read, the pages the code checks name, the lines of the proposal
 -- on which the criteria start or an amount for the milestone stands, the
--- comments of the delivery report and the page of the review's own run.
+-- comments of the delivery report or, when there is none, those the grantee
+-- posted without a link or a picture, and the page of the review's own run.
 module Dfreview.Post.Policy
   ( -- * Tags
     maxTags
@@ -124,11 +125,12 @@ allowedTags tagging champions grantees = nubOrd [login | login <- map T.toLower 
 -- its links: the web addresses among the sources of the claims the second
 -- read confirmed, what the gates read, the pages the code checks name, the
 -- lines of the proposal on which the criteria start or an amount for the
--- milestone stands, the comments of the delivery report itself, and the page
+-- milestone stands, the comments of the delivery report itself or, when there
+-- is none, those the grantee posted without a link or a picture, and the page
 -- of the review's own run, whose artifacts keep the logs of the test host's
 -- runs that the sandbox job could fetch.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
-allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> sourceUrls <> reportUrls) <> ownRun)
+allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> sourceUrls <> commentUrls) <> ownRun)
   where
     checks = reviewChecks review
     context = checksContext checks
@@ -140,7 +142,7 @@ allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrl
           <> concatMap checkSources (checksChecks checks)
           <> concatMap (criterionSources spec) (specCriteria spec)
           <> maybe [] snd (amountNotice context)
-    reportUrls = map reportUrl (contextDelivery context <> contextLater context)
+    commentUrls = map reportUrl (contextDelivery context <> contextLater context) <> checksBareComments checks
     ownRun = maybeToList (runPage (startRun (reviewStart review)))
 
 -- | One problem for each address the comment would link, as GitHub reads
@@ -149,10 +151,10 @@ allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrl
 --
 -- The renderer writes a link only for a confirmed source, what a gate read,
 -- a page a code check names, a line of the proposal, a comment of the
--- delivery report or the review's own run and shows every other address as
--- code or as text that GitHub does not link, so this finds nothing unless the
--- renderer, or an escape in it, is wrong. It is the check that holds the
--- renderer to the rule; it rewrites nothing.
+-- grantee or the review's own run and shows every other address as code or as
+-- text that GitHub does not link, so this finds nothing unless the renderer,
+-- or an escape in it, is wrong. It is the check that holds the renderer to the
+-- rule; it rewrites nothing.
 linkProblems :: Set Text -> Text -> [Text]
 linkProblems allowed body =
   [ "line " <> T.pack (show (linkLine link)) <> " links " <> linkUrl link <> ", which is not a source the final check confirmed"

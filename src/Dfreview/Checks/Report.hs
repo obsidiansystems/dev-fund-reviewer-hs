@@ -15,6 +15,7 @@ module Dfreview.Checks.Report
   , unlinkedAuthors
   , unlinkedWords
   , unlinkedCommenters
+  , bareComments
   , laterComments
   , earlierComments
   , othersBefore
@@ -35,7 +36,7 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (images, inMarkdown, linkUrl, links, ownText, visible, withoutImages)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Text (code, cut, sentenceList)
+import Dfreview.Text (code, cut, onlyCommand, sentenceList)
 import Dfreview.Types.Milestone (ReportComment (..), reportAuthors)
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
@@ -144,9 +145,13 @@ readsAsReport = maybe False isReport . ownWithEvidence
 -- | The own words of a comment in Markdown, when they give a link or show a
 -- picture and it is not someone else's comment quoted.
 ownWithEvidence :: Text -> Maybe Text
-ownWithEvidence body = own <$ guard (not (quotesOther body) && any (isWeb . linkUrl) (links own <> images own))
+ownWithEvidence body = own <$ guard (not (quotesOther body) && givesEvidence own)
   where
     own = ownText body
+
+-- | Whether a text gives a link or shows a picture.
+givesEvidence :: Text -> Bool
+givesEvidence text = any (isWeb . linkUrl) (links text <> images text)
 
 -- | The grantee's comments whose text in Markdown passes the test, oldest
 -- first, and none of a bot.
@@ -231,6 +236,18 @@ unlinkedCommenters :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [Text]
 unlinkedCommenters isGrantee reports comments
   | null reports = reportAuthors (reverse (orShortComments (not . isGrantee) comments reports))
   | otherwise = []
+
+-- | The addresses of the grantee's comments with neither a link nor a
+-- picture, oldest first, while the review reads nothing as the delivery: one
+-- of them may be meant as the report. One that is only a command, such as the
+-- @/verify@ that started the review, is not. The given reports are those the
+-- review reads, as 'orShortComments' gives them.
+bareComments :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [Text]
+bareComments isGrantee reports comments
+  | null reports = map reportUrl (granteeComments bare isGrantee comments)
+  | otherwise = []
+  where
+    bare body = not (givesEvidence body || onlyCommand body)
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

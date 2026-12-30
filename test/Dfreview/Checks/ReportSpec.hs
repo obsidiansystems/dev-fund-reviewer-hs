@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, cutOthers, earlierComments, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors, unlinkedCommenters)
+import Dfreview.Checks.Report (bareComments, bodyIsReport, commentLooksLikeReport, cutOthers, earlierComments, laterComments, looksLikeReport, orShortComments, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors, unlinkedCommenters)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -259,6 +259,23 @@ spec = do
       let own = by 1 "acme" pulls
       commenters (orShortComments (== "acme") [own] []) [own, by 2 "bob" pulls] `shouldBe` []
       commenters [] [own] `shouldBe` []
+
+  describe "bareComments" $ do
+    let by ident author = comment ident author ("2026-01-0" <> T.pack (show ident) <> "T10:00:00Z")
+        done ident = by ident "Acme" "The scanner is on main."
+        pulls = by 3 "acme" "PRs: https://github.com/acme/sdk/pull/7"
+        bare = bareComments (`elem` ["acme", "acme-ci[bot]"])
+
+    it "gives the grantee's comments with neither a link nor a picture, not even in a quote, oldest first, and no command, no bot's and no other account's" $ do
+      let picture = by 4 "acme" "![result](https://github.com/user-attachments/assets/abc)"
+          quoting = by 5 "acme" "> See https://acme.example/run\n\nDone."
+          command = by 6 "acme" "/verify"
+          inHtml = by 10 "acme" "<p><a href=\"https://acme.example/run\">The run</a></p>"
+      bare [] [done 9, pulls, picture, quoting, command, inHtml, by 7 "acme-ci[bot]" "Built.", by 8 "bob" "When is it due?", done 2] `shouldBe` map commentUrl [done 2, done 9]
+      bare [] [pulls] `shouldBe` []
+
+    it "gives none when the review reads a delivery" $
+      bare (orShortComments (== "acme") [pulls] []) [pulls, done 9] `shouldBe` []
 
   describe "reportEditedAt" $ do
     it "takes the body's last edit as given, not the issue's last change, which any comment moves" $ do

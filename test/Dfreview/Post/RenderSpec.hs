@@ -127,6 +127,7 @@ checks state =
     { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextEarlier = [], contextOthers = [], contextTargets = []}
     , checksUnlinked = []
     , checksUnlinkedCommenters = []
+    , checksBareComments = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
@@ -323,7 +324,11 @@ spec = do
           renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = specification{specProposal = Just proposal}}}} (rechecked verdicts)
         -- a review that read no report, when these accounts outside the grant posted one, and its whole comment
         unreadReview accounts = (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport}
-        unread accounts = wholeComment (unreadReview accounts) (rechecked verdicts)
+        unread accounts = unreadWith accounts id
+        -- the same comment with this change to what the checks found
+        unreadWith accounts change =
+          let unreported = unreadReview accounts
+           in wholeComment unreported{reviewChecks = change (reviewChecks unreported)} (rechecked verdicts)
         -- what the section of the code checks says when no delivered repository was read
         noRepository =
           "The files, license, CI and settings were not checked, because no delivered repository was read. \
@@ -751,24 +756,35 @@ spec = do
       let championless reviewed = renderComment reviewed{reviewStart = start{startChampions = []}} (rechecked verdicts)
       championless (unreadReview ["outsider"])
         `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`. An entry in "
-      championless (unreadReview [])
+      championless (review Open verdicts){reviewChecks = (checks Open){checksUnlinkedCommenters = ["outsider"]}, reviewEvidence = Just noReport}
         `shouldSatisfy` T.isInfixOf " a listed reviewer can link its author to the grant and start the review with `/verify @login`.\n"
       championless (review Open verdicts)
         `shouldSatisfy` T.isInfixOf " A listed reviewer can continue the review without these with `/verify`.\n"
 
-    it "says that no report was found, how a listed reviewer has a shorter comment read, and names no account, when nobody posted one or a comment with a link" $ do
+    it "says that no report was found, and neither names an account nor how to link one, when nobody posted one or a comment with a link" $ do
       unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
       unread []
-        `shouldSatisfy` T.isInfixOf
-          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. When a comment with a link or a picture is the delivery, \
-          \a listed reviewer or the milestone's champion can link its author to the grant and start the review with `/verify @login`.\n"
+        `shouldSatisfy` T.isInfixOf "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
       checkPublish 12 [] (unread []) Nothing `shouldBe` []
 
+    it "counts the grantee's comments without a link or a picture and links the last when nobody posted a report, and not beside a report by an account not linked to the grant" $ do
+      let posted reporters bare = unreadWith reporters (\found -> found{checksBareComments = bare})
+          address = "https://github.com/acme/fund/issues/12#issuecomment-7"
+          newer = "https://github.com/acme/fund/issues/12#issuecomment-9"
+      posted [] [address]
+        `shouldSatisfy` T.isInfixOf " no evidence to check yet. The grantee posted [1 comment](<https://github.com/acme/fund/issues/12#issuecomment-7>) without a link or a picture, which the review did not read as a report.\n"
+      posted [] [address, newer]
+        `shouldSatisfy` T.isInfixOf " The grantee posted [2 comments](<https://github.com/acme/fund/issues/12#issuecomment-9>) without a link or a picture, which "
+      let bared = unreadReview []
+          posting = bared{reviewChecks = (reviewChecks bared){checksBareComments = [address, newer]}}
+      linkProblems (allowedLinks posting (rechecked verdicts)) (posted [] [address, newer]) `shouldBe` []
+      posted ["outsider"] [address] `shouldBe` unread ["outsider"]
+      unreadWith [] (\found -> found{checksBareComments = [address], checksUnlinkedCommenters = ["outsider"]})
+        `shouldSatisfy` T.isInfixOf " which the review did not read as a report. The review did not read what `outsider` posted "
+
     it "names the accounts not linked to the grant whose comments with a link it did not read, five at most and how many more, with no mention, and none beside a report by such an account" $ do
-      let commented reporters accounts =
-            let unreported = unreadReview reporters
-             in wholeComment unreported{reviewChecks = (reviewChecks unreported){checksUnlinkedCommenters = accounts}} (rechecked verdicts)
+      let commented reporters accounts = unreadWith reporters (\found -> found{checksUnlinkedCommenters = accounts})
       commented [] ["outsider"]
         `shouldSatisfy` T.isInfixOf
           "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet. \
@@ -786,13 +802,11 @@ spec = do
           commented accounts = renderComment unreported{reviewStart = start{startReviewers = ["listed"]}, reviewChecks = (reviewChecks unreported){checksUnlinkedCommenters = accounts}} (rechecked verdicts)
           linking = " and start the review with `/verify @login`."
           named accounts =
-            linking
-              <> " That command links no listed reviewer and no champion. When the delivery is what "
+            " The command `/verify @login` links no listed reviewer and no champion to the grant. When the delivery is what "
               <> accounts
-              <> " posted with a link or a picture, Foundation staff name the account for this grant in `.github/dev-fund-reviewer/grantees.yml` first, under the grant's merged proposal, which this issue has to name.\n"
-      commented ["listed"] `shouldSatisfy` T.isInfixOf (named "`listed`")
-      commented ["listed"] `shouldSatisfy` T.isInfixOf "there is no evidence to check yet. When a comment with a link or a picture is the delivery, "
-      commented ["listed", "outsider", "champ-one"] `shouldSatisfy` T.isInfixOf (named "`listed` and `champ-one`")
+              <> " posted with a link or a picture, Foundation staff name the account for this grant in `.github/dev-fund-reviewer/grantees.yml` first, under the grant's merged proposal, which this issue has to name. After that, a listed reviewer or the milestone's champion can start the review with `/verify`.\n"
+      commented ["listed"] `shouldSatisfy` T.isInfixOf ("there is no evidence to check yet." <> named "`listed`")
+      commented ["listed", "outsider", "champ-one"] `shouldSatisfy` T.isInfixOf (linking <> named "`listed` and `champ-one`")
       commented ["listed", "outsider"] `shouldSatisfy` T.isInfixOf " what `outsider` posted with a link or a picture, because this account is not linked to the grant. "
       commented ["outsider"] `shouldSatisfy` T.isInfixOf (linking <> "\n")
       checkPublish 12 [] (withState (emptyState 12) (commented ["listed", "champ-one"])) Nothing `shouldBe` []

@@ -20,7 +20,6 @@ module Dfreview.Gates.Champion
   , stayMoves
   , championSettings
   , commentSigns
-  , onlyCommand
   , championGate
   ) where
 
@@ -33,7 +32,7 @@ import Dfreview.Board (BoardRead, BoardView (..), StatusChange (..))
 import Dfreview.Champion (isChampion)
 import Dfreview.Gates.Config (GateEntry (..), entryKeys, knownGateTitle, textAt, textListAt)
 import Dfreview.GitHub (Comment (..), isBotLogin)
-import Dfreview.Text (day, sentenceList)
+import Dfreview.Text (day, onlyCommand, sentenceList)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownGate)
 
 -- | The gate's settings, from its entry in the gate list.
@@ -83,15 +82,6 @@ commentSigns comments =
   , not (isBotLogin (commentAuthor comment))
   , not (onlyCommand (commentBody comment))
   ]
-
--- | Whether a comment is only a command, such as @/vote@ or
--- @/verify \@login@: a word that starts with a slash, and after it nothing
--- but logins. A @/wrong@ mark says more, since it names a line of the bot's
--- report.
-onlyCommand :: Text -> Bool
-onlyCommand body = case T.words body of
-  command : names -> "/" `T.isPrefixOf` command && all ("@" `T.isPrefixOf`) names
-  [] -> False
 
 -- | The gate's result for the facts, under the title the gate list gives
 -- it. Settings that cannot be read make the gate unknown.

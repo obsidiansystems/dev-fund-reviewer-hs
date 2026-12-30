@@ -24,6 +24,7 @@ module Dfreview.Text
   , upTo
   , more
   , mentioned
+  , onlyCommand
   , failureLine
   , isHex
   , showText
@@ -171,6 +172,15 @@ more n = T.pack (show n) <> " more"
 -- | Names as one sentence lists them: the first eight, and how many more.
 mentioned :: [Text] -> Text
 mentioned = upTo 8 more
+
+-- | Whether a comment is only a command, such as @/vote@ or
+-- @/verify \@login@: a word that starts with a slash, and after it nothing
+-- but logins. A @/wrong@ mark says more, since it names a line of the bot's
+-- report.
+onlyCommand :: Text -> Bool
+onlyCommand body = case T.words body of
+  command : names -> "/" `T.isPrefixOf` command && all ("@" `T.isPrefixOf`) names
+  [] -> False
 
 -- | The first line of what a failure shows. The HTTP client shows the
 -- request before the reason, over many lines, so of a request that failed

@@ -3,8 +3,8 @@
 -- add, what the report need not add, why the review stopped or went on, and
 -- how to start it again by editing the report, within the daily run limit.
 -- A review that read no report names the accounts not linked to the grant
--- that posted one or, if none did, a comment with a link or a picture, and
--- says how each gets linked.
+-- that posted one or, if none did, a comment with a link or a picture, says
+-- how each gets linked, and counts the grantee's comments with neither.
 module Dfreview.Post.Render.Evidence
   ( evidenceSection
   , evidenceState
@@ -18,7 +18,7 @@ module Dfreview.Post.Render.Evidence
   ) where
 
 import Data.Containers.ListUtils (nubOrdOn)
-import Data.List (partition)
+import Data.List (partition, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -30,7 +30,7 @@ import Dfreview.Post.Input (ReviewData (..), assessmentOf, reviewSpec)
 import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
+import Dfreview.Post.Render.Sources (numberedSources, sourceWords, sourcesEnd)
 import Dfreview.Text (code, more, plural, sentenceList, upTo)
 import Dfreview.Trigger.Status (granteesList, unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
@@ -101,18 +101,16 @@ leftToReview review evidence
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
 -- line, with who can link it and how; else that the issue holds no report,
--- whose comments with a link or a picture the review did not read, and how
--- such a comment is read in its place, also one by a listed reviewer or a
--- champion.
+-- how many comments of the grantee's have no link and no picture, whose
+-- comments with one the review did not read, and how such a comment is read
+-- in its place, also one by a listed reviewer or a champion.
 noReportLines :: ReviewData -> [Text]
 noReportLines review = case checksUnlinked checks of
   [] ->
     [ noReportFound
-        <> commentersWords commenters
-        <> " When a comment with a link or a picture is the delivery, a "
-        <> linker
-        <> " can link its author to the grant and start the review with `/verify @login`."
-        <> reviewersWords reviewers
+        <> bareWords (checksBareComments checks)
+        <> commentersWords linker commenters
+        <> reviewersWords linker reviewers
     ]
   unlinked -> map (`unlinkedLine` Just linker) unlinked
   where
@@ -123,11 +121,23 @@ noReportLines review = case checksUnlinked checks of
     (reviewers, commenters) = partition reviews (checksUnlinkedCommenters checks)
     reviews login = isChampion champions login || login `elem` startReviewers start
 
+-- | How many comments the grantee posted without a link or a picture, with a
+-- link to the last of them, as a sentence after another; nothing when there
+-- are none.
+bareWords :: [Text] -> Text
+bareWords comments = case unsnoc comments of
+  Nothing -> ""
+  Just (_, newest) ->
+    " The grantee posted "
+      <> sourceWords [(plural (length comments) "comment", Just newest)]
+      <> " without a link or a picture, which the review did not read as a report."
+
 -- | That the review did not read what these accounts not linked to the grant
--- posted with a link or a picture, as a sentence after another; nothing when
--- there are none. At most five are named, the last that commented.
-commentersWords :: [Text] -> Text
-commentersWords accounts = case accounts of
+-- posted with a link or a picture, and who can link one that delivered, as
+-- sentences after another; nothing when there are none. At most five are
+-- named, the last that commented.
+commentersWords :: Text -> [Text] -> Text
+commentersWords linker accounts = case accounts of
   [] -> ""
   [_] -> notRead "this account is"
   _ -> notRead "these accounts are"
@@ -137,7 +147,9 @@ commentersWords accounts = case accounts of
         <> postedWords accounts
         <> ", because "
         <> who
-        <> " not linked to the grant."
+        <> " not linked to the grant. When a comment with a link or a picture is the delivery, a "
+        <> linker
+        <> " can link its author to the grant and start the review with `/verify @login`."
 
 -- | What these accounts posted with a link or a picture, with at most five
 -- of them named.
@@ -146,17 +158,20 @@ postedWords accounts = upTo 5 more (map code accounts) <> " posted with a link o
 
 -- | That @/verify \@login@ links none of these listed reviewers and
 -- champions, who posted a comment with a link or a picture too, and how the
--- account of one who delivered is linked, as sentences after another; nothing
--- when there are none. At most five are named, the last that commented.
-reviewersWords :: [Text] -> Text
-reviewersWords accounts
+-- account of one who delivered is linked and who then starts the review, as
+-- sentences after another; nothing when there are none. At most five are
+-- named, the last that commented.
+reviewersWords :: Text -> [Text] -> Text
+reviewersWords linker accounts
   | null accounts = ""
   | otherwise =
-      " That command links no listed reviewer and no champion. When the delivery is what "
+      " The command `/verify @login` links no listed reviewer and no champion to the grant. When the delivery is what "
         <> postedWords accounts
         <> ", Foundation staff name the account for this grant in "
         <> granteesList
-        <> " first, under the grant's merged proposal, which this issue has to name."
+        <> " first, under the grant's merged proposal, which this issue has to name. After that, a "
+        <> linker
+        <> " can start the review with `/verify`."
 
 -- | One line per missing item, with what the grantee is asked to add, and
 -- under EC-G2 the criteria that have no evidence.

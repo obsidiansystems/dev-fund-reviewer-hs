@@ -86,6 +86,10 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
   -- grant that posted a comment with a link or a picture, the newest comment
   -- first. The review reads none of it, and names them only when
   -- 'checksUnlinked' is empty.
+  , checksBareComments :: [Text]
+  -- ^ With nothing read as the delivery, the addresses of the grantee's
+  -- comments with neither a link nor a picture. The review reads none of
+  -- them, and gives their number only when 'checksUnlinked' is empty.
   , checksChecklist :: Checklist
   -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   , checksChecks :: [Check]
@@ -103,13 +107,14 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
 instance ToJSON StaticAnalysisArtifact where toJSON = genericToJSON (recordOptions "checks")
 
 -- | A file written by an older build, which the eval may read from a past
--- run folder, has no @unlinked@, @unlinkedCommenters@ or @unread@; it reads
--- as one with none.
+-- run folder, has no @unlinked@, @unlinkedCommenters@, @bareComments@ or
+-- @unread@; it reads as one with none.
 instance FromJSON StaticAnalysisArtifact where
   parseJSON =
     genericParseJSON (recordOptions "checks")
       . emptyWhenMissing "unlinked"
       . emptyWhenMissing "unlinkedCommenters"
+      . emptyWhenMissing "bareComments"
       . emptyWhenMissing "unread"
 
 -- | A delivered repository whose code the checks could not read, and why.
