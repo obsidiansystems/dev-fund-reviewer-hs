@@ -14,8 +14,8 @@ import Data.List (find)
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
-import Dfreview.Config (ThirdParties (..))
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, sameRepo)
+import Dfreview.Config (ThirdParties (..), fundRepo)
 import Dfreview.Sandbox.Output.Counts (clean)
 import Dfreview.Text (cutMiddle)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), TestCounts (..), checkWithId, countedTests, statusWords)
@@ -235,10 +235,11 @@ linkTrust sources facts check = case classifyLink cited of
       trust <- page
       if trust == Independent then knownNow repo else pure trust
     -- a known third party's repository; the team can write in an account
-    -- that holds delivered code
+    -- that holds delivered code, and writes the amendments that the Fund merges
     known repo =
       owner `elem` thirdPartyOwners parties
         && owner `notElem` map repoOwner (contextRepos (factsContext facts))
+        && not (sameRepo repo fundRepo)
       where
         owner = repoOwner repo
     knownNow repo = do

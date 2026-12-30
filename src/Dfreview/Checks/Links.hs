@@ -7,18 +7,20 @@
 -- report cites it. Links past the read limit, and links left when the time
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked, except for
--- its comments: the others point at the issue and the proposal, not at
--- evidence. Files attached to the report on GitHub are not opened, and one
--- check tells their lines. A picture or a recording that the report embeds
--- from elsewhere is opened like a link, unless it is a badge. A link that
--- names a version of a package on its registry is left to the check of
--- claimed versions. The check of a deployment whose page opens says that the
--- review did not try it out, and that of a recording or a picture that it did
--- not look at what it shows.
+-- its comments and the pull request that the report calls its amendment: the
+-- others point at the issue, the proposal or related work, not at evidence.
+-- Files attached to the report on GitHub are not opened, and one check tells
+-- their lines. A picture or a recording that the report embeds from elsewhere
+-- is opened like a link, unless it is a badge. A link that names a version of
+-- a package on its registry is left to the check of claimed versions. The
+-- check of a deployment whose page opens says that the review did not try it
+-- out, and that of a recording or a picture that it did not look at what it
+-- shows.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
   , reportLinks
+  , amendsProposal
   , untilDeadline
   , webFindings
   , notCheckedDetail
@@ -44,8 +46,10 @@ import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
 import Dfreview.Checks.Input (CheckInput (..), packageHistory, reportText)
 import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
 import Dfreview.Checks.Refs (refNames)
+import Dfreview.Checks.Repos (isCodeLink)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
+import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
@@ -59,9 +63,9 @@ import Dfreview.Page (openPage)
 import Dfreview.Regex (Regex, allMatches, matches, regexI)
 import Dfreview.Spec.Notes (linesText)
 import Dfreview.Text (day, linesOf, plural, wasWere)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), linkOpens, reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
+import Dfreview.Types.Milestone (Context (..), Proposal (..), ReportComment (..), Spec (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles, workspaceRead)
 import GHC.Clock (getMonotonicTime)
 
@@ -119,16 +123,15 @@ linkChecks input = do
   (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
   pure (map (notTried deployed) (concat checks) <> notChecked input (length leftOut) (length late) <> attachedNote input)
 
--- | The check of a link, given the addresses that the report calls live,
--- deployed, hosted, a demo or a public deployment, each as 'normaliseUrl'
--- gives it. Where the page of one opens, the check says that the review did
--- not try it out. That of a recording ('videoPattern') or a picture
--- ('pictureFile') keeps its words and adds that the review did not look at
--- what it shows.
+-- | The check of a link, given the addresses that the report calls the
+-- deployment ('deploymentLinks'), each as 'normaliseUrl' gives it. Where the
+-- page of one opens, the check says that the review did not try it out. That
+-- of a recording ('videoPattern') or a picture ('pictureFile') keeps its
+-- words and adds that the review did not look at what it shows.
 notTried :: [Text] -> Check -> Check
 notTried deployed c
   | checkStatus c /= Pass = c
-  | normaliseUrl url `elem` deployed =
+  | checkDetail c == linkOpens && normaliseUrl url `elem` deployed =
       c{checkDetail = "the page opens, but the review did not try out what runs there"}
   | matches videoPattern url || matches pictureFile url =
       c{checkDetail = checkDetail c <> ", but the review did not look at what it shows"}
@@ -152,7 +155,7 @@ untilDeadline clock deadline act = fmap partitionEithers . mapM beforeDeadline
 -- | The checks of one link of the report.
 linkCheck :: CheckInput -> Cited -> IO [Check]
 linkCheck input cited
-  | fundPage kind = pure []
+  | fundPage kind && not (amendsProposal (specProposal (contextSpec (inputContext input))) cited) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
       LinkBlob repo ref path -> fileCheck input cited False Place{placeRepo = repo, placeRef = ref, placePath = path}
@@ -165,7 +168,9 @@ linkCheck input cited
       LinkIssueComment repo ident -> commentCheck input link repo ident
       LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
       LinkCompare repo _ -> pageCheck input link repo
-      LinkPage repo -> pageCheck input link repo
+      LinkPage repo
+        | isCodeLink (linkUrl link) -> pageCheck input link repo
+        | otherwise -> map (noFinding walled) <$> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
@@ -173,6 +178,7 @@ linkCheck input cited
   where
     link = citedLink cited
     kind = classifyLink (linkUrl link)
+    walled = finding input link Unverified "the page did not open without a sign-in" (Just SignIn)
 
 -- | Whether an address is a page of the Fund's repository that is no
 -- evidence, such as the issue or the proposal. A comment there can be
@@ -181,6 +187,24 @@ fundPage :: LinkKind -> Bool
 fundPage = \case
   LinkIssueComment _ _ -> False
   kind -> maybe False (sameRepo fundRepo) (linkRepo kind)
+
+-- | Whether the report calls a link an amendment to this proposal: a pull
+-- request of the Fund, not the proposal's own, in a sentence that speaks of
+-- an amendment.
+amendsProposal :: Maybe Proposal -> Cited -> Bool
+amendsProposal proposal cited = case kind of
+  LinkPull repo number ->
+    sameRepo repo fundRepo
+      && Just number /= (proposalPr <$> proposal)
+      && any amending (splitSentences (citedText cited))
+  _ -> False
+  where
+    kind = classifyLink (linkUrl (citedLink cited))
+    amending sentence = matches amendmentWord sentence && kind `elem` map (classifyLink . linkUrl) (links sentence)
+
+-- | The word for an amendment, as in "the amended scope".
+amendmentWord :: Regex
+amendmentWord = regexI "\\bamend\\w*"
 
 -- | Where a file or folder is: its repository, the branch, tag or commit,
 -- and its path there, which is empty for the whole repository.
@@ -299,17 +323,23 @@ pullCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
 pullCheck input cited repo number = do
   answer <- getPull (inputGitHub input) repo number
   case answer of
-    Left err -> map noFinding <$> notGiven input link repo err
+    Left err -> map (noFinding (unread input link (describeError GhNotFound))) <$> notGiven input link repo err
     Right Pull{pullState = state, pullClosedAt = closedAt} ->
       pure [judged (if openAtCutoff input closedAt then PullOpen else state) closedAt]
   where
     link = citedLink cited
     posted = citedAt cited
-    -- a missing one is no finding, as GitHub answers so for an issue's number too
-    noFinding c = if checkCode c == Just Absent then unread input link (describeError GhNotFound) else c
     judged state closedAt =
       let (status, detail) = pullVerdict posted (citedText cited) state closedAt
        in finding input link status detail (pullCode posted state closedAt)
+
+-- | The first check in place of one that finds a page missing, and any other
+-- check as it is. GitHub answers so for an issue's number as that of a pull
+-- request too, and for a page that opens only after a sign-in.
+noFinding :: Check -> Check -> Check
+noFinding instead c
+  | checkCode c == Just Absent = instead
+  | otherwise = c
 
 -- | Whether an issue or a pull request that was closed at this time was
 -- still open at the cutoff of a measurement.
@@ -424,7 +454,7 @@ existsCheck input link kind path = do
 -- ones given when it does not, or when the link's ref is no commit there.
 opened :: CheckInput -> Link -> IO [Check] -> Either GhError Bool -> IO [Check]
 opened input link missing = \case
-  Right True -> pure [finding input link Pass "link opens" Nothing]
+  Right True -> pure [finding input link Pass linkOpens Nothing]
   Right False -> missing
   Left err
     | noSuchRef err -> missing
@@ -497,16 +527,19 @@ webFindings input link answer =
     Left why -> [unread input link why]
     Right response -> map (answeredAt (responseUrl response)) $ case responseStatus response of
       status
-        | status >= 200 && status < 300 -> [finding input link Pass "link opens" Nothing]
+        | status >= 200 && status < 300 -> [finding input link Pass linkOpens Nothing]
         | status == 401 ->
             [finding input link Unverified "the page asks for a sign-in" (Just SignIn)]
         | status == 403 ->
             [unread input link "the page refused the read (403); a browser may still open it"]
-        | status == 404 || status == 410 ->
-            [finding input link Fail "The delivery report cites it, but the page is gone." (Just Absent)]
+        | status == 404 -> [missing "was not found (404); it may be deleted or need a sign-in"]
+        | status == 405 ->
+            [finding input link Pass "the address answers, and takes another kind of request (405)" Nothing]
+        | status == 410 -> [missing "is gone"]
         | otherwise ->
             [finding input link Unverified ("the page answered " <> T.pack (show status)) Nothing]
   where
+    missing why = finding input link Fail ("The delivery report cites it, but the page " <> why <> ".") (Just Absent)
     -- a reader sees the page at the address that answered, after redirects
     answeredAt answered c = c{checkUrl = Just answered}
 

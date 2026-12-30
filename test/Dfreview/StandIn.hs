@@ -8,6 +8,7 @@ module Dfreview.StandIn
   , recordedAnswer
   , answeringAfter
   , answeringPages
+  , pagesFrom
   , unreadable
   , errorStarting
   , asking
@@ -23,6 +24,7 @@ module Dfreview.StandIn
   , issueComment
   , stateComment
   , issueAddress
+  , pullAddress
   , issuesPath
   , commentAddress
   ) where
@@ -45,6 +47,7 @@ import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub (..))
 import Dfreview.Http (Http (..))
 import Dfreview.State (withState)
+import Dfreview.Text (showText)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
@@ -86,6 +89,14 @@ answeringPages page = replying $ \_ call ->
    in reply (foldMap linkTo next) (200, entries)
   where
     linkTo path = "Link: <https://api.github.com" <> TE.encodeUtf8 path <> ">; rel=\"next\"\r\n"
+
+-- | These answers as the pages of a list whose first page has this path, for
+-- 'answeringPages'.
+pagesFrom :: Text -> [Value] -> Call -> (Value, Maybe Text)
+pagesFrom first answers call = fromMaybe (Null, Nothing) (lookup (callPath call) pages)
+  where
+    pages = zip paths (zip answers (map Just (drop 1 paths) <> [Nothing]))
+    paths = take (length answers) (first : [first <> "&page=" <> showText page | page <- [2 :: Int ..]])
 
 -- | A client that answers each request with the bytes the function gives for
 -- the requests before it and the request.
@@ -255,7 +266,7 @@ proposalPull number given =
     , "created_at" .= ("2026-10-28T00:00:00Z" :: Text)
     , "head" .= object ["sha" .= ("abc123" :: Text)]
     , "base" .= object ["ref" .= ("main" :: Text)]
-    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/pull/" <> T.pack (show number))
+    , "html_url" .= pullAddress number
     ]
       <> given
 
@@ -281,6 +292,10 @@ stateComment time ident state =
 -- | The address of an issue of the Fund's repository.
 issueAddress :: Int -> Text
 issueAddress number = "https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)
+
+-- | The address of a pull request of the Fund's repository.
+pullAddress :: Int -> Text
+pullAddress number = "https://github.com/canton-foundation/canton-dev-fund/pull/" <> T.pack (show number)
 
 -- | The address of a comment, by its id, on an issue of the Fund's
 -- repository.

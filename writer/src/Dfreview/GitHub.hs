@@ -288,11 +288,12 @@ ghGetAll gh maxPages path = go 1 []
               | length entries < 100 -> pure (Right (acc <> entries))
               | otherwise -> go (page + 1) (acc <> entries)
 
--- | A list that GitHub pages by a cursor, such as its record of pushes: its
--- pages from the first to the one on which the function finds what the
--- caller needs, or to the last, and at most this many of them.
-ghGetUntil :: FromJSON a => GitHub -> Int -> ([a] -> Bool) -> Text -> IO (Either GhError [a])
-ghGetUntil gh maxPages enough = go 1 []
+-- | What GitHub gives in pages, each with the address of the next one, such
+-- as its record of pushes or a commit's check runs: the pages together, from
+-- the first to the one on which the function finds what the caller needs, or
+-- to the last, and at most this many of them.
+ghGetUntil :: (FromJSON a, Monoid a) => GitHub -> Int -> (a -> Bool) -> Text -> IO (Either GhError a)
+ghGetUntil gh maxPages enough = go 1 mempty
   where
     go page acc path = do
       answer <- answerTo gh readWaits "GET" path Nothing

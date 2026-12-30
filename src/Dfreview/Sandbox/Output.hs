@@ -1,6 +1,6 @@
--- | What one run's output means: the counts of its test runner, the failed
--- test or the one line of a failed log worth quoting, and the status the
--- run's two phases give.
+-- | What one run's output means: the counts of its test runner, the first
+-- failed tests or the one line of a failed log worth quoting, and the status
+-- the run's two phases give.
 --
 -- The rule for the status is this. A run fails when the log shows that the
 -- delivered code itself is at fault: its tests failed, or it did not
@@ -8,12 +8,14 @@
 -- the cause cannot be told: a download that failed, a time or a memory
 -- limit, a full disk or @\/tmp@, a tool, a toolchain version or a C library
 -- the image lacks, a DAR the repository does not hold or that was not
--- downloaded, a Canton sandbox of the run's own that did not start or stopped
--- answering, or a node, a fresh ledger, Docker, a browser, credentials, the
--- network or another service that the run or each of its failed tests needed
--- ("Dfreview.Sandbox.Output.Needs"). So is a run that ended well when Cargo
--- left a published crate out of its build, or when no script ran on its
--- sandbox. What the review could not run is never held against the delivery.
+-- downloaded, a package that TypeScript did not find, a Canton sandbox of the
+-- run's own that did not start or stopped answering, or a node, a fresh
+-- ledger, Docker, a browser, credentials, a Python module, the network or
+-- another service that the run or each of its failed tests needed
+-- ("Dfreview.Sandbox.Output.Needs"). So is a run that ended
+-- well when Cargo left a published crate out of its build, or when no script
+-- ran on its sandbox. What the review could not run is never held against the
+-- delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -38,11 +40,12 @@ import Dfreview.Regex (Regex, allCaptures, capture, captures, matches, regex, re
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, counting, countsOf, ownBuild, packagesFailedWhole, runnerPrefix)
 import Dfreview.Sandbox.Output.Counts.Go (startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (emptyCounts)
-import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
+import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, noLogin, noNetwork, ownFailures, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Sandbox.Plan.DamlPackages (fetchWords, remoteWords)
 import Dfreview.Sandbox.Plan.DamlScript (sandboxNotStarted, sandboxStarted)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
+import Dfreview.Sandbox.Plan.Node (neitherScript)
 import Dfreview.Sandbox.Plan.Packages (probeCrate)
 import Dfreview.Text (cut, cutMiddle, linesOf, more, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -69,19 +72,23 @@ data PhaseOutcome = PhaseOutcome
   deriving stock (Eq, Show)
 
 -- | The lines a run's harness printed, docker's hint to its help, npm's
--- pointer to its own log, those of 'mavenPointer', Cabal's heading with the
--- number of the error that stands below it, and the two lines that damlc prints
--- before a package's tests when there is no network. None counts as a failure.
+-- pointer to its own log, sbt's to its own and its question what to do next,
+-- those of 'mavenPointer', Cabal's heading with the number of the error that
+-- stands below it, the two lines that damlc prints before a package's tests
+-- when there is no network, and those of 'callStack'. None counts as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
     || T.isInfixOf "'docker run --help'" line
     || T.isPrefixOf "npm error A complete log of this run" line
+    || T.isInfixOf "Use 'last' for the full log" line
+    || T.isInfixOf "(r)etry, (q)uit, (l)ast, or (i)gnore?" line
     || T.isPrefixOf "Error: [Cabal-" line
     || T.isInfixOf "[test ScriptService]" line
     || T.isInfixOf "Failed to find a usable hardware address" line
     || matches mavenPointer line
+    || matches callStack line
     || T.all isSpace line
 
 -- | A line that Maven prints after its errors to say where to read more or
@@ -91,6 +98,11 @@ mavenPointer =
   regex
     "^\\[ERROR\\]\\s*(?:$|(?:-> )?\\[Help \\d+\\]|mvn .* -rf \
     \|(?:See|To see|Please refer to|Re-run Maven|For more information|After correcting the problems,) )"
+
+-- | A line of the call stack that a Haskell program, such as damlc, prints
+-- below the words of its error.
+callStack :: Regex
+callStack = regex "^(?:(?:CallStack \\(from HasCallStack\\)|HasCallStack backtrace):|\\s+\\S+, called at )"
 
 -- | A failed log's 'errorLine', as a run's reason quotes it.
 failLine :: Text -> Text
@@ -102,12 +114,12 @@ dockerError :: Text -> Text
 dockerError = T.takeEnd 300 . errorLine
 
 -- | The one line of a failed log most worth quoting, from the main command's
--- own output: the last that speaks of an error, else the one that says what
--- is missing, when only indented hints follow it, else the last of all. A
--- runner's own summary says only that something failed, so the line naming
--- the failed test or the compile error is preferred over it.
+-- own output: the last that speaks of an error and is no 'warning', else the
+-- one that says what is missing, when only indented hints follow it, else the
+-- last of all. A runner's own summary says only that something failed, so the
+-- line naming the failed test or the compile error is preferred over it.
 errorLine :: Text -> Text
-errorLine logText = fromMaybe "no output" (find (matches errorWord) fromLast <|> missing <|> listToMaybe fromLast)
+errorLine logText = fromMaybe "no output" (firstError [errorWord] fromLast <|> missing <|> listToMaybe fromLast)
   where
     missing = mfilter (matches missingThing) (find (\line -> T.stripStart line == line) fromLast)
     fromLast = reverse [line | line <- linesOf logText, not (noise line), not (matches summaryLine (T.stripStart line))]
@@ -241,6 +253,20 @@ otherGhc = firstError patterns . linesOf
 cLibraryMissing :: Text -> Maybe Text
 cLibraryMissing = firstError [regex "^\\* Missing \\(or bad\\) C librar", regex "\\(conflict: pkg-config package "] . linesOf
 
+-- | A line that says TypeScript did not find a package or its types. The other
+-- errors of the same build can follow from that, and the package can be missing
+-- because the review installs what one folder of the project asks for, and not
+-- what the folder above it does. A file of the project's own that is not there
+-- is no package.
+packageMissing :: Text -> Maybe Text
+packageMissing = firstError patterns . linesOf
+  where
+    patterns =
+      [ regex "\\berror TS2307: Cannot find module '(?![./~#]|@/)"
+      , regex "\\berror TS2688: Cannot find type definition file for '(?![./])"
+      , regex "\\berror TS\\d+: .*Do you need to install type definitions for "
+      ]
+
 -- | The DAR a Daml package is built against that is not there. A project
 -- often fetches such files with a step of its own, which the review does
 -- not run, so the delivery is not at fault for the failed build.
@@ -257,7 +283,11 @@ notInstalled = regex "DAR_NOT_INSTALLED: (\\S+) is not installed"
 -- | The DAR from outside the delivered repository at which a fetch ended: the
 -- last one that dpm names after the last package that it was done with.
 unfetchedDar :: Text -> Maybe Text
-unfetchedDar = listToMaybe . reverse . concat . allCaptures dpmDar . snd . T.breakOnEnd "No opt-in components to install"
+unfetchedDar = lastCapture dpmDar . snd . T.breakOnEnd "No opt-in components to install"
+
+-- | The group of a pattern that has one, in the last match.
+lastCapture :: Regex -> Text -> Maybe Text
+lastCapture r = listToMaybe . reverse . concat . allCaptures r
 
 -- | How @dpm install package@ names a DAR that it downloads: before the
 -- download or, when the DAR is an asset of a release, in its error.
@@ -365,9 +395,12 @@ classify network fetch test = case test of
   Nothing
     -- phase 1 worked and the plan has no phase 2; a host refused along the
     -- way did not stop it
-    | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
-        (Pass, "the project has no build or test command that the review runs")
+    | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) -> (Pass, nothingRan)
     | otherwise -> fetchFailed fetch
+    where
+      nothingRan
+        | neitherScript `T.isInfixOf` phaseLog fetch = "the project's " <> neitherScript <> ", so only its dependencies were installed"
+        | otherwise = "the project has no build or test command that the review runs"
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result
     | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result
@@ -389,7 +422,7 @@ classify network fetch test = case test of
         | Just result <- memoryOrCompiler "the run" compileError unclean = result
         | sandboxNotStarted `T.isInfixOf` uncleanLog =
             (Unverified, "the Canton sandbox that the review starts for the scripts did not start in time, so none of them ran")
-        | Just need <- logNeed network uncleanLog = (Unverified, "the run needs " <> notProvided uncleanLog need)
+        | Just need <- logNeed network uncleanLog = (Unverified, step <> " needs " <> notProvided uncleanLog need)
         | otherwise = (Unverified, step <> " did not end cleanly: " <> failLine uncleanLog)
       counted = counting (phaseLog outcome)
       counts = countsOf counted
@@ -405,7 +438,16 @@ classify network fetch test = case test of
           | Just result <- buildStopped outcome -> result
           | Just named <- stopped -> (Unverified, testsNeedWords <> lacking logText need <> named <> memoryKill)
           | otherwise -> (Unverified, testsNeedWords <> notProvided logText need <> memoryKill)
-      failure = maybe (failLine logText) quoted (ownFailure reports)
+      -- the first three tests that failed for a reason of their own, one that
+      -- failed again with the same error named once, and how many more failed,
+      -- else the log's error. The log of a go test without -v names more tests
+      -- than are counted, since each package counts as one there
+      failure = case splitAt 3 (nubOrd own) of
+        ([], _) -> failLine logText
+        (named, others) ->
+          let left = length others + max 0 (failedTests - length packages - length own)
+           in T.intercalate "; " (named <> ["and " <> more left | left > 0])
+      own = map (cut 150) (ownFailures reports)
       failedWhole = fromMaybe "" (naming "each package that failed with no failed test counts as one")
       stopped = naming (stoppedWords (length packages) logText (map fst reports))
       -- the go packages that failed with no failed test, if there are any,
@@ -488,11 +530,15 @@ notStarted exit startedAt logText = do
 -- the delivered code did not compile, since Maven, Gradle and sbt compile
 -- it while they fetch, and only once they have what it needs: a host the
 -- proxy refused does not excuse a compiler's error, though the words name
--- it too. No other plan compiles the delivered code there, so no other
--- compiler's error is read. A DAR that dpm could not fetch is named before
+-- it too. No other plan compiles the delivered code there, so of the other
+-- compilers' errors only 'packageMissing' is read, before those, and it fails
+-- no run. A DAR that dpm could not fetch is named before
 -- dpm's error, which may name its repository alone and gives the cause at its
 -- end. A refused host is the cause only when the log shows no error, since a
--- tool can go on without a host that it asked for.
+-- tool can go on without a host that it asked for. The step can also stop for
+-- another cause, such as a variable that the project's build lacks, so the
+-- words speak of a download only when the log shows that one failed. They quote
+-- the last cause that the log gives, else its 'failLine'.
 fetchFailed :: PhaseOutcome -> (Status, Text)
 fetchFailed fetch
   | Just (status, cause) <- stopped =
@@ -500,12 +546,17 @@ fetchFailed fetch
   | Just dar <- unfetchedDar logText =
       (Unverified, withoutDar dar remoteWords <> ": " <> cutMiddle 250 170 (errorLine logText) <> refused)
   | Just names <- hosts
-  , isNothing (firstError [errorWord] (linesOf logText)) =
+  , not (says [errorWord]) =
       (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
   | otherwise =
-      (Unverified, "the dependencies could not be downloaded: " <> failLine logText <> refused)
+      (Unverified, ended <> ": " <> maybe (failLine logText) quoted (lastCause logText) <> refused)
   where
     logText = shownLog fetch
+    ended
+      | says failedDownload = "the dependencies could not be downloaded"
+      | otherwise = "the step that fetches the dependencies did not end cleanly"
+    -- whether the log has such words in a line that is no warning
+    says patterns = isJust (firstError patterns (linesOf logText))
     -- what stopped the fetch, when it was more than a failed download
     stopped =
       timeOrTool "the fetch" fetch
@@ -516,6 +567,33 @@ fetchFailed fetch
     hosts = case phaseRefused fetch of
       [] -> Nothing
       names -> Just (T.intercalate ", " names)
+
+-- | The words of a line that shows that a download failed: a tool's own for
+-- what it asked for or did not get, and those of 'noLogin' and 'noNetwork'.
+failedDownload :: [Regex]
+failedDownload =
+  [ regexI "\\b(?:GET|HEAD) ['\"]?http|\\bunable to access 'http|\\brequest to http\\S+ failed\\b"
+  , regexI "\\b(?:failed to|could not|error) (?:clone|download|fetch|transfer)"
+  , regexI "\\bcould not resolve dependencies for project |\\bremote server failed to provide "
+  , noLogin
+  ]
+    <> noNetwork
+
+-- | The last cause that a log gives of an error: after 'causedBy', else the last
+-- 'gradleCause' of what went wrong in a Gradle build, above its hints.
+lastCause :: Text -> Maybe Text
+lastCause logText = lastCapture causedBy logText <|> lastCapture gradleCause wentWrong
+  where
+    wentWrong = fst (T.breakOn "\n* Try:" (snd (T.breakOn "\n* What went wrong:" logText)))
+
+-- | The cause that a log gives of an error: after these words, as Java prints
+-- it, also behind sbt's mark, or on the line below them, as cargo does.
+causedBy :: Regex
+causedBy = regex "^(?:\\[error\\] )?Caused by:\\s+(\\S.*)"
+
+-- | A cause that Gradle gives, each on a line below the error that it caused.
+gradleCause :: Regex
+gradleCause = regex "^ *> (.+)"
 
 -- | The result of a phase that ended before its command could do its work,
 -- at its time limit or without a tool it needs. The words call the phase by
@@ -586,11 +664,12 @@ tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
 -- | The result of a phase that failed for its memory, for a Daml SDK, a newer
 -- toolchain, another GHC or a C library that the image does not have, for a
--- DAR that the repository does not hold or that was not downloaded, or for
--- delivered code that does not compile, by the line of the compiler's error
--- that the given function finds in the log. Docker's word on the memory comes
--- first and a tool's own comes last: a log can say anything, so its words on
--- memory excuse no compiler's error.
+-- DAR that the repository does not hold or that was not downloaded, for a
+-- package that TypeScript did not find, or for delivered code that does not
+-- compile, by the line of the compiler's error that the given function finds
+-- in the log. Docker's word on the memory comes first and a tool's own comes
+-- last: a log can say anything, so its words on memory excuse no compiler's
+-- error.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
@@ -607,6 +686,8 @@ memoryOrCompiler phase compilerError outcome
       Just (Unverified, withoutDar dar (", which is not in the delivered repository" <> mayFetch dar))
   | Just dar <- capture notInstalled logText =
       Just (Unverified, withoutDar dar remoteWords)
+  | Just line <- packageMissing logText =
+      Just (Unverified, "the build needs a package that it did not find: " <> quoted line)
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
   | Just line <- firstError outOfMemory (linesOf logText) =

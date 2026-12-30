@@ -4,11 +4,11 @@
 -- This module reads the reports of cargo, go test, vitest, jest, mocha and
 -- pytest. Those of @node --test@ are read in
 -- "Dfreview.Sandbox.Output.Reports.NodeTest", those of the JVM's runners in
--- "Dfreview.Sandbox.Output.Reports.Jvm", and those of @dpm script@ in
--- "Dfreview.Sandbox.Output.Reports.DamlScript". Each package's lines
--- are read apart where a runner of several packages puts the package before
--- each line. A go package that failed with no failed test is reported by
--- all its lines, what its passing tests printed among them.
+-- "Dfreview.Sandbox.Output.Reports.Jvm", and those of @dpm script@ and
+-- @dpm test@ in "Dfreview.Sandbox.Output.Reports.DamlScript". Each package's
+-- lines are read apart where a runner of several packages puts the package
+-- before each line. A go package that failed with no failed test is reported
+-- by all its lines, what its passing tests printed among them.
 module Dfreview.Sandbox.Output.Reports
   ( Report (..)
   , failedReports

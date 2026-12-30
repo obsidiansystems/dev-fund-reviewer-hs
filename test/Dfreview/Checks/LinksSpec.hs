@@ -11,16 +11,17 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
+import Dfreview.Checks.Links (Cited (..), Place (..), amendsProposal, issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkPath, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, threadOf, withoutSection)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (Answers, Call (..), commentAddress, issueAddress, issueComment, milestoneIssue, recorded)
+import Dfreview.StandIn (Answers, Call (..), commentAddress, issueAddress, issueComment, milestoneIssue, pullAddress, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import Dfreview.Types.TestMilestone (openProposal)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -108,8 +109,9 @@ spec = do
           recording = opens{checkSubject = "https://youtu.be/dQw4w9WgXcQ"}
           picture = opens{checkSubject = "https://github.com/acme/tool/blob/main/docs/flow.png", checkDetail = "the path is in acme/tool at 0123456789ab"}
           other = opens{checkSubject = "https://acme.example/blog"}
-      map (checkDetail . notTried ["https://app.acme.example"]) [opens, refused, recording, picture, recording{checkStatus = Fail, checkDetail = "the page is gone"}, other]
-        `shouldBe` ["the page opens, but the review did not try out what runs there", "the page answered 503", "link opens, but the review did not look at what it shows", "the path is in acme/tool at 0123456789ab, but the review did not look at what it shows", "the page is gone", "link opens"]
+          api = opens{checkDetail = "the address answers, and takes another kind of request (405)"}
+      map (checkDetail . notTried ["https://app.acme.example"]) [opens, refused, recording, picture, recording{checkStatus = Fail, checkDetail = "the page is gone"}, other, api]
+        `shouldBe` ["the page opens, but the review did not try out what runs there", "the page answered 503", "link opens, but the review did not look at what it shows", "the path is in acme/tool at 0123456789ab, but the review did not look at what it shows", "the page is gone", "link opens", checkDetail api]
   describe "reportLinks" $ do
     it "gives each address once, with or without a slash at its end, where the report cites it first" $
       map citedLink (reportLinks [postedOn 5 "The [tool](https://github.com/acme/tool) and the\n[docs](https://acme.example/docs/), see https://github.com/acme/tool/", postedOn 6 "https://acme.example/docs"])
@@ -130,6 +132,17 @@ spec = do
             ]
       map (linkUrl . citedLink) (reportLinks [postedOn 5 (T.unlines report)])
         `shouldBe` ["https://github.com/acme/tool/raw/v1.0.0/docs/run.gif", "https://github.com/acme/tool", "https://acme.example/badges-page.png", "https://acme.example/flow.png"]
+
+  describe "amendsProposal" $ do
+    let amending proposal report = [linkUrl (citedLink cited) | cited <- reportLinks [postedOn 5 (T.unlines report)], amendsProposal proposal cited]
+    it "takes a pull request of the Fund that a sentence on any line calls an amendment, and no other link of that sentence" $ do
+      amending (Just openProposal) ["The [Amended scope](" <> pullAddress 31 <> ") of " <> pullAddress 12 <> " and " <> issueAddress 7 <> " is built in https://github.com/acme/tool/pull/60."]
+        `shouldBe` [pullAddress 31]
+      amending (Just openProposal) ["- " <> pullAddress 31 <> "/", "- The amendment is " <> pullAddress 31 <> "."] `shouldBe` [pullAddress 31 <> "/"]
+    it "leaves out one that only another sentence, or none, calls so" $
+      amending (Just openProposal) ["It builds on " <> pullAddress 33 <> ". The scope was amended.", "See " <> pullAddress 34] `shouldBe` []
+    it "takes any number when no proposal was read" $
+      amending Nothing ["The scope is as amended in " <> pullAddress 12] `shouldBe` [pullAddress 12]
 
   describe "linkChecks" $ do
     let opening report = checking linkChecks [report] []
@@ -214,6 +227,10 @@ spec = do
       (checks, paths) <- opening "Fixed in [#60](https://github.com/acme/widget/pull/60)." (const (200, mergedPull))
       map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
       paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "says whether the pull request that the report calls an amendment to the proposal was merged, and opens no other of the Fund" $ do
+      (checks, paths) <- opening ("The scope is as amended in " <> pullAddress 8 <> ". It builds on " <> pullAddress 9) (const (200, mergedPull))
+      map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
+      paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/pulls/8"]
     it "reads a pull request the report cites on two lines once, and passes one closed without merging where either line says so" $ do
       let citations = ["Fixed in https://github.com/acme/widget/pull/60", "https://github.com/acme/widget/pull/60 was closed unmerged."]
       forM_ [citations, reverse citations] $ \cited -> do
@@ -238,6 +255,15 @@ spec = do
             pure ([(checkStatus c, checkCode c) | c <- checks], paths)
       opened (onlyAt page) `shouldReturn` ([(Pass, Nothing)], [page])
       opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [page, "/repos/acme/widget"])
+    it "leaves a page of another kind that does not open unverified, as it may need a sign-in, fails one that shows the repository's code, and says when GitHub does not show the repository" $ do
+      let opened page answer = do
+            (checks, _) <- opening ("See [this page](https://github.com" <> page <> ").") answer
+            pure [(checkStatus c, checkCode c, checkDetail c) | c <- checks]
+          stack = "/acme/widget/stack/7"
+      opened stack (onlyAt stack) `shouldReturn` [(Pass, Nothing, "link opens")]
+      opened stack (onlyAt "/repos/acme/widget") `shouldReturn` [(Unverified, Just SignIn, "the page did not open without a sign-in")]
+      opened "/acme/widget/raw/main/setup.sh" (onlyAt "/repos/acme/widget") `shouldReturn` [(Fail, Just Absent, "The delivery report cites it, but GitHub does not have it.")]
+      opened stack (const (404, Null)) `shouldReturn` [(Unverified, Just MaybePrivate, "GitHub does not show this repository; it may be private.")]
     it "passes a link to a tag that has no release, whose page GitHub shows all the same" $ do
       (checks, paths) <- opening "Released as [v1.2.0](https://github.com/acme/widget/releases/tag/v1.2.0)." (onlyAt "/repos/acme/widget/git/ref/tags/v1.2.0")
       map checkStatus checks `shouldBe` [Pass]
@@ -250,17 +276,17 @@ spec = do
         _ -> (404, Null)
       map outcome checks `shouldBe` [(Pass, "link opens")]
       paths `shouldBe` ["/repos/acme/widget/git/matching-refs/heads/feature", "/repos/acme/widget/git/matching-refs/tags/feature", "/repos/acme/widget/contents/docs/guide.md?ref=feature%2Fcli"]
-    it "fails a page that is gone at a public address, and reads no page at a link-local one" $ do
+    it "fails a page that is not found at a public address, and reads no page at a link-local one" $ do
       (checks, paths) <- opening "The [guide](https://93.184.216.34/guide) and [metadata](https://169.254.169.254/latest/meta-data)." (const (404, Null))
       map outcome checks
-        `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
+        `shouldBe` [(Fail, "The delivery report cites it, but the page was not found (404); it may be deleted or need a sign-in."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
       paths `shouldBe` ["/guide"]
     it "says that the review did not try out what runs at a page that the report calls live, also on another line than the first that cites it, and not of any other page" $ do
       (checks, _) <- opening "The [app](https://93.184.216.34/app) and the [blog](https://93.184.216.34/blog).\n\nThe app is live at https://93.184.216.34/app/." (const (200, Null))
       map outcome checks `shouldBe` [(Pass, "the page opens, but the review did not try out what runs there"), (Pass, "link opens")]
     it "fails a video that is not there, and leaves a post that X does not give unverified, though the page of each opens" $ do
       (checks, _) <- opening "The [demo](https://www.youtube.com/watch?v=gone) and the [news](https://x.com/acme/status/123)." $ \call -> (if "/oembed?" `T.isPrefixOf` callPath call then 404 else 200, Null)
-      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "X gave no post for this address (404)")]
+      map outcome checks `shouldBe` [(Fail, "The delivery report cites it, but the page was not found (404); it may be deleted or need a sign-in."), (Unverified, "X gave no post for this address (404)")]
     it "looks a path that the delivered commit lacks up on the link's own branch, as the last push before the report left it" $ do
       let pushes = toJSON [push "ffff111122223333444455556666777788889999" 6, push pushedSha 4]
           answer status call = if "/activity?" `T.isInfixOf` callPath call then (200, pushes) else (status, Null)
@@ -393,15 +419,20 @@ spec = do
       input <- checkInput
       [(checkSubject c, checkUrl c) | c <- webFindings input link (Right moved)]
         `shouldBe` [("https://example.org/moved", Just "https://elsewhere.example/page")]
-    it "passes a page that opens, fails one that is gone and leaves any other unverified, each at the address that answered" $ do
+    it "passes a page that opens or takes another kind of request, fails one that is not found or gone and leaves any other unverified, each at the address that answered" $ do
       input <- checkInput
-      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Nothing), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
+      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Nothing), (404, Fail, Just Absent), (405, Pass, Nothing), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
         [(status, checkStatus c, checkCode c, checkUrl c) | c <- webFindings input link (Right moved{responseStatus = status})]
           `shouldBe` [(status, verdict, code, Just "https://elsewhere.example/page")]
-    it "says of a page that answered 403 that a browser may still open it, and of one that answered 401 that it asks for a sign-in" $ do
+    it "says of a page that answered 403 that a browser may still open it, of one that answered 401 that it asks for a sign-in, and of one that answered 404 that it may need one or be deleted" $ do
       input <- checkInput
-      [checkDetail c | status <- [401, 403], c <- webFindings input link (Right moved{responseStatus = status})]
-        `shouldBe` ["the page asks for a sign-in", "the page refused the read (403); a browser may still open it"]
+      [checkDetail c | status <- [401, 403, 404, 405, 410], c <- webFindings input link (Right moved{responseStatus = status})]
+        `shouldBe` [ "the page asks for a sign-in"
+                   , "the page refused the read (403); a browser may still open it"
+                   , "The delivery report cites it, but the page was not found (404); it may be deleted or need a sign-in."
+                   , "the address answers, and takes another kind of request (405)"
+                   , "The delivery report cites it, but the page is gone."
+                   ]
     it "leaves a page that could not be read unverified, at the address the report cites" $ do
       input <- checkInput
       [(checkStatus c, checkDetail c, checkUrl c) | c <- webFindings input link (Left "the connection timed out")]

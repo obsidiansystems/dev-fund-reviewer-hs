@@ -1,7 +1,8 @@
 -- | The @### Findings from the code checks@ section: the checks that did
 -- not pass, grouped by severity, each with its finding id; then the other
 -- checks in folds of their own, so the findings stay at the top. A fold
--- leaves out a check whose words an ask of the evidence check gives.
+-- leaves out a check whose words an ask of the evidence check gives, and says
+-- once, over its lines, what those that say that a link opens leave open.
 module Dfreview.Post.Render.Checks
   ( findingsSection
   , failedChecks
@@ -16,6 +17,7 @@ module Dfreview.Post.Render.Checks
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
+import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Post.Escape (codeOf, oneLine, plain, prose)
 import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Post.Render.Fold (counted, folded)
@@ -24,7 +26,7 @@ import Dfreview.Post.Render.Sources (Source, sourcesEnd)
 import Dfreview.Regex (matches)
 import Dfreview.Text (cut)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail, linkOpens)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
 import Dfreview.Types.Milestone (contextTargets)
 
@@ -59,7 +61,11 @@ findingsSection review = ["### " <> title, ""] <> maybe [] (\why -> [why, ""]) g
     undecided = listed (filter (not . checkAtGuess) unverified)
     folds = concatMap fold [guessedChecks review, undecided, listed passed]
     fold [] = []
-    fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
+    fold cs@(c : _) = folded (counted (checkGroup c) cs) (onLinks cs <> map line cs)
+    onLinks cs
+      | any ((== linkOpens) . checkDetail) cs =
+          ["`" <> linkOpens <> "` says only that the address answered: the check did not look at what the page shows.", ""]
+      | otherwise = []
     line check = "- `" <> findingId check <> "` " <> checkWords check
 
 -- | The checks that failed, which are the review's findings.
@@ -75,10 +81,11 @@ guessedChecks review =
     [c | c <- checksChecks (reviewChecks review), checkStatus c == Unverified, checkAtGuess c]
 
 -- | The checks that have a line of their own: every finding, and each other
--- check but one that an ask of the evidence check gives in the same words. The
--- grader's sheet shows the same checks ("Dfreview.Eval.Sheet.Reveal").
+-- check but one that an ask of the evidence check gives, its subject and what
+-- it found, alone or beside others of which it found the same. The grader's
+-- sheet shows the same checks ("Dfreview.Eval.Sheet.Reveal").
 listedChecks :: Maybe EvidenceArtifact -> [Check] -> [Check]
-listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (inAsk c `T.isInfixOf`) asks))
+listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (givesCheck c) asks))
   where
     asks =
       [ why
@@ -87,11 +94,10 @@ listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (inAsk c
       , checkedState item == Missing || checkedState item == CantVerify
       , Just why <- [checkedWhy item]
       ]
-    -- the words an ask takes over from a check, those of MS-FILES without
-    -- its subject, which only counts the paths
-    inAsk c
-      | checkRule c == "MS-FILES" = checkDetail c
-      | otherwise = checkSubject c <> ": " <> checkDetail c
+    givesCheck c ask = withoutEndMarks (checkDetail c) `T.isInfixOf` ask && namesSubject c ask
+    -- the subject is a word of its own, as the address of one pull request
+    -- can start that of another; that of MS-FILES only counts the paths
+    namesSubject c ask = checkRule c == "MS-FILES" || checkSubject c `elem` map withoutEndMarks (T.words ask)
 
 -- | What the code checks did not look at, and why: the delivery when no report
 -- was read, and what a repository holds when none was read.

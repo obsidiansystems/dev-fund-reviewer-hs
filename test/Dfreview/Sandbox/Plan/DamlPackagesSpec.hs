@@ -13,6 +13,15 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
+  describe "withoutPin" $
+    it "leaves out a daml.yaml in the root that only pins the SDK, also from the paths, but not that of a package or one beside a multi-package.yaml" $ do
+      let pin = ("daml.yaml", "sdk-version: 3.6.3\n")
+          app = ("app/daml.yaml", "sdk-version: 3.6.3\n")
+          stays files = withoutPin (needing [] files) `shouldBe` needing [] files
+      withoutPin (needing [] [pin, app]) `shouldBe` needing [] [app]
+      stays [("daml.yaml", "sdk-version: 3.6.3\nname: app\n"), app]
+      stays [pin, ("multi-package.yaml", "packages:\n  - ./app\n"), app]
+
   describe "packageFiles" $
     it "gives the daml.yaml of each package that a multi-package.yaml lists, and none of a list that leaves the repository" $
       packageFiles (filesWith [("daml/multi-package.yaml", "packages:\n  - ./main\n"), ("pool/multi-package.yaml", "packages:\n  - ../elsewhere\n")]) `shouldBe` ["daml/main/daml.yaml"]
@@ -94,6 +103,13 @@ spec = describe "Dfreview.Sandbox.Plan.DamlPackages" $ do
         `shouldBe` Right [lacksDar, ("pool", "'s source is pool/daml" <> notHeld), ("demo/tests", " takes demo/.daml/dist/demo.dar, which comes from a package that the review does not build")]
       besideApp [("demo/daml.yaml", "source: daml\n" <> takes ["../build/app.dar"])] `shouldBe` Right [lacksDar]
       map fst <$> besideApp [("lib/daml.yaml", takes ["../vendor/a/.daml/dist/a.dar"]), ("vendor/a/daml.yaml", "source: daml\n")] `shouldBe` Right ["vendor/a", "lib"]
+
+    it "names the package that has the name and the version of a DAR that is not there, in place of a step that may fetch it" $ do
+      let beside yaml = unbuildable (needing [] [("app/daml.yaml", yaml), ("demo/daml.yaml", takes ["../build/app-1.0.0.dar"])]) ["app"]
+          lacking why = Right [("demo", " takes build/app-1.0.0.dar" <> notHeld <> why)]
+      beside "name: app\nversion: 1.0.0\n"
+        `shouldBe` lacking "; app builds a DAR of that name, and the review runs no step that copies it, so the review neither built nor tested the code that needs it"
+      map beside ["name: app\nversion: 1.1.0\n", "name: app\n"] `shouldBe` replicate 2 (lacking (fetchWords "build/app-1.0.0.dar"))
 
     it "gives the first reason alone when it can build none of the wanted packages, and no package of a Daml project in the root" $ do
       unbuildable (needing [] [app, demo, tests]) ["demo/tests"] `shouldBe` Left (snd lacksDar)

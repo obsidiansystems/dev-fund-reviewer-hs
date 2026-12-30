@@ -56,6 +56,12 @@ usageSentencesSpec = do
   it "reads a count of projects" $
     map snd (usageSentences "At least 7 external projects/teams ran the workflow.")
       `shouldBe` ["At least 7 external projects/teams ran the workflow."]
+  it "reads how many times something was downloaded, installed, pulled or cloned, and not how many times it did something else" $ do
+    let taken = ["The CLI was " <> verb <> " 18 times." | verb <- ["downloaded", "installed", "pulled", "cloned"]] <> ["The image was pulled more than 1.2k times."]
+    concatMap (map snd . usageSentences) (taken <> ["The node was restarted 18 times.", "The CLI was downloaded many times."]) `shouldBe` taken
+  it "takes no number that a comma ends for the count of what follows it" $
+    map usageSentences ["The serial goes from 1 to 2, both contract IDs are shown.", "Beyond the first 10, more wallets work too."]
+      `shouldBe` [[], []]
   it "does not read a year before a single project, partner, team or integration as a count" $
     map usageSentences ["The SDK grew out of a 2025 project and is in use.", "The 2025 partner program has ended.", "The 2024 team wrote the first version.", "The 2025 integration guide is out."]
       `shouldBe` [[], [], [], []]

@@ -14,9 +14,10 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
+import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion, onlyOnSharedNetworks)
 import Dfreview.Evidence.Signals.Facts (criteriaMarkdown, recordingsIn, withoutMarks)
 import Dfreview.Spec.Draft (draft, numbered)
+import Dfreview.StandIn (pullAddress)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -556,6 +557,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "The SDK is published.\n\nSecurity review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+    it "credits a paragraph on a penetration test that holds a link, by each of its names" $
+      [answerTo SignalSecurityReview ("The " <> name <> " of the wallet: https://acme.io/report") | name <- ["penetration test", "pen-test", "pentest"]]
+        `shouldBe` replicate 3 (Yes "a paragraph on security, with a link")
+
     it "takes no address inside code for a link to the review" $
       answerTo SignalSecurityReview "Security review: the scanner posts its findings to `https://acme.io/api/findings`."
         `shouldBe` noReview
@@ -618,14 +623,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       asked SignalUsageSources ["It has 1,200 active users: HTTPS://acme.io/stats", "It has 1,200 active users.\nhttps://acme.io/stats"]
         `shouldBe` [Yes "a source next to each usage number found", No "No source is given for 1 sentence with a usage number, for example: It has 1,200 active users."]
 
-  describe "the signals that read the report, a later comment, a README or the issue" $
-    it "take an update ID, a CI run, a release, a command and an amendment that a reader sees, and none that an HTML comment hides" $ do
+  describe "the signals that read the report, a later comment or a README" $
+    it "take an update ID, a CI run, a release and a command that a reader sees, and none that an HTML comment hides" $ do
       let answers written =
             [ nodeSteps ("It ran on LocalNet. " <> written "1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
             , nodeSteps ("It ran on LocalNet. " <> written "https://github.com/acme/kit/actions/runs/7")
             , afterLater ("Delivered: " <> written "https://github.com/acme/sdk/releases/tag/v1.2.0")
             , signal SignalTestSteps (factsOf review []){factsReadmes = Map.singleton "acme/sdk" (written "cargo test")}
-            , signal SignalAmendment (factsOf review{contextIssue = (contextIssue review){issueRefBody = written "https://github.com/canton-foundation/canton-dev-fund/pull/99"}} [])
             ]
           review = reviewOf [] "" []
       answers id `shouldSatisfy` all isYes
@@ -687,6 +691,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` replicate 2 (Yes "a screenshot")
       answerTo SignalRecording "Demo of the install flow: https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f"
         `shouldBe` Yes "a recording"
+      answerTo SignalRecording "The recording is available on request: https://youtu.be/abc123"
+        `shouldBe` No "No video or screenshot of the flows is given."
       answerTo SignalRecording "The app installs on iOS and Android and sends push notifications."
         `shouldBe` No "No video or screenshot of the flows is given."
 
@@ -697,7 +703,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answerTo SignalUpstreamPrs "The fix was contributed upstream to the Daml SDK."
         `shouldBe` No "No pull request is linked."
 
-    it "names each pull request that was closed without being merged, and none that the report itself calls closed" $ do
+    it "names each pull request that was closed without being merged, and none that the report itself calls closed, nor an amendment to the proposal" $ do
       let pull number = "https://github.com/acme/sdk/pull/" <> number
           closed status number = (check mempty "MS-EVIDENCE" status (pull number) "closed without merging"){checkCode = Just ClosedUnmerged}
           pulls = signal SignalUpstreamPrs . factsOf (reviewOf [] (T.unlines (map pull ["1", "2", "3"])) [])
@@ -706,6 +712,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       pulls [closed Fail "1", check mempty "MS-EVIDENCE" Pass (pull "2") "the pull request is merged", closed Unverified "3"]
         `shouldBe` Unclear "The report cites 2 pull requests that were closed without being merged: https://github.com/acme/sdk/pull/1 and https://github.com/acme/sdk/pull/3."
       pulls [closed Pass "1"] `shouldBe` Yes "the pull requests"
+      pulls [(closed Fail "1"){checkSubject = pullAddress 31}] `shouldBe` Yes "the pull requests"
 
     it "counts the closed pull requests that the item's line has no room for" $ do
       let address n = "https://github.com/canton-network/splice/pull/" <> T.pack (show (n :: Int))
@@ -730,6 +737,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the conditions on security claims, a wallet flow and a payment in tiers" $
     it "hold for criteria that name one, and not for criteria on something else" $ do
       holds CondSecurityClaims ["The bridge is secure against replay attacks."] `shouldBe` True
+      holds CondSecurityClaims ["Internal audit of the bridge."] `shouldBe` True
       holds CondSecurityClaims ["The dashboard shows each party's holdings."] `shouldBe` False
       holds CondCriteriaNameWallet ["The dApp connects a CIP-0103 wallet and signs transfers."] `shouldBe` True
       holds CondCriteriaNameWallet ["The indexer serves ledger events over a REST API."] `shouldBe` False
@@ -748,16 +756,31 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter saysChanged ["D2 was not deferred.", "No items were deferred or descoped.", "Nothing was changed, deferred, descoped or postponed.", "No deliverable was changed, de-prioritized, or deferred.", "None of the deliverables (D1 to D5) was deferred.", "No item of v1.2 was deferred.", "Neither deliverable was deferred.", "D2 wasn't deferred", "Two review findings were deferred to the next release.", "The last finding was postponed.", "Two review findings (both deferred) are listed.", "D2 covers the Ledger API v2; v1 is out of scope.", "ACS cleanup is out of scope for this milestone."]
         `shouldBe` []
 
-  describe "the signal that the report links the amendment to the proposal" $
-    it "takes a pull request of the Fund's repository other than the proposal's own, and none into the delivered code" $ do
-      answerTo SignalAmendment "A3 is deferred to Milestone 3, as amended in https://github.com/canton-foundation/canton-dev-fund/pull/385."
-        `shouldBe` Yes "the amendment"
-      answerTo SignalAmendment "A3 is deferred to Milestone 3; the work so far is in https://github.com/acme/sdk/pull/12."
-        `shouldBe` No "The report says the scope changed, but links no amendment to the proposal."
-      let review = reviewOf [] "A3 of https://github.com/canton-foundation/canton-dev-fund/pull/262 is deferred to Milestone 3." []
-          own = openProposal{M.proposalPr = 262}
-      signal SignalAmendment (factsOf review{contextSpec = (contextSpec review){M.specProposal = Just own}} [])
-        `shouldBe` No "The report says the scope changed, but links no amendment to the proposal."
+  describe "the signal that the report links the amendment to the proposal" $ do
+    let amended = reviewOf [] ("A3 is deferred to Milestone 3, as amended in " <> pullAddress 31) []
+        issueWith body = unamended{contextIssue = (contextIssue unamended){issueRefBody = body}}
+        unamended = reviewOf [] "A3 is deferred to Milestone 3. The work so far is in https://github.com/acme/sdk/pull/7." []
+        under proposal review = review{contextSpec = (contextSpec review){M.specProposal = proposal}}
+        approved = Just openProposal{M.proposalMergedAt = Just (posixSecondsToUTCTime 0)}
+        -- the answer when the link check found these amendments so
+        answer review found = signal SignalAmendment (factsOf review [(check mempty "MS-EVIDENCE" status (pullAddress 31) ""){checkCode = code} | (status, code) <- found])
+        merged = (Pass, Nothing)
+        mergedLate = (Pass, Just MergedAfterReport)
+        notMerged = (Unverified, Nothing)
+        calledClosed = (Pass, Just ClosedUnmerged)
+    it "takes one that was merged, also beside one that the report says was closed" $
+      map (answer (under approved amended)) [[merged], [mergedLate], [merged, calledClosed]] `shouldBe` replicate 3 (Yes "the merged amendment")
+    it "says that the criteria are those of the approved proposal where the review did not find one merged, and nothing of them where it read no approved proposal" $ do
+      map (answer (under approved amended)) [[notMerged], [calledClosed], [merged, notMerged]]
+        `shouldBe` replicate 3 (No "The report links an amendment that the review did not find merged, so the criteria here are those of the approved proposal.")
+      [answer (under proposal amended) [notMerged] | proposal <- [Nothing, Just openProposal]]
+        `shouldBe` replicate 2 (No "The report links an amendment that the review did not find merged.")
+    it "cannot tell for a pull request of the Fund that no check looked up, in the report, a later comment or the issue" $
+      [answer review [] | review <- [amended, amended{contextDelivery = [], contextLater = contextDelivery amended}, issueWith (pullAddress 31)]]
+        `shouldBe` replicate 3 CannotTell
+    it "finds none in the proposal's own pull request, one into the delivered code or one that an HTML comment hides" $
+      [answer review [] | review <- [under (Just openProposal) (issueWith (pullAddress 12)), unamended, issueWith ("<!-- " <> pullAddress 31 <> " -->")]]
+        `shouldBe` replicate 3 (No "The report says the scope changed, but links no amendment to the proposal.")
 
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
@@ -822,6 +845,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map (deploymentUrl "Public testnet deployment operated by the team") ["Public testnet deployment: https://dex.acme.io", "Our public TestNet instance is at https://dex.acme.io", "Public deployment: https://dex.acme.io"]
         `shouldBe` replicate 3 (Yes "the deployment at https://dex.acme.io")
 
+    it "finds the link of what is up, running, available or online on a shared network or at an address, and none of a PDF, of a tool that is available on npm or runs on Node, or of what runs at a speed" $ do
+      filter ((/= Yes "the deployment at https://dex.acme.io") . deploymentUrl "The DEX is deployed.") ["The DEX is up on DevNet: https://dex.acme.io", "The two DEXes are now up and running on TestNet: https://dex.acme.io", "The DEX is running on the Canton MainNet: https://dex.acme.io", "The DEX is available at https://dex.acme.io", "The DEX is available at the following URL: https://dex.acme.io", "The DEX is available at [dex.acme.io](https://dex.acme.io)", "The DEX is online on https://dex.acme.io"]
+        `shouldBe` []
+      filter (isYes . deploymentUrl "The DEX is deployed.") ["The CLI is available on npm: https://acme.io/cli", "The SDK is running on Node 22: https://acme.io/sdk", "The code is available at https://github.com/acme/dex", "The script to set up on DevNet: https://acme.io/start.sh", "The audit report is available at https://acme.io/audit.pdf", "The indexer is running at 200 transactions per second: https://acme.io/load-test"]
+        `shouldBe` []
+
+    it "reads the line as a reader sees it, where the network is in bold or a link's label" $
+      filter ((/= Yes "the deployment at https://dex.acme.io") . deploymentUrl "The DEX is deployed.") ["The DEX is up on [DevNet](https://dex.acme.io)", "The DEX is [up on DevNet](https://dex.acme.io)", "- The DEX is up and running on **TestNet**: https://dex.acme.io"]
+        `shouldBe` []
+
     it "asks the URL of a milestone that is deployed or live, also where its tests run on LocalNet" $
       filter ((/= No "No public URL of the deployment is given.") . (`deploymentUrl` "")) ["The explorer is deployed to TestNet; its tests run on LocalNet.", "The explorer is deployed.", "The explorer goes live.", "Public testnet deployment operated by the team"]
         `shouldBe` []
@@ -883,6 +916,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       namesNetwork "Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths." `shouldBe` True
       namesNetwork "Submit a command and read back the transaction" `shouldBe` True
       namesNetwork "Initial SDK surface for create/query/withdraw/cancel." `shouldBe` False
+
+  describe "onlyOnSharedNetworks" $
+    it "holds where the delivery's own steps are on DevNet, TestNet or MainNet, and not where one is on LocalNet, CN Quickstart or a sandbox or none names a network" $ do
+      let shared criteria = onlyOnSharedNetworks (factsOf (reviewOf criteria "" []) [])
+      filter (not . shared) [["TestNet deployment"], ["An end-to-end transfer between two parties", "The bridge settles on Canton MainNet"], ["The flow runs on DevNet in a sandboxed browser"]]
+        `shouldBe` []
+      filter shared [["The flow runs on LocalNet and DevNet"], ["TestNet deployment", "Tests in a sandbox"], ["TestNet deployment", "Tests against a cn-quickstart deployment"], ["An end-to-end transfer between two parties", "Security audit completed before MainNet launch"], ["An end-to-end transfer between two parties", "Other teams run the SDK on MainNet."]]
+        `shouldBe` []
 
   describe "the signal that the steps that need a node ran" $ do
     it "takes no CI run whose paragraph says nothing of the node" $

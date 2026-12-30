@@ -124,7 +124,7 @@ spec = do
             ]
           reading most needed path = do
             (gh, calls) <- answeringPages (\call -> fromMaybe (Null, Nothing) (lookup (callPath call) pages))
-            numbers <- ghGetUntil gh most (elem (needed :: Int)) path
+            numbers <- ghGetUntil gh most (elem needed) path :: IO (Either GhError [Int])
             asked <- length <$> calls
             pure (either (const Nothing) Just numbers, asked)
       reading 5 3 "numbers" `shouldReturn` (Just [1, 2, 3, 4], 2)

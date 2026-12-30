@@ -17,6 +17,7 @@ module Dfreview.Evidence.Artifacts
   , ArtifactState (..)
   , stateOf
   , cannotOpen
+  , checksAmendment
 
     -- * The code's reading of the model's map
   , judgeMapping
@@ -27,6 +28,7 @@ module Dfreview.Evidence.Artifacts
 
     -- * What the report's words say
   , saysPrivate
+  , offersOnRequest
   , saysDeferred
   , saysChanged
   ) where
@@ -348,10 +350,33 @@ linesWithFences from to text = T.intercalate "\n" (map unindented kept)
     -- read alone with its indent, a nested item would be code
     unindented = if null blocks then T.stripStart else id
 
--- | Whether the report says the evidence went to the committee only, or is
--- private: what such evidence covers is Can't verify, never missing.
+-- | Whether the report says the evidence went to the committee only, is
+-- private or is offered on request: what such evidence covers is Can't
+-- verify, never missing.
 saysPrivate :: Text -> Bool
-saysPrivate = matches privatePattern
+saysPrivate text = matches privatePattern text || offersOnRequest text
+
+-- | Whether the report offers something to those who ask for it, as in "the
+-- signed letter can be shared with the committee on request".
+offersOnRequest :: Text -> Bool
+offersOnRequest = matches offerPattern
+
+-- | The words of such an offer, with at most eight words before "on request",
+-- which may stand in bold, in brackets or after a comma. "On demand" offers
+-- only what is available, by itself or to somebody, since a program builds,
+-- loads and sends things on demand too.
+offerPattern :: Regex
+offerPattern =
+  regexI
+    ( "\\b(?:(?:available|be given|disclosed|granted|provided?|shared?|sen[dt]|supplied)"
+        <> before
+        <> "(?:up)?on\\s+request|available(?=[\\s*(,]+(?:for|on|to)\\b)"
+        <> before
+        <> "on\\s+demand)\\b"
+    )
+  where
+    -- a relative clause says something else, as in "an API that answers on request"
+    before = "(?:[\\s*]+(?!(?:that|which|whose)\\b)[\\w&'\8217-]+){0,8}[\\s*(,]+"
 
 privatePattern :: Regex
 privatePattern =
@@ -417,6 +442,15 @@ cannotOpen check
       checkCode check `elem` [Just MaybePrivate, Just SignIn]
   | checkRule check == "MS-ONCHAIN" = checkStatus check == Fail
   | otherwise = False
+
+-- | Whether a check is the link check of an amendment to the proposal: it
+-- opens no other pull request of the Fund
+-- ('Dfreview.Checks.Links.amendsProposal'), while an attestation may link any.
+-- It shows nothing of the delivery.
+checksAmendment :: Check -> Bool
+checksAmendment check = case classifyLink (checkSubject check) of
+  LinkPull repo _ -> checkRule check == "MS-EVIDENCE" && sameRepo repo fundRepo
+  _ -> False
 
 -- | What the code checks found about one artifact. A link to another
 -- issue of the Fund names another milestone, which the review does not
@@ -580,7 +614,11 @@ judgeMapping context checks accepted mapping
       _ -> False
     onCheck holds = maybe False holds . checkWithId checks
     walled check = checkRule check == "MS-EVIDENCE" && cannotOpen check
-    observed check = checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)
+    observed check =
+      checkRule check `elem` observingRules
+        && not (showsAbsence check)
+        && not (cannotOpen check)
+        && not (checksAmendment check)
 
 -- | The refusals, in the words the model is told.
 noneRefusal, statementEmptyRefusal, statementReportOnlyRefusal, statementPrivateRefusal, statementDeferredRefusal :: Text
@@ -594,9 +632,10 @@ statementReportOnlyRefusal =
   "a statement cites report lines only, and another kind of claim is something a reviewer"
     <> " can open: set evidence if it shows what the item asks, else cite only the lines of the statement"
 statementPrivateRefusal =
-  "the cited lines say that evidence went to the committee only or is private, which private"
-    <> " records: set private if they say so of this item's evidence; if they say it of another thing,"
-    <> " cite the statement's lines without those words, or set none where they share a line with the statement"
+  "the cited lines say that evidence went to the committee only, is private or is offered on request, which"
+    <> " private records: set private if they say so of all that the item asks for; if they say it of a part of it"
+    <> " or of another thing, cite the statement's lines without those words, or set none where they share a line"
+    <> " with the statement"
 statementDeferredRefusal =
   "the cited lines say that something is deferred or not delivered, which not_delivered records:"
     <> " set not_delivered if they say so of this item; if they say it of another thing, cite the"
@@ -617,7 +656,7 @@ notDeliveredRefusal =
   "cite the report line that says the item was deferred, changed or not delivered;"
     <> " the cited lines do not say so"
 privateRefusal =
-  "cite the report line that says the evidence went to the committee only or is private,"
+  "cite the report line that says the evidence went to the committee only, is private or is offered on request,"
     <> " or the code check that found the links private"
 noArtifactRefusal =
   "the cited report lines hold nothing a reviewer can open: no link, file path, package version,"

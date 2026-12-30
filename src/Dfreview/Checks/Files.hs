@@ -8,7 +8,7 @@ module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, s
 
 import Control.Monad (forM)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
-import Data.Either (isLeft)
+import Data.Either (fromRight, isLeft)
 import Data.List (find, partition)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -100,7 +100,7 @@ filesAt gh repo sha = do
 -- its files could not be read.
 laterFiles :: GitHub -> Maybe UTCTime -> Target -> IO (Maybe [FilePath])
 laterFiles gh reportedAt target = do
-  branchHead <- maybe (pure Nothing) (headAtReport gh repo Nothing) reportedAt
+  branchHead <- maybe (pure Nothing) (fmap (fromRight Nothing) . headAtReport gh repo Nothing) reportedAt
   case headSha <$> branchHead of
     Nothing -> pure Nothing
     Just sha

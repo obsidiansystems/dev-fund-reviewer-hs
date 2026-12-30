@@ -21,9 +21,9 @@ import Data.Text qualified as T
 import Dfreview.Checks.Amounts (Amount (..), coinAmounts)
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
-import Dfreview.Evidence.Artifacts (saysPrivate, updatePattern)
+import Dfreview.Evidence.Artifacts (offersOnRequest, saysPrivate, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (auditWords, docsWords, notInternal)
+import Dfreview.Evidence.Kinds (auditWords, docsWords, notInternal, penetrationTest)
 import Dfreview.Evidence.Signals.Conditions (condition, criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), links, outline, plain)
@@ -43,7 +43,7 @@ securityReview facts
 -- | The words on security.
 securityWordsPattern :: Regex
 securityWordsPattern =
-  regexI ("\\b(threat model|security review|" <> auditWords <> "|findings?|severity|vulnerabilit\\w*|pen-?test\\w*)\\b")
+  regexI ("\\b(threat model|security review|" <> auditWords <> "|findings?|severity|vulnerabilit\\w*|" <> penetrationTest <> ")\\b")
 
 -- | One paragraph on the audit, with a PDF or the ID of a finding. Another
 -- link or severities alone may be less than the audit report, and a PDF on
@@ -294,10 +294,11 @@ partNamedPattern =
 
 -- | The report says some evidence went to the committee only, or sits
 -- where the public cannot read it: a sentence has the words of
--- 'privateOnlyPattern', or its words for private evidence ('saysPrivate')
--- say how something was given to the committee, the Foundation, the
--- reviewers or the champion. An e-mail about a payout or a complaint, and
--- tests an outside reviewer shared in private, declare no evidence.
+-- 'privateOnlyPattern', offers something on request, or its words for
+-- private evidence ('saysPrivate') say how something was given to the
+-- committee, the Foundation, the reviewers or the champion. An e-mail about
+-- a payout or a complaint, and tests an outside reviewer shared in private,
+-- declare no evidence.
 privateDeclared :: Facts -> Answer
 privateDeclared facts
   | any declares (splitSentences (allText facts)) = Yes "a note on evidence given in private"
@@ -305,16 +306,16 @@ privateDeclared facts
   where
     declares sentence =
       matches privateOnlyPattern sentence
+        || offersOnRequest sentence
         || (saysPrivate sentence && all (`matches` sentence) [givenPattern, toCommitteePattern])
 
 -- | The words that say evidence went to the committee only, is under an
--- NDA or under confidentiality, is available on request or is in a private
--- repository.
+-- NDA or under confidentiality, or is in a private repository.
 privateOnlyPattern :: Regex
 privateOnlyPattern =
   regexI
     ( "\\bcommittee[- ]only\\b|\\bonly (?:to|with) the committee\\b|\\bunder (?:[\\w-]+ ){0,2}(?:NDA|confidentiality)\\b"
-        <> "|\\b(?:available|provided|shared) (?:up)?on request\\b|\\bprivate repo(?:s|sitory|sitories)?\\b"
+        <> "|\\bprivate repo(?:s|sitory|sitories)?\\b"
     )
 
 -- | A verb that says something was given or went to someone.
