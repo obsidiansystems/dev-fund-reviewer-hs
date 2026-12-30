@@ -14,6 +14,7 @@ import Dfreview.Evidence.Artifacts
 import Dfreview.Evidence.Checklist (ChecklistItem (..))
 import Dfreview.Evidence.Checklist.Words (Signal (..))
 import Dfreview.Evidence.TestAsk (docsEntry)
+import Dfreview.StandIn (pullAddress)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -145,6 +146,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
         `shouldBe` [True, True, True]
       map cannotOpen [found "MS-EVIDENCE" Fail (Just Absent), found "MS-EVIDENCE" Pass Nothing, found "MS-ONCHAIN" Unverified Nothing, found "MS-FILES" Fail (Just Absent)]
         `shouldBe` [False, False, False, False]
+
+  describe "checksAmendment" $
+    it "is true for the link check of a pull request of the Fund, and not for that of a comment on one or of another repository's pull request, nor for the check of an attestation" $
+      [checksAmendment (check mempty rule Pass url "It opens.") | (rule, url) <- [("MS-EVIDENCE", pullAddress 31), ("MS-EVIDENCE", pullAddress 31 <> "#issuecomment-5"), ("MS-EVIDENCE", "https://github.com/acme/sdk/pull/31"), ("AT-ATTEST", pullAddress 31)]]
+        `shouldBe` [True, False, False, False]
 
   describe "artifactsIn" $ do
     it "finds a link" $
@@ -334,10 +340,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
           absent = (check mempty "MS-FILES" Fail "acme/sdk" "docs/guide.md is not there."){checkCode = Just Absent}
           rejected = check mempty "MS-ONCHAIN" Fail "1220ab" "The network rejected the update."
           run = check mempty "MS-CI" Pass "acme/sdk" "The run passed."
-          cited = [walled, opened, absent, rejected, run]
+          amendment = check mempty "MS-EVIDENCE" Pass (pullAddress 31) "the pull request is merged"
+          cited = [walled, opened, absent, rejected, run, amendment]
           taken status c = isRight (judgeMapping theContext [c] (Map.singleton (findingId c) (aClaim (findingId c) (CodeCheck (findingId c)))) (Mapping "A1" status [findingId c]))
-      map (taken MapPrivate) cited `shouldBe` [True, False, False, False, False]
-      map (taken MapEvidence) cited `shouldBe` [False, True, False, False, False]
+      map (taken MapPrivate) cited `shouldBe` [True, False, False, False, False, False]
+      map (taken MapEvidence) cited `shouldBe` [False, True, False, False, False, False]
 
     it "refuses a code check that this review does not have" $
       forM_ [MapPrivate, MapEvidence] $ \status ->

@@ -17,6 +17,7 @@ module Dfreview.Evidence.Artifacts
   , ArtifactState (..)
   , stateOf
   , cannotOpen
+  , checksAmendment
 
     -- * The code's reading of the model's map
   , judgeMapping
@@ -442,6 +443,15 @@ cannotOpen check
   | checkRule check == "MS-ONCHAIN" = checkStatus check == Fail
   | otherwise = False
 
+-- | Whether a check is the link check of an amendment to the proposal: it
+-- opens no other pull request of the Fund
+-- ('Dfreview.Checks.Links.amendsProposal'), while an attestation may link any.
+-- It shows nothing of the delivery.
+checksAmendment :: Check -> Bool
+checksAmendment check = case classifyLink (checkSubject check) of
+  LinkPull repo _ -> checkRule check == "MS-EVIDENCE" && sameRepo repo fundRepo
+  _ -> False
+
 -- | What the code checks found about one artifact. A link to another
 -- issue of the Fund names another milestone, which the review does not
 -- open, so it can neither show nor disprove anything here.
@@ -604,7 +614,11 @@ judgeMapping context checks accepted mapping
       _ -> False
     onCheck holds = maybe False holds . checkWithId checks
     walled check = checkRule check == "MS-EVIDENCE" && cannotOpen check
-    observed check = checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)
+    observed check =
+      checkRule check `elem` observingRules
+        && not (showsAbsence check)
+        && not (cannotOpen check)
+        && not (checksAmendment check)
 
 -- | The refusals, in the words the model is told.
 noneRefusal, statementEmptyRefusal, statementReportOnlyRefusal, statementPrivateRefusal, statementDeferredRefusal :: Text

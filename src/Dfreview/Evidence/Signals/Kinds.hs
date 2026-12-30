@@ -17,7 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo, shortPulls)
-import Dfreview.Evidence.Artifacts (offersOnRequest, showsTestLog, updatePattern)
+import Dfreview.Evidence.Artifacts (checksAmendment, offersOnRequest, showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, publicOnNetwork, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
@@ -356,10 +356,12 @@ upstreamPrs facts
         <> " closed without being merged: "
         <> upTo n (`plural` "more pull request") unmerged
         <> "."
-    -- the check of one that the report calls closed passes
+    -- the check of one that the report calls closed passes, and an amendment
+    -- to the proposal is no upstream pull request
     unmerged =
       [ checkSubject check
       | check <- checksOf facts "MS-EVIDENCE"
       , checkCode check == Just ClosedUnmerged
       , checkStatus check /= Pass
+      , not (checksAmendment check)
       ]

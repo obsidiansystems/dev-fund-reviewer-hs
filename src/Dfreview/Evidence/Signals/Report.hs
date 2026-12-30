@@ -18,7 +18,7 @@ module Dfreview.Evidence.Signals.Report
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, groupBy, partition)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
@@ -27,7 +27,7 @@ import Dfreview.Checks.Repos (isUpstream, upstreamOwners)
 import Dfreview.Checks.Url (classifyLink, isWeb, linkPath, linkRepo, sameRepo)
 import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
-import Dfreview.Evidence.Artifacts (cannotOpen)
+import Dfreview.Evidence.Artifacts (cannotOpen, checksAmendment)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition, namesPublishedVersion)
@@ -41,7 +41,7 @@ import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
 import Dfreview.Text (cut, firstWithin, plural, sentenceList, upTo)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), itemReason, needsEvidence)
-import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..), contextMergeDay)
 
 -- | Every delivered repository has a fixed version. A repository whose
 -- commit the review had to guess, because no version the report names
@@ -209,16 +209,27 @@ linksOpen facts
         | (why, addresses) <- causes
         ]
 
--- | The report links the merged amendment to the proposal, or a pull
--- request of the Fund other than the proposal's own.
+-- | The report links an amendment to the proposal that was merged, and none
+-- that the review did not find merged, but for one that the report says was
+-- closed. Another pull request of the Fund than the proposal's own may be an
+-- amendment that the report does not call so, and then code cannot tell.
 amendment :: Facts -> Answer
 amendment facts
-  | hasAmendmentPull = Yes "the amendment"
+  | merged = Yes "the merged amendment"
+  | not (null looked) = No ("The report links an amendment that the review did not find merged" <> judgedBy <> ".")
+  | hasOtherPull = CannotTell
   | otherwise = No "The report says the scope changed, but links no amendment to the proposal."
   where
+    looked = filter checksAmendment (factsChecks facts)
+    -- the check of one closed without a merge passes where the report says so
+    merged = all ((== Pass) . checkStatus) looked && any ((/= Just ClosedUnmerged) . checkCode) looked
+    -- the issue, or a proposal that nobody merged, is no approved text
+    judgedBy
+      | isJust (contextMergeDay (factsContext facts)) = ", so the criteria here are those of the approved proposal"
+      | otherwise = ""
     text = allText facts <> "\n" <> issueText facts
     pulls = [n | [repo, n] <- pullGroups text, sameRepo repo fundRepo]
-    hasAmendmentPull = any (/= proposalPrText facts) pulls
+    hasOtherPull = any (/= proposalPrText facts) pulls
 
 -- | The proposal PR's number, as the text writes it, or @""@ when the
 -- review read no proposal.

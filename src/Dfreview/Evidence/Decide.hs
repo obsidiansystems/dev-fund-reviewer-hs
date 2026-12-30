@@ -26,7 +26,7 @@ import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
-import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
+import Dfreview.Evidence.Artifacts (checksAmendment, citedClaims, deadEvidence)
 import Dfreview.Evidence.Checklist
   ( Checklist (..)
   , ChecklistItem (..)
@@ -103,13 +103,15 @@ asksOf checklist facts complete =
   ]
 
 -- | What the code checks settle: whether the links open, whether the files
--- and packages that the report names exist, and that the documents and the
--- code do not agree on environment variables. The model has no say in
--- these. A README's sentence on work still to come settles nothing, since
--- code cannot tell whose work it is about.
+-- and packages that the report names exist, whether an amendment that it
+-- links was merged, and that the documents and the code do not agree on
+-- environment variables. The model has no say in these. A README's sentence
+-- on work still to come settles nothing, since code cannot tell whose work
+-- it is about.
 settledByChecks :: Facts -> [Signal]
 settledByChecks facts =
   [SignalLinksOpen, SignalNamedFiles, SignalPackagePublished]
+    <> [SignalAmendment | any checksAmendment (factsChecks facts)]
     <> [SignalDocsMatch | isJust (failureAmong (checksOf facts "MS-NAMES"))]
 
 -- | Whether the review stops at the evidence check: an item that blocks

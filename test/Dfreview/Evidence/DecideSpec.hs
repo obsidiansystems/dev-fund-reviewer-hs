@@ -11,6 +11,7 @@ import Dfreview.Evidence.Checklist (Checklist (..), ChecklistItem (..), loadChec
 import Dfreview.Evidence.Decide (Ask (..), asksOf, decide, stopsReview)
 import Dfreview.Evidence.Signals (factsOf)
 import Dfreview.Job.Checks (atGuess)
+import Dfreview.StandIn (pullAddress)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
@@ -409,7 +410,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     stopping (dropping ["EC-G1"]) `shouldBe` stopping (dropping [])
     [(checkedState item, checkedWhy item) | item <- completenessItems (dropping ["EC-02"]), checkedId item == "EC-02"] `shouldBe` [(Present, Nothing)]
 
-  it "asks the model about every missing item that does not block, but for the three that a code check settles, and the one on the docs once a check of the variables failed" $ do
+  it "asks the model about every missing item that does not block, but for the three that a code check settles, the one on the docs once a check of the variables failed, and the one on the amendment once a check looked one up" $ do
     list <- theChecklist
     let missed item = CheckedItem{checkedId = itemId item, checkedTitle = itemTitle item, checkedState = Missing, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = itemAsk item}
         everyMiss = Completeness{completenessNoReport = False, completenessItems = map missed (checklistItems list), completenessCriteria = [], completenessChecklist = checklistVersion list}
@@ -418,6 +419,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         names status = check mempty "MS-NAMES" status "acme/sdk" "The README tells users to set PARTY."
     map settled [[], [names Pass], [names Unverified]] `shouldBe` replicate 3 ["EC-G3", "EC-03", "EC-04"]
     settled [names Pass, names Fail] `shouldBe` ["EC-G3", "EC-03", "EC-04", "EC-07"]
+    settled [check mempty "MS-EVIDENCE" Unverified (pullAddress 31) "not merged yet"] `shouldBe` ["EC-G3", "EC-G4", "EC-03", "EC-04"]
 
   it "decides an item whose kind does not apply as NotApplicable" $ do
     list <- theChecklist

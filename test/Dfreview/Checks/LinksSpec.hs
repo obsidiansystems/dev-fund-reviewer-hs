@@ -11,16 +11,17 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
+import Dfreview.Checks.Links (Cited (..), Place (..), amendsProposal, issueState, linkChecks, notCheckedDetail, notTried, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkPath, linkRepo, linksInto, linksRepo, needsRefNames, normaliseUrl, pagesRepo, sectionOf, shortPullOf, shortPulls, splitRef, stripGit, threadOf, withoutSection)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (Answers, Call (..), commentAddress, issueAddress, issueComment, milestoneIssue, recorded)
+import Dfreview.StandIn (Answers, Call (..), commentAddress, issueAddress, issueComment, milestoneIssue, pullAddress, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import Dfreview.Types.TestMilestone (openProposal)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -130,6 +131,17 @@ spec = do
       map (linkUrl . citedLink) (reportLinks [postedOn 5 (T.unlines report)])
         `shouldBe` ["https://github.com/acme/tool/raw/v1.0.0/docs/run.gif", "https://github.com/acme/tool", "https://acme.example/badges-page.png"]
 
+  describe "amendsProposal" $ do
+    let amending proposal report = [linkUrl (citedLink cited) | cited <- reportLinks [postedOn 5 (T.unlines report)], amendsProposal proposal cited]
+    it "takes a pull request of the Fund that a sentence on any line calls an amendment, and no other link of that sentence" $ do
+      amending (Just openProposal) ["The [Amended scope](" <> pullAddress 31 <> ") of " <> pullAddress 12 <> " and " <> issueAddress 7 <> " is built in https://github.com/acme/tool/pull/60."]
+        `shouldBe` [pullAddress 31]
+      amending (Just openProposal) ["- " <> pullAddress 31 <> "/", "- The amendment is " <> pullAddress 31 <> "."] `shouldBe` [pullAddress 31 <> "/"]
+    it "leaves out one that only another sentence, or none, calls so" $
+      amending (Just openProposal) ["It builds on " <> pullAddress 33 <> ". The scope was amended.", "See " <> pullAddress 34] `shouldBe` []
+    it "takes any number when no proposal was read" $
+      amending Nothing ["The scope is as amended in " <> pullAddress 12] `shouldBe` [pullAddress 12]
+
   describe "linkChecks" $ do
     let opening report = checking linkChecks [report] []
         -- a GitHub that has this path and no other
@@ -213,6 +225,10 @@ spec = do
       (checks, paths) <- opening "Fixed in [#60](https://github.com/acme/widget/pull/60)." (const (200, mergedPull))
       map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
       paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "says whether the pull request that the report calls an amendment to the proposal was merged, and opens no other of the Fund" $ do
+      (checks, paths) <- opening ("The scope is as amended in " <> pullAddress 8 <> ". It builds on " <> pullAddress 9) (const (200, mergedPull))
+      map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
+      paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/pulls/8"]
     it "reads a pull request the report cites on two lines once, and passes one closed without merging where either line says so" $ do
       let citations = ["Fixed in https://github.com/acme/widget/pull/60", "https://github.com/acme/widget/pull/60 was closed unmerged."]
       forM_ [citations, reverse citations] $ \cited -> do
