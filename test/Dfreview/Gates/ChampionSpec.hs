@@ -6,7 +6,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Board (BoardRead, BoardView (..), StatusChange (..))
-import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), commentSigns, decide, entryMove, onlyCommand, stayMoves)
+import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), commentSigns, decide, entryMove, stayMoves)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -194,11 +194,6 @@ spec = do
             Comment{commentId = 1, commentAuthor = author, commentBody = body, commentCreatedAt = posted, commentUpdatedAt = posted, commentUrl = "", commentNodeId = ""}
       commentSigns [comment "some-app[bot]" "The evidence holds.", comment "champion" "/verify", comment "grantee" "The evidence holds."]
         `shouldBe` [("grantee", posted)]
-
-  describe "onlyCommand" $
-    it "holds for a command alone or with logins after it, and not for a mark on the bot's report, a comment that says more or an empty one" $ do
-      map onlyCommand ["/verify", "/verify @acme-dev\r\n", "/vote"] `shouldBe` [True, True, True]
-      map onlyCommand ["/wrong A2 The log is linked in the report.", "/verify\n\nThe evidence holds.", "The evidence holds.", ""] `shouldBe` replicate 4 False
 
   describe "entryMove" $ do
     let columns = ["Ready for Vote", "Milestone Approved"]

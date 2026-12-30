@@ -34,6 +34,7 @@ staticAnalysisJob env = do
           { checksContext = coContext checksOut
           , checksUnlinked = reqsUnlinked reqs
           , checksUnlinkedCommenters = reqsUnlinkedCommenters reqs
+          , checksBareComments = reqsBareComments reqs
           , checksChecklist = reqsChecklist reqs
           , checksChecks = coChecks checksOut
           , checksGates = gates

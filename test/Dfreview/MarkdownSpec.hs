@@ -111,6 +111,11 @@ spec = do
     it "gives each line outside code with its number, without what a reader does not see" $
       shownLines "One.<!-- not shown -->\n\n```\nmake\n```\nTwo." `shouldBe` [(1, "One."), (2, ""), (6, "Two.")]
 
+  describe "itemsUnder" $
+    it "gives the lines of the items right under the paragraph of a line, at every depth, also inside a list item, and none for a line of another block" $ do
+      let text = "- **Checks:** it runs\n  on DevNet, with:\n\n  - one\n    - its detail\n  - two\n\nThen it runs, with:\n\nThese:\n\n- three:\n\n* four"
+      map (`itemsUnder` text) [2, 8, 10, 12] `shouldBe` [[4, 5, 6], [], [12], []]
+
   describe "fields" $ do
     it "reads a bold label line in both colon forms and a two-cell table row" $
       fields sampleFields

@@ -138,6 +138,12 @@ spec =
       commenters [short 11 "stranger", short 12 "grantee-one"] `shouldBe` []
       commenters [short 12 "grantee-one", outside] `shouldBe` ["stranger"]
 
+    it "gives the grantee's comments without a link only when it reads no delivery, also none in place of a report" $ do
+      let short = comment 10 "grantee-one" "2026-01-10T00:00:00Z" "PRs: https://github.com/acme/sdk/pull/7"
+          done = comment 11 "grantee-one" "2026-01-11T00:00:00Z" "The scanner is on main."
+          bare comments = cdBareComments (collectForChecks limits ["grantee-one"] (gatesData (issue "") comments))
+      map bare [[done], [short, done]] `shouldBe` [[commentUrl done], []]
+
     it "gives the gates a delivery report, and none when short comments are read in its place" $ do
       let collected body = collectForChecks limits ["grantee-one"] (gatesData (issue "") [comment 10 "grantee-one" "2026-01-10T00:00:00Z" body])
           forGates = map reportId . cdGateReports . collected

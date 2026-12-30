@@ -25,7 +25,7 @@ import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, outcomeOf, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, claimsToReread, outcomeOf, reviewSpec, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
 import Dfreview.Post.Render (fitComment, fullComment, renderComment)
@@ -36,7 +36,7 @@ import Dfreview.Types.Artifacts
   , InvestigateArtifact (..)
   , StaticAnalysisArtifact (..)
   )
-import Dfreview.Types.Milestone (Criterion (..), IssueRef (..), IssueState (..), Spec (..), contextIssue, contextReportTime, contextSpec)
+import Dfreview.Types.Milestone (Criterion (..), IssueRef (..), IssueState (..), Spec (..), contextIssue, contextReportTime)
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (Plan, SandboxResult (..), Signed (..))
 import Dfreview.Types.State (BotState (..))
@@ -174,7 +174,7 @@ factsOf review thirdParties =
 
 -- | The criteria this milestone is judged by.
 criteriaOf :: ReviewData -> [Criterion]
-criteriaOf = specCriteria . contextSpec . checksContext . reviewChecks
+criteriaOf = specCriteria . reviewSpec
 
 -- | The test host's result, when one of the host's keys signed it for
 -- this run's plan. An unsigned one is taken only where a run outside
@@ -202,8 +202,7 @@ tagsOf review rechecked =
       | v <- recheckedVerdicts rechecked
       , verdictVerdict v == HeadsUp
       ]
-    criterionTextOf ident = maybe "" criterionText (find ((== ident) . criterionId) criteria)
-    criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
+    criterionTextOf ident = maybe "" criterionText (find ((== ident) . criterionId) (criteriaOf review))
 
 -- | The state the comment carries: the start's, with this run as the last
 -- one, the hash of the report the checks read, and everyone the bot has

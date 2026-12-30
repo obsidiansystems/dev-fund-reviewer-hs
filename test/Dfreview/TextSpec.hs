@@ -1,11 +1,12 @@
 -- | "Dfreview.Text": which lines a shell reads as one, a text without the
 -- white space that lays it out or without its middle, how a list counts the
--- names it leaves out, and the one line a failure is shown by.
+-- names it leaves out or gives only the first and the last, which comment is
+-- only a command, and the one line a failure is shown by.
 module Dfreview.TextSpec (spec) where
 
 import Control.Exception (toException)
 import Control.Monad (forM_)
-import Dfreview.Text (cutMiddle, failureLine, isFence, joinedLines, more, oneLine, squashedLines, upTo)
+import Dfreview.Text (cutMiddle, failureLine, firstToLast, isFence, joinedLines, more, oneLine, onlyCommand, squashedLines, upTo)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -37,6 +38,16 @@ spec = do
   describe "more" $
     it "counts the names that a list leaves out after its first two, and adds nothing when it leaves none out" $
       map (upTo 2 more) [["a", "b", "c", "d"], ["a", "b"]] `shouldBe` ["a, b and 2 more", "a and b"]
+
+  describe "firstToLast" $
+    it "gives several names by the first and the last, one alone as it is, and none as nothing" $
+      map firstToLast [["A2", "A3", "A4"], ["A2", "A3"], ["A2"], []] `shouldBe` ["A2 to A4", "A2 to A3", "A2", ""]
+
+  describe "onlyCommand" $
+    it "holds for a command alone or with logins after it, and not for a mark on the bot's report, a comment that says more or an empty one" $ do
+      map onlyCommand ["/verify", "/verify @acme-dev\r\n", "/vote"] `shouldBe` [True, True, True]
+      map onlyCommand ["/wrong A2 The log is linked in the report.", "/verify\n\nThe evidence holds.", "The evidence holds.", ""] `shouldBe` replicate 4 False
+
   describe "failureLine" failureLineSpec
 
 failureLineSpec :: Spec

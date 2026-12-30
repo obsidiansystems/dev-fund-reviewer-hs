@@ -495,6 +495,10 @@ spec = do
       (checkStatus refCheck, checkCode refCheck, checkDetail refCheck) `shouldBe` (Fail, Just Absent, "The delivery report names tag v1.4.0, which acme/sdk does not have.")
       checkStatus (snd (guessedTarget Map.empty "acme/sdk" cited [] Nothing)) `shouldBe` Unverified
 
+    it "says in the check's code when the report cites no tag, release or commit, and not when it cites a release that the repository lacks" $ do
+      let codeOf cited = checkCode (snd (guessedTarget Map.empty "acme/sdk" cited [] (Just (BranchHead pushedSha (DefaultBranch Nothing) True True posted))))
+      map codeOf [[], [CitedRef "v1.4.0" "release v1.4.0"]] `shouldBe` [Just Unnamed, Nothing]
+
     it "leaves the check unverified when the repository has one of the tags the report cites, though from after the report" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0", CitedRef "v1.3.0" "tag v1.3.0"]
           after = pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")

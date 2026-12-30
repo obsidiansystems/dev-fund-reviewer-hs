@@ -20,16 +20,18 @@ module Dfreview.Text
   , minute
   , isoSeconds
   , sentenceList
+  , firstToLast
   , upTo
   , more
   , mentioned
+  , onlyCommand
   , failureLine
   , isHex
   , showText
   ) where
 
 import Control.Exception (SomeException, fromException)
-import Data.List (find)
+import Data.List (find, unsnoc)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -149,6 +151,13 @@ sentenceList = \case
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
 
+-- | Names that follow each other, by the first and the last of them:
+-- @firstToLast ["A2", "A3", "A4"] == "A2 to A4"@. One alone is given as it is.
+firstToLast :: [Text] -> Text
+firstToLast names = case (names, unsnoc names) of
+  (first : _ : _, Just (_, final)) -> first <> " to " <> final
+  _ -> T.concat names
+
 -- | Names as one sentence lists them: the first @n@, and the rest counted
 -- in the words given for their number.
 upTo :: Int -> (Int -> Text) -> [Text] -> Text
@@ -163,6 +172,15 @@ more n = T.pack (show n) <> " more"
 -- | Names as one sentence lists them: the first eight, and how many more.
 mentioned :: [Text] -> Text
 mentioned = upTo 8 more
+
+-- | Whether a comment is only a command, such as @/vote@ or
+-- @/verify \@login@: a word that starts with a slash, and after it nothing
+-- but logins. A @/wrong@ mark says more, since it names a line of the bot's
+-- report.
+onlyCommand :: Text -> Bool
+onlyCommand body = case T.words body of
+  command : names -> "/" `T.isPrefixOf` command && all ("@" `T.isPrefixOf`) names
+  [] -> False
 
 -- | The first line of what a failure shows. The HTTP client shows the
 -- request before the reason, over many lines, so of a request that failed

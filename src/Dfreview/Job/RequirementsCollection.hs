@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, earlierComments, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors, unlinkedCommenters)
+import Dfreview.Checks.Report (bareComments, bodyIsReport, earlierComments, laterComments, linksOfReport, orShortComments, othersBefore, ownWords, pickReport, unlinkedAuthors, unlinkedCommenters)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -70,6 +70,9 @@ data CollectedRequirements = CollectedRequirements
   , reqsUnlinkedCommenters :: [Text]
   -- ^ With nothing read as the delivery, the accounts not linked to the
   -- grant that posted a comment with a link or a picture.
+  , reqsBareComments :: [Text]
+  -- ^ With nothing read as the delivery, the addresses of the grantee's
+  -- comments with neither a link nor a picture.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReposPastLimit :: [Text]
@@ -104,6 +107,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
         , cdReportText
         , cdUnlinked
         , cdUnlinkedCommenters
+        , cdBareComments
         , cdNotes
         } = collectForChecks (limitsReads envLimits) grantees gd
       notes = gdNotes <> cdNotes
@@ -124,6 +128,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsOthers = cdOthers
       , reqsUnlinked = cdUnlinked
       , reqsUnlinkedCommenters = cdUnlinkedCommenters
+      , reqsBareComments = cdBareComments
       , reqsRepos = cdRepos
       , reqsReposPastLimit = cdReposPastLimit
       , reqsReportAt = cdReportAt
@@ -249,6 +254,9 @@ data ChecksData = ChecksData
   , cdUnlinkedCommenters :: [Text]
   -- ^ With nothing read as the delivery, the accounts not linked to the
   -- grant that posted a comment with a link or a picture.
+  , cdBareComments :: [Text]
+  -- ^ With nothing read as the delivery, the addresses of the grantee's
+  -- comments with neither a link nor a picture.
   , cdNotes :: [Text]
   -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
   }
@@ -281,6 +289,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
         , cdReportText = reportText
         , cdUnlinked = unlinked
         , cdUnlinkedCommenters = unlinkedCommenters isGrantee reports gdFilteredComments
+        , cdBareComments = bareComments isGrantee reports gdFilteredComments
         , cdNotes = noReportNote picked
         }
 

@@ -28,6 +28,7 @@ module Dfreview.Markdown
   , outline
   , linesOutsideCode
   , shownLines
+  , itemsUnder
   , codeSpans
   , codeBlocks
   , codeTexts
@@ -69,7 +70,7 @@ import Dfreview.Markdown.Blocks
   )
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, htmlTextOf, isHiddenChar, markdownPath, renderedPath, shownChars, shownFile, visible)
 import Dfreview.Markdown.Html (inMarkdown)
-import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
+import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lastLineOf, lineOf, parse, typeOf)
 import Dfreview.Markdown.Tags (attributeOf, headingLevels)
 import Dfreview.Regex (Regex, allCaptures, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, oneLine)
@@ -254,6 +255,18 @@ linesOutsideCode text = filter (not . inCode . fst) (zip [1 ..] (T.lines text))
 -- | The lines of a text that a reader sees outside code, with their numbers.
 shownLines :: Text -> [(Int, Text)]
 shownLines = linesOutsideCode . visible
+
+-- | The lines on which the items of a list start, at any depth, for the list
+-- right under the paragraph that holds this line.
+itemsUnder :: Int -> Text -> [Int]
+itemsUnder line text =
+  [ item
+  | node <- everyNode (parse text)
+  , above : below : _ <- tails (childrenOf node)
+  , PARAGRAPH <- [typeOf above]
+  , inRange (lineOf above, lastLineOf above) line
+  , item <- itemLinesIn below
+  ]
 
 -- | What a reader sees of a piece of Markdown, and the same with its
 -- inline code blanked ('Seen').

@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, allCaptures, capture, captures, firstGroups, matches, regex, regexI, replaceAll)
-import Dfreview.Text (oneLine)
+import Dfreview.Text (firstToLast, oneLine)
 import Text.Read (readMaybe)
 
 -- | The PRs an issue names: the @#N@ of its title first, then every
@@ -228,14 +228,11 @@ sameTitle a b
 -- | @"Milestones 1 to 3"@ for a run of whole numbers, else
 -- @"Milestones 1 and 2"@ or @"Milestones 1, 3 and 5"@.
 severalNamed :: [Text] -> Text
-severalNamed numbers = "Milestones " <> if run then firstToLast else andList numbers
+severalNamed numbers = "Milestones " <> if run then firstToLast numbers else andList numbers
   where
     values = mapM readDigits numbers
     run = length numbers > 2 && maybe False consecutive values
     consecutive vs = and (zipWith (\v w -> w == v + 1) vs (drop 1 vs))
-    firstToLast = case (numbers, unsnoc numbers) of
-      (first : _, Just (_, final)) -> first <> " to " <> final
-      _ -> ""
     andList xs = case unsnoc xs of
       Just (before, final) | length xs >= 3 -> T.intercalate ", " before <> " and " <> final
       _ -> T.intercalate " and " xs

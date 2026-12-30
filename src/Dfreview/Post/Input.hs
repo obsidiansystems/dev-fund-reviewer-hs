@@ -8,6 +8,7 @@
 -- network: every field is already on disk.
 module Dfreview.Post.Input
   ( ReviewData (..)
+  , reviewSpec
   , reportRead
   , assessmentOf
   , claimsToReread
@@ -33,7 +34,7 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness (..), DroppedAsk (..), claimsNamed)
-import Dfreview.Types.Milestone (contextDelivery)
+import Dfreview.Types.Milestone (Spec, contextDelivery, contextSpec)
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
 import Dfreview.Types.Verdict (Assessment (..))
@@ -62,6 +63,10 @@ data ReviewData = ReviewData
   -- ^ How many runs a grantee may start per day (@config/limits.json@),
   -- which the comment tells them.
   }
+
+-- | What the milestone is judged by, as the checks read it.
+reviewSpec :: ReviewData -> Spec
+reviewSpec = contextSpec . checksContext . reviewChecks
 
 -- | Whether the review read a delivery report. Without one no check looked
 -- at the delivery, and the comment says so.

@@ -3,28 +3,33 @@
 -- for a criterion the review checked but did not judge, or, when no
 -- criteria could be read, why; then what a heads-up is, which of the
 -- criteria are the whole grant's, what the proposal says of the milestone
--- outside its lists, and the criteria of the proposal that this milestone
--- is not judged by, each with its points on lines of their own. The line of
--- a judged criterion that is cut links the line of the proposal on which it
--- starts.
-module Dfreview.Post.Render.Criteria (criteriaSection, criterionSources, judgedCriteria, namedCriterion, verdictWords) where
+-- outside its lists, with the checks that found no tag in the report where it
+-- names one, and the criteria of the proposal that this milestone is not
+-- judged by, each with its points on lines of their own. The line of a judged
+-- criterion that is cut links the line of the proposal on which it starts,
+-- and one that leads into a list of others says that it is the condition over
+-- them.
+module Dfreview.Post.Render.Criteria (criteriaSection, outsideWords, criterionSources, judgedCriteria, namedCriterion, verdictWords) where
 
 import Data.Ix (inRange)
+import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
-import Dfreview.Markdown (withoutEndMarks)
+import Dfreview.Markdown (itemsUnder, visible, withoutEndMarks)
 import Dfreview.Post.Escape (plain, prose)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), reviewSpec)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (Source, lineOfProposal, numberedSources, sourceWords, sourcesEnd)
-import Dfreview.Text (sentenceList)
+import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Text (code, firstToLast, sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec, criteriaProposal)
+import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), criteriaProposal)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 
 -- | The section, as lines. A criterion has no verdict when the AI review
@@ -39,7 +44,8 @@ criteriaSection issue review rechecked =
     <> outside
     <> notJudged
   where
-    spec = contextSpec (checksContext (reviewChecks review))
+    checks = reviewChecks review
+    spec = reviewSpec review
     judged = case judgedCriteria review rechecked of
       [] -> [T.unwords ("No criterion is judged." : map (sentence . plain 300) (specNotes spec))]
       criteria -> map (uncurry (criterionTextLine issue spec rechecked)) criteria
@@ -52,7 +58,8 @@ criteriaSection issue review rechecked =
       idents -> ["", "The proposal sets these criteria for the whole grant, so they apply here, at its last milestone: " <> sentenceList idents <> "."]
     outside = case proposalOutside =<< specProposal spec of
       Nothing -> []
-      Just text -> ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> plain 600 text]
+      Just text ->
+        ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> outsideWords (checksChecks checks) text]
     notJudged
       | null others = []
       | otherwise =
@@ -62,12 +69,35 @@ criteriaSection issue review rechecked =
     -- the whole grant's criteria are among these where 'ofGrant' names none
     orGrant = if null ofGrant then " or for the whole grant" else ""
 
+-- | What the proposal says outside its lists, as the section shows it. When
+-- this names a tag or a release and the code checks found in the delivery
+-- report none that a delivered repository had, the words end with that fact
+-- and the ids of these checks.
+outsideWords :: [Check] -> Text -> Text
+outsideWords checks text
+  | matches tagWords shown && not (null refs) && all ((== Just Unnamed) . checkCode) refs =
+      sentence shown
+        <> " The code checks found in the delivery report no tag, release or commit that "
+        <> sentenceList (map (plain 140 . checkSubject) refs)
+        <> " had by the time of the report (see "
+        <> sentenceList (map (code . findingId) refs)
+        <> ")."
+  | otherwise = shown
+  where
+    shown = plain 600 text
+    refs = filter ((== "MS-REF") . checkRule) checks
+
+-- | The words for tags, for what is tagged and for a release. The word
+-- releases is not among them, since a proposal says with it what is paid.
+tagWords :: Regex
+tagWords = regexI "\\b(?:tag(?:s|ged)?|release)\\b"
+
 -- | The milestone's criteria in the order of its spec, each with the
 -- verdict the review gave it, if it reached it.
 judgedCriteria :: ReviewData -> Rechecked -> [(Criterion, Maybe ItemVerdict)]
 judgedCriteria review rechecked =
   [ (criterion, Map.lookup (criterionId criterion) byItem)
-  | criterion <- specCriteria (contextSpec (checksContext (reviewChecks review)))
+  | criterion <- specCriteria (reviewSpec review)
   ]
   where
     byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
@@ -86,12 +116,12 @@ criterionTextLine issue spec rechecked criterion verdict = case verdict of
         <> lineId issue (kindOf verdict) (criterionId criterion)
         <> "` "
         <> shown
-    shown = namedCriterion criterionLength criterion
+    shown = namedCriterion spec criterionLength criterion
     whole ids =
       T.concat
         [ " The whole criterion starts at " <> sourceWords [source] <> "."
         | source <- criterionSources spec criterion
-        , shown /= namedCriterion maxBound criterion
+        , shown /= namedCriterion spec maxBound criterion
         , not (any citesStart ids)
         ]
     citesStart ident = case claimInput <$> Map.lookup ident (recheckedClaims rechecked) of
@@ -111,9 +141,34 @@ notJudgedLines :: Text -> [Text]
 notJudgedLines other = zipWith (<>) ("- " : repeat "  - ") (map (plain criterionLength) (T.lines other))
 
 -- | A criterion by its id and at most @n@ characters of its text, as its line
--- and the table on top of the comment ("Dfreview.Post.Render.Summary") name it.
-namedCriterion :: Int -> Criterion -> Text
-namedCriterion n criterion = "**" <> criterionId criterion <> "** " <> plain n (withoutEndMarks (criterionText criterion))
+-- and the table on top of the comment ("Dfreview.Post.Render.Summary") name
+-- it. One that is a condition over others is shown with their ids.
+namedCriterion :: Spec -> Int -> Criterion -> Text
+namedCriterion spec n criterion =
+  "**" <> criterionId criterion <> "** " <> plain n (withoutEndMarks (criterionText criterion)) <> conditionWords spec criterion
+
+-- | What follows a criterion that ends in a colon and has a list of others
+-- right under it in the proposal: that it is the condition over them.
+conditionWords :: Spec -> Criterion -> Text
+conditionWords spec criterion
+  | null others = ""
+  | otherwise = " (the condition over " <> named <> ")"
+  where
+    -- the criteria that name the milestone are numbered before those for every
+    -- milestone and for the whole grant, so one of another list, or the
+    -- condition itself, can stand between those of one list
+    named
+      | length others > 2 && others `isInfixOf` map criterionId criteria = firstToLast others
+      | otherwise = sentenceList others
+    others =
+      [ criterionId other
+      | ":" `T.isSuffixOf` criterionText criterion
+      , Just proposal <- [criteriaProposal spec]
+      , let items = itemsUnder (criterionLine criterion) (visible (proposalText proposal))
+      , other <- criteria
+      , criterionLine other `elem` items
+      ]
+    criteria = specCriteria spec
 
 -- | The most characters of a criterion that its line shows, whether it is
 -- judged here or not. A condition often stands at the end, so a long one is

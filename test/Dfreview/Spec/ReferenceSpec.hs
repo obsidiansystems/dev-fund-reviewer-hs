@@ -32,6 +32,11 @@ spec = describe "Dfreview.Spec.Reference" $ do
     refSeveral (milestoneOf "M1/M2") `shouldBe` ["1", "2"]
     numberOf "Milestones 1-3: Core" `shouldBe` Nothing
 
+  it "writes several milestones as a range when three or more follow each other, else one by one" $ do
+    severalNamed ["1", "2", "3"] `shouldBe` "Milestones 1 to 3"
+    severalNamed ["1", "2"] `shouldBe` "Milestones 1 and 2"
+    severalNamed ["1", "3", "5"] `shouldBe` "Milestones 1, 3 and 5"
+
   it "gives the number of each milestone that a title names, or none" $ do
     milestoneNumbers "Some grant #912 - Milestone 3B: Core" `shouldBe` ["3b"]
     milestoneNumbers "Milestones 1-3: Core" `shouldBe` ["1", "2", "3"]

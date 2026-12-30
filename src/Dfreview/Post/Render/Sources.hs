@@ -85,8 +85,8 @@ readsPercent = ["https://github.com/", "https://www.github.com/", "https://www.n
 -- Scan path or a code check's id is not one, so a link to it would lead
 -- nowhere. With what the gates read, the pages the code checks name, the
 -- lines of the proposal on which the criteria start or an amount for the
--- milestone stands, the delivery comments' addresses and the page of the
--- review's own run, these are the only addresses a comment may link.
+-- milestone stands, the addresses of the grantee's comments and the page of
+-- the review's own run, these are the only addresses a comment may link.
 confirmedUrls :: Rechecked -> [Text]
 confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims)
   where

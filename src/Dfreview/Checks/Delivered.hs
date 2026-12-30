@@ -765,7 +765,8 @@ notLookedUp repo unread consequence =
 -- branch at the time of the report, if it could be read, and whether
 -- GitHub's record of pushes shows it was the head then, or a check
 -- suite that the commit was there. The words on the commit give the day the
--- report was last changed.
+-- report was last changed. When the report cites nothing, the check's code
+-- says so too, which the comment reads ("Dfreview.Post.Render.Criteria").
 --
 -- The check fails when the report cites tags or commits and the
 -- repository has none of them, which no guess changes; its words then say
@@ -792,10 +793,11 @@ guessedTarget rules repo cited resolved = \case
      in ( guess sha how shown
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
-            else check rules "MS-REF" Unverified repo (why <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")
+            else (check rules "MS-REF" Unverified repo (why <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")){checkCode = unnamed}
         )
   where
     why = whyGuessed repo cited resolved
+    unnamed = if null cited then Just Unnamed else Nothing
     -- the citations the check answers for: all but release links
     answered = filter (not . isRelease) cited
     -- the repository has none of the tags and commits the report cites,
