@@ -97,6 +97,11 @@ spec = do
       forM_ ["Error: UNKNOWN_TOKEN: instrument not found", "ReferenceError: SIGNING_KEY is not defined", "NameError: name 'SIGNING_KEY' is not defined", "Error: User already exists: alice", "AssertionError: expected 'INTERNAL' to be 'USER_ALREADY_EXISTS'"] $ \own ->
         logNeed Offline own `shouldBe` Nothing
 
+    it "names a fresh ledger where LocalNet refused another build of a package, and no need where the run's own ledger did" $ do
+      let refused = "{\"code\":\"KNOWN_PACKAGE_VERSION\",\"cause\":\"Tried to vet two packages with the same name and version: edd5a8d8 (quickstart-licensing v0.0.1) and f0025d19 (quickstart-licensing v0.0.1).\",\"context\":{\"participant\":\"app-provider\"}}"
+      logNeed Localnet refused `shouldBe` Just Need{needWhat = "a fresh ledger", needLine = refused}
+      logNeed Offline refused `shouldBe` Nothing
+
     it "names the network where Go, or Python's requests or aiohttp, did not find a host that only has canton in its name" $ do
       let unresolved =
             [ "Get \"https://docs.canton.network/daml\": dial tcp: lookup docs.canton.network on 8.8.8.8:53: dial udp 8.8.8.8:53: connect: network is unreachable"

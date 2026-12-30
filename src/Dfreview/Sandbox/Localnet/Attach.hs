@@ -11,8 +11,9 @@
 --
 -- * the probe (@sandbox\/localnet\/probe.sh@), which checks that the three
 --   services answer and that Postgres, the host and the internet do not;
--- * provisioning (@provision.sh@), which creates the test parties and
---   gives them Canton Coin.
+-- * provisioning (@provision.sh@), which creates the test parties, gives
+--   Canton Coin to those with a wallet and uploads the licensing package of
+--   cn-quickstart.
 --
 -- The run then gets a folder, mounted read-only, with @localnet.env@ and
 -- the script that forwards its loopback ports to the three services

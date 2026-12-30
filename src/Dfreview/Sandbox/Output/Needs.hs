@@ -95,12 +95,15 @@ needIn network ls
   where
     missed = unanswered ls
     shown (need, patterns) =
-      Need need <$> find (\l -> any (`matches` l) patterns && not (served need l)) ls
+      Need need <$> find (\l -> any (`matches` l) patterns && not (served need l || ownBuilds l)) ls
     served need l =
       network == Localnet
         && need `elem` localnetNeeds
         && (matches localnetEndpoint l || saidAgain l)
     saidAgain l = isJust missed && not (matches anyPort l)
+    -- the ledger of a run without LocalNet is its own and starts empty, so
+    -- the delivery put both builds there
+    ownBuilds l = network /= Localnet && matches twoBuilds l
 
 -- | The need that the review's LocalNet meets at its own ports and names.
 cantonNode :: Text
@@ -150,18 +153,24 @@ noNode =
     -- a client can print an address or a cause between the two
     near = ".{0,160}?"
 
--- | The words of a line that shows that a party or a user was on the ledger
--- already, or that the ledger's time was past the one that a script set, as
--- a Canton node and Daml Script say it. The scripts of a package share the
--- ledger of their sandbox, and the runs of a review that of its LocalNet, so
--- another of them can be the cause. A node's error code alone does not count,
--- since a project's own test can name it.
+-- | The words of a line that shows that a party, a user or another build of a
+-- package was on the ledger already, or that the ledger's time was past the
+-- one that a script set, as a Canton node and Daml Script say it. The scripts
+-- of a package share the ledger of their sandbox, and the runs of a review
+-- that of its LocalNet, so another of them can be the cause, or the package
+-- that provisioning uploads. A node's error code alone does not count, since
+-- a project's own test can name it.
 usedLedger :: [Regex]
 usedLedger =
   [ regex "\\bParty already exists: party |\\bcreating user failed, as user \\S+ already exists\\b"
   , regex "\\bDaml\\.Script\\.Internal\\.\\S*:UserAlreadyExists\\b"
+  , twoBuilds
   , regex "\\bSetting time backwards is not allowed\\b"
   ]
+
+-- | A participant's refusal of a second build of a package at one version.
+twoBuilds :: Regex
+twoBuilds = regex "\\bTried to vet two packages with the same name and version\\b"
 
 -- | The words of a line that shows that no Docker daemon answered, as
 -- Docker's own client, Go programs, Testcontainers and scripts print it, or

@@ -15,6 +15,7 @@ module Dfreview.Sandbox.Localnet.Provision
   , localnetEnv
   , localnetVariables
   , bareAddresses
+  , licensingPackage
   ) where
 
 import Crypto.Hash.Algorithms (SHA256)
@@ -111,17 +112,23 @@ plainId ident = not (T.null ident) && T.length ident <= 300 && T.all (\c -> isAl
 
 -- | The text of @localnet.env@ for a run on LocalNet: the endpoints as a
 -- run sees them through its loopback forwarders, the party ids, the
--- tokens, and where a client with client credentials fetches the admin's
--- token. The names are @LOCALNET_*@ and the @CANTON_*@ names that the
--- Rust SDK's @canton_core::localnet@ reads. The lines are plain
--- @NAME=value@, so both a shell (@set -a; . localnet.env@) and a reader of
--- env files take them.
+-- tokens, where a client with client credentials fetches the admin's
+-- token, and the name of the package that provisioning uploads. The
+-- variables are @LOCALNET_*@ and the @CANTON_*@ names that the Rust SDK's
+-- @canton_core::localnet@ reads. The lines are plain @NAME=value@, for a
+-- shell (@set -a; . localnet.env@). The number sign of the package's name
+-- starts no comment there, since it stands inside a word.
 localnetEnv :: Text -> Provisioned -> Text
 localnetEnv version provisioned =
   T.unlines
     ( ("# written by the test environment for Splice LocalNet " <> version <> "; the tokens are made from LocalNet's public secret")
         : [name <> "=" <> value | (name, value) <- variablesOf version provisioned]
     )
+
+-- | The licensing package of cn-quickstart that provisioning uploads, as the
+-- Ledger API refers to a package by its name.
+licensingPackage :: Text
+licensingPackage = "#quickstart-licensing"
 
 -- | The names @localnet.env@ defines, which a run on LocalNet may give to
 -- a variable of its own (@request_run@'s @env@).
@@ -148,6 +155,7 @@ variablesOf version provisioned = variables
       [ ("LOCALNET_VERSION", version)
       , ("LOCALNET_DSO_PARTY", party "dso")
       , ("LOCALNET_SYNCHRONIZER_ID", provisionedSynchronizer provisioned)
+      , ("LOCALNET_LICENSING_PACKAGE", licensingPackage)
       ]
         <> [("LOCALNET_" <> T.toUpper name <> "_PARTY", party name) | name <- drop 1 testParties]
         <> [ ("LOCALNET_ADMIN_TOKEN", admin)

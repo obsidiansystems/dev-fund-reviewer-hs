@@ -53,6 +53,24 @@
         "3.6.3" = damlSdk { version = "3.6.3"; hash = "sha256-zaTyBs57TigcHWlW7mPxDNMdIuAljh6kKuMbxoQfKlQ="; };
       };
 
+      # The licensing package of cn-quickstart, Canton's example application, whose contracts the tests
+      # of an SDK create. provision.sh uploads it to a LocalNet. cn-quickstart publishes no DAR of it, so
+      # it is built here, with the image's own SDK whatever version its daml.yaml names.
+      cnQuickstart = pkgs.fetchFromGitHub {
+        owner = "digital-asset";
+        repo = "cn-quickstart";
+        rev = "b190110257a229478fae18781f258073baeca157";
+        hash = "sha256-uAHDc88zEueHozFlmGQVgKCiEuMV2ou38a3kWFLYBTA=";
+      };
+      licensingDar = let sdk = sdks."3.6.3"; in pkgs.runCommand "dfr-licensing-dar" { } ''
+        cp -r ${cnQuickstart}/quickstart/daml daml
+        chmod -R u+w daml
+        cd daml/licensing
+        sed -i 's/^sdk-version: .*/sdk-version: ${sdk.version}/' daml.yaml
+        HOME=$TMPDIR DPM_HOME=${sdk} ${sdk}/bin/dpm build
+        install -D .daml/dist/quickstart-licensing-0.0.1.dar $out/opt/dars/quickstart-licensing.dar
+      '';
+
       # nixpkgs' coreutils is one program that acts by the name it is started under, so a test that
       # starts `true` as `docker` fails. coreutils-prefixed has a program for each tool, with a g in
       # front of its name, and comes from cache.nixos.org. An override of our own would be compiled.
@@ -97,7 +115,7 @@
         name = "dfreview-run";
         maxLayers = 120;
         contents = with pkgs; [
-          user dockerTools.caCertificates dockerTools.usrBinEnv dockerTools.binSh toolchains
+          user dockerTools.caCertificates dockerTools.usrBinEnv dockerTools.binSh toolchains licensingDar
           bashInteractive separateCoreutils findutils gnugrep gnused gawk diffutils gnutar gzip xz zstd unzip zip which file procps
           git curl jq socat tini cacert gcc gnumake pkg-config cmake protobuf openssl.dev zlib.dev
           nodejs_22 corepack_22 (py python313) uv poetry cargo rustc clippy rustfmt go_1_26 jdk21 maven gradle_9 sbt ghc cabal-install nix-ld
