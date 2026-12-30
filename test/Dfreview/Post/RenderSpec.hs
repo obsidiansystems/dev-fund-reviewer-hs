@@ -660,6 +660,19 @@ spec = do
         `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Also linked: 1 pull request of `other/node`, whose code was not checked as delivered · Started by"
       linkedBody "https://github.com/acme/sdk/pull/1 https://github.com/canton-foundation/canton-dev-fund/pull/2" `shouldSatisfy` (not . T.isInfixOf "Also linked")
 
+    it "counts the linked pages of another kind, each once, of repositories that it does not name for their code or a pull request, and no issue, attached file, page outside a repository or page of the Fund's repository" $ do
+      let linkedBody said = delivering [report said] [target] []
+      linkedBody "It is in https://github.com/other/wallet/wiki."
+        `shouldSatisfy` T.isInfixOf " · Also linked: 1 page of `other/wallet`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/other/wallet/wiki https://github.com/other/wallet/wiki/ https://www.github.com/other/wallet/wiki#install https://github.com/other/wallet/discussions/7 https://github.com/other/node/wiki"
+        `shouldSatisfy` T.isInfixOf " · Also linked: 3 pages of `other/wallet` and `other/node`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/other/toolkit https://github.com/other/toolkit/wiki https://github.com/other/node/pull/7 https://github.com/Other/node/wiki"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not checked as delivered code: `other/toolkit` · Also linked: 1 pull request of `other/node`, whose code was not checked as delivered · Started by"
+      linkedBody "https://github.com/acme/sdk/wiki https://github.com/canton-foundation/canton-dev-fund/wiki https://github.com/other/node/issues/3 https://github.com/user-attachments/assets/1"
+        `shouldSatisfy` (not . T.isInfixOf "Also linked")
+      linkedBody "https://github.com/orgs/other/projects/5 https://github.com/users/other/projects/2 https://github.com/apps/other-bot/installations/new https://github.com/marketplace/actions/other-lint"
+        `shouldSatisfy` (not . T.isInfixOf "Also linked")
+
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
       let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" (DefaultBranch (Just "main")) True True at))
           guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)
