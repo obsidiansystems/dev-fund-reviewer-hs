@@ -13,8 +13,9 @@
 # A grantee may start reviews on the grant's open milestone issues. All
 # grantees of a milestone share its 3 runs a day.
 #
-# orgs names the grantee's organizations when the proposal's Organization field
-# does not. A listed reviewer from one of them counts as grantee on that grant.
+# orgs names the grantee's organizations when the proposal does not, neither in
+# its Organization field nor, where it has none, in its Author field. A listed
+# reviewer from one of them counts as grantee on that grant.
 
 version: 1
 draft: true

@@ -22,6 +22,11 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
   it "takes the first organization a proposal states, whichever label it has" $
     organizationLine (orgTable <> "\n**Organization:** Beta Works\n") `shouldBe` Just "Acme Labs"
 
+  it "takes the author for the organization of a proposal that has no such field" $ do
+    organizationLine "**Author:** Acme Labs GmbH  \n**Status:** Draft\n" `shouldBe` Just "Acme Labs GmbH"
+    organizationLine "**Author:** Acme Labs\n\n**Organization:**\n" `shouldBe` Just "Acme Labs"
+    organizationLine ("**Author:** alice-dev\n\n" <> orgTable) `shouldBe` Just "Acme Labs"
+
   it "names no organization for a proposal that names none" $
     organizationLine "**Champion:** Alice Dev\n\n**Organization:**\n" `shouldBe` Nothing
 
