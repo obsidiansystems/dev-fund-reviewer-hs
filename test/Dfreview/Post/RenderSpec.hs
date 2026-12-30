@@ -902,6 +902,12 @@ spec = do
       beside Missing (checkDetail paths) [guide, paths] `shouldBe` [guide]
       beside CantVerify guideAsked [guide, paths] `shouldBe` [paths]
 
+    it "leaves out each check whose address an ask names beside others with the same cause, and keeps one that the ask only counts, one with another cause and one whose address only starts a longer one" $ do
+      let pull number = guide{checkSubject = "https://github.com/acme/sdk/pull/" <> number, checkDetail = "GitHub does not show this repository; it may be private."}
+          refused = (pull "78"){checkDetail = "the page answered 503"}
+          asked = "https://github.com/acme/sdk/pull/12, https://github.com/acme/sdk/pull/34, https://github.com/acme/sdk/pull/78 and 1 more link: GitHub does not show this repository; it may be private."
+      beside Missing asked [pull "12", pull "34", pull "56", refused, pull "1"] `shouldBe` [pull "56", refused, pull "1"]
+
     it "keeps every finding, a check whose words only an undecided item gives, and every check when there was no evidence check" $ do
       let failed = guide{checkStatus = Fail}
       beside Missing guideAsked [failed] `shouldBe` [failed]

@@ -17,6 +17,7 @@ module Dfreview.Post.Render.Checks
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, isWeb)
+import Dfreview.Markdown (withoutEndMarks)
 import Dfreview.Post.Escape (codeOf, oneLine, plain, prose)
 import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Post.Render.Fold (counted, folded)
@@ -80,10 +81,11 @@ guessedChecks review =
     [c | c <- checksChecks (reviewChecks review), checkStatus c == Unverified, checkAtGuess c]
 
 -- | The checks that have a line of their own: every finding, and each other
--- check but one that an ask of the evidence check gives in the same words. The
--- grader's sheet shows the same checks ("Dfreview.Eval.Sheet.Reveal").
+-- check but one that an ask of the evidence check gives, its subject and what
+-- it found, alone or beside others of which it found the same. The grader's
+-- sheet shows the same checks ("Dfreview.Eval.Sheet.Reveal").
 listedChecks :: Maybe EvidenceArtifact -> [Check] -> [Check]
-listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (inAsk c `T.isInfixOf`) asks))
+listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (givesCheck c) asks))
   where
     asks =
       [ why
@@ -92,11 +94,10 @@ listedChecks evidence = filter (\c -> checkStatus c == Fail || not (any (inAsk c
       , checkedState item == Missing || checkedState item == CantVerify
       , Just why <- [checkedWhy item]
       ]
-    -- the words an ask takes over from a check, those of MS-FILES without
-    -- its subject, which only counts the paths
-    inAsk c
-      | checkRule c == "MS-FILES" = checkDetail c
-      | otherwise = checkSubject c <> ": " <> checkDetail c
+    givesCheck c ask = withoutEndMarks (checkDetail c) `T.isInfixOf` ask && namesSubject c ask
+    -- the subject is a word of its own, as the address of one pull request
+    -- can start that of another; that of MS-FILES only counts the paths
+    namesSubject c ask = checkRule c == "MS-FILES" || checkSubject c `elem` map withoutEndMarks (T.words ask)
 
 -- | What the code checks did not look at, and why: the delivery when no report
 -- was read, and what a repository holds when none was read.
