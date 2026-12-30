@@ -929,10 +929,30 @@ spec = do
       linkProblems (allowedLinks asking (rechecked [])) body `shouldBe` []
       noticeOf "Funding: 500,000 CC" `shouldBe` Nothing
 
-  describe "namedCriterion" $
+  describe "namedCriterion" $ do
     it "gives a criterion's id and its text without the marks that end it, shown as text and at most as long as asked" $
-      map (namedCriterion 20) [criterion "A1" "Use a | b of <img>;", criterion "A2" (T.replicate 21 "a")]
+      map (namedCriterion specification 20) [criterion "A1" "Use a | b of <img>;", criterion "A2" (T.replicate 21 "a")]
         `shouldBe` ["**A1** Use a \\| b of &lt;img&gt;", "**A2** " <> T.replicate 19 "a" <> "…"]
+
+    it "names after one that ends in a colon the criteria it is the condition over, which are those of the list right under it in the proposal" $ do
+      let condition = criterion "A1" "Demonstrated on DevNet:"
+          text = "**Acceptance Criteria.** Demonstrated on DevNet:\n\n- The pool.\n- The vault.\n- The relay.\n\nAlso:\n\n- The guide."
+          leading others = specification{specCriteria = condition : [(criterion ident "Works."){criterionLine = line} | (ident, line) <- others], specProposal = Just openProposal{proposalText = text}}
+          named others = namedCriterion (leading others) 60 condition
+          reviewed = (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = leading [("A2", 3)]}}}
+      named [("A2", 3), ("A3", 4), ("A4", 5), ("A5", 9)] `shouldBe` "**A1** Demonstrated on DevNet (the condition over A2 to A4)"
+      named [("A2", 3), ("A3", 9)] `shouldBe` "**A1** Demonstrated on DevNet (the condition over A2)"
+      named [("A2", 9)] `shouldBe` "**A1** Demonstrated on DevNet"
+      named [("A2", 3), ("A3", 4)] `shouldBe` "**A1** Demonstrated on DevNet (the condition over A2 and A3)"
+      named [("A2", 3), ("A3", 9), ("A4", 4), ("A5", 5)] `shouldBe` "**A1** Demonstrated on DevNet (the condition over A2, A4 and A5)"
+      namedCriterion (leading [("A2", 3)]) 60 condition{criterionText = "Demonstrated on DevNet."} `shouldBe` "**A1** Demonstrated on DevNet"
+      -- one read from the issue's body has no proposal to look in
+      namedCriterion (leading [("A2", 3)]){specProposal = Nothing} 60 condition `shouldBe` "**A1** Demonstrated on DevNet"
+      -- GitHub does not show the note, so for a reader the list stands right under the criterion
+      let noted = "**Acceptance Criteria.** Demonstrated on DevNet:\n\n<!-- a note -->\n\n- The pool."
+      namedCriterion (leading [("A2", 5)]){specProposal = Just openProposal{proposalText = noted}} 60 condition `shouldBe` "**A1** Demonstrated on DevNet (the condition over A2)"
+      -- in the table on top and in the criterion's own line
+      T.count "DevNet (the condition over A2)" (renderComment reviewed (rechecked [verdict "A1" Partly "Only the pool runs there."])) `shouldBe` 2
 
   describe "listedChecks" $ do
     let guide = check Map.empty "MS-EVIDENCE" Unverified "https://github.com/acme/sdk/blob/main/guide.md" "The delivery report names this path, which is not in acme/sdk at 0123456789ab."

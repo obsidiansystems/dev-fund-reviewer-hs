@@ -20,6 +20,7 @@ module Dfreview.Text
   , minute
   , isoSeconds
   , sentenceList
+  , firstToLast
   , upTo
   , more
   , mentioned
@@ -29,7 +30,7 @@ module Dfreview.Text
   ) where
 
 import Control.Exception (SomeException, fromException)
-import Data.List (find)
+import Data.List (find, unsnoc)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -148,6 +149,13 @@ sentenceList = \case
   [] -> ""
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
+
+-- | Names that follow each other, by the first and the last of them:
+-- @firstToLast ["A2", "A3", "A4"] == "A2 to A4"@. One alone is given as it is.
+firstToLast :: [Text] -> Text
+firstToLast names = case (names, unsnoc names) of
+  (first : _ : _, Just (_, final)) -> first <> " to " <> final
+  _ -> T.concat names
 
 -- | Names as one sentence lists them: the first @n@, and the rest counted
 -- in the words given for their number.

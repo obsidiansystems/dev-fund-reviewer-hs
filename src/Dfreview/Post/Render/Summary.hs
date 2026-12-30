@@ -7,7 +7,7 @@ module Dfreview.Post.Render.Summary (summary) where
 import Data.Maybe (isNothing, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), reviewSpec)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (failedChecks, guessedChecks, notChecked)
 import Dfreview.Post.Render.Criteria (judgedCriteria, namedCriterion)
@@ -33,7 +33,8 @@ summary review rechecked = table <> line
     judged = [(criterion, verdictVerdict v) | (criterion, Just v) <- judgedCriteria review rechecked]
     -- a Met leaves nothing open, so its id is enough
     cell Met = T.intercalate ", " . map criterionId
-    cell _ = T.intercalate "<br>" . map (namedCriterion 60)
+    cell _ = T.intercalate "<br>" . map (namedCriterion spec 60)
+    spec = reviewSpec review
     line = case maybeToList evidence <> findings of
       [] -> []
       found -> [T.intercalate " · " found, ""]

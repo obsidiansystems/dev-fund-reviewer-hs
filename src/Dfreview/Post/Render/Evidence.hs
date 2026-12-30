@@ -26,7 +26,7 @@ import Data.Text qualified as T
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain, prose)
-import Dfreview.Post.Input (ReviewData (..), assessmentOf)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, reviewSpec)
 import Dfreview.Post.Recheck (Rechecked (..), sourceChanged)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
@@ -35,7 +35,7 @@ import Dfreview.Text (code, more, plural, sentenceList, upTo)
 import Dfreview.Trigger.Status (granteesList, unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), droppedAsks)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), DroppedAsk (..), ItemState (..), alsoAskedItems, itemReason, missingItems, noReportFound, undecidedItems)
-import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Milestone (Criterion (..), Spec (..))
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 
@@ -46,8 +46,7 @@ evidenceSection issue review rechecked = case reviewEvidence review of
   Just evidence -> heading <> [""] <> body
     where
       completeness = evidenceCompleteness evidence
-      checks = reviewChecks review
-      criteria = specCriteria (contextSpec (checksContext checks))
+      criteria = specCriteria (reviewSpec review)
       unmapped = leftToReview review evidence
       heading = ["### Evidence check: " <> evidenceState review evidence]
       body

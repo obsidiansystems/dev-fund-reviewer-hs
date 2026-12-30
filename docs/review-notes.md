@@ -127,7 +127,7 @@ Two costs remain that come from libraries. Both were measured in this round, and
 ### Two readings that both readers share and that look wrong
 
 - In the Nodejumper proposal, Milestone 4 holds a table of payment tranches. Both readers take its rows for milestone sections, and number them 150, 160 and 910 after the amounts in the table's payout column.
-- Both read a lead-in such as "Demonstrated on DevNet:" as a criterion of its own.
+- Both read a lead-in such as "Demonstrated on DevNet:" as a criterion of its own. Of one read from a proposal, the comment now says which criteria it is the condition over (`Post.Render.Criteria`).
 
 ## Other changes of the same round
 
