@@ -15,7 +15,7 @@ import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, captures, matches, regex)
 import Dfreview.Spec.Criteria (sectionDrafts)
-import Dfreview.Spec.Draft (Draft (..))
+import Dfreview.Spec.Draft (Draft (..), names)
 import Dfreview.Spec.Labels (Label (..), labelOf)
 import Dfreview.Spec.Page (Item (..), Line (..), Page, leadOf)
 import Dfreview.Spec.Sections (Block (..), Layout (..), Section (..), within)
@@ -145,7 +145,7 @@ wideRest :: Page -> Block -> [Entry] -> [Draft]
 wideRest page block entries =
   [ d{draftKind = Acceptance}
   | d <- walk source (blockStart block + 1) (blockEnd block) (Just Acceptance) skip
-  , T.length (draftText d) >= 8
+  , names (draftText d)
   , not (hasList && draftProse d)
   , not (matches labelAlone (draftRaw d))
   ]

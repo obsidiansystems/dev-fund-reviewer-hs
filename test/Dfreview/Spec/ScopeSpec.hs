@@ -40,6 +40,9 @@ spec = describe "Dfreview.Spec.Scope" $ do
     scopeOf "Each milestone after Milestone 1 ships release notes." `shouldBe` Just (Named ["2", "3"])
     scopeOf "Every milestone up to Milestone 2 is reviewed by the grader." `shouldBe` Just (Named ["1", "2"])
     scopeOf "Milestones 1-2: all code has tests." `shouldBe` Just (Named ["1", "2"])
+    -- "on" is part of a range only alone
+    scopeOf "From Milestone 2 on, each release has notes." `shouldBe` Just (Named ["2", "3"])
+    scopeOf "The committee accepts the work for Milestone 2 on the following:" `shouldBe` Just (Named ["2"])
 
   it "gives no scope to a milestone named in passing" $ do
     scopeOf "The crates built in M1 are documented." `shouldBe` Nothing

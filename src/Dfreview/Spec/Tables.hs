@@ -18,7 +18,7 @@ import Dfreview.Types.Milestone (CriterionKind (..))
 -- A cell is read in the parts that its @\<br>@ tags divide it into. A part
 -- that starts with a list marker is one criterion. Any other part gives a
 -- criterion for each of its sentences, so @1. X. 2. Y.@ in one cell is two
--- criteria, and the bare @1.@ is too short to be kept.
+-- criteria, and the bare @1.@ is not kept, since it names nothing.
 tableDrafts :: Md.Table -> Maybe Int -> [Draft]
 tableDrafts table onlyRow =
   [ stated kind text (Md.rowLine row)

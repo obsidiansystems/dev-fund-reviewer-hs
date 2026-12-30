@@ -206,9 +206,10 @@ ownPart =
         <> "|deliver(?:y|ables?)|submissions?|completion|sign-?off|deadline)\\b"
     )
 
--- | @from Milestone 2 onward@, @Milestone 3 and later@.
+-- | @from Milestone 2 onward@, @Milestone 3 and later@, but not the "on" of
+-- @for Milestone 2 on the following:@.
 onward :: Regex
-onward = regexI "\\A\\s*(?:on(?:wards?)?|forward|and\\s+(?:later|beyond|after|on(?:wards?)?))\\b"
+onward = regexI "\\A\\s*(?:on(?:wards?)?(?!\\s+the\\s+following\\b)|forward|and\\s+(?:later|beyond|after|on(?:wards?)?))\\b"
 
 -- | "from" or "since" before a milestone.
 fromBefore :: Regex

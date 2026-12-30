@@ -93,13 +93,18 @@ renamedTo files path =
 
 -- | The organization a proposal names, under one of 'organizationLabels'. The
 -- first of them, when the proposal states the field more than once: the table
--- of fields comes first, and it is what the field means.
+-- of fields comes first, and it is what the field means. Older proposals
+-- have no such field and name the organization as their author.
 organizationLine :: Text -> Maybe Text
-organizationLine = listToMaybe . fieldValues organizationLabels
+organizationLine text = listToMaybe (fieldValues organizationLabels text <> fieldValues authorLabels text)
 
 -- | The labels under which a proposal may name its organization.
 organizationLabels :: [Text]
 organizationLabels = ["Organization", "Organisation", "Org"]
+
+-- | The labels under which a proposal names its author, or its authors.
+authorLabels :: [Text]
+authorLabels = ["Author", "Authors"]
 
 -- | Every value of a labelled field, in document order. A proposal that states
 -- a field twice, once in its table of fields and once in its prose, states it

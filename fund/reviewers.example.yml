@@ -38,6 +38,8 @@ teams:
 # that grant, so the run is charged and does not go past the evidence check.
 # Organizations match without case, accents or a legal form such as "LLC", and
 # a short name matches the longer name it starts: "Obsidian" is "Obsidian Systems".
+# So do the initials of a name of three words or more: "FCS" is "Finoa Consensus
+# Services".
 # A person in two groups has both roles.
 reviewers:
   # Binding voters and alternates. The bot cannot read team members, so they

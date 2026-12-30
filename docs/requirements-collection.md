@@ -139,11 +139,11 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 - **`readingProcess`** — sentences about how the Fund decides, numbered P1, P2, … and never judged.
 - **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged.
 
-`readingCriteria` assembles the first three into a flat list of `Criterion` values: deliverables numbered D1, D2, … and acceptance criteria numbered A1, A2, … The numbering is computed by `numbered` in `Dfreview.Spec.Draft`, which calls `kept` first to drop items shorter than eight characters or that only restate the milestone title.
+`readingCriteria` assembles the first three into a flat list of `Criterion` values: deliverables numbered D1, D2, … and acceptance criteria numbered A1, A2, … The numbering is computed by `numbered` in `Dfreview.Spec.Draft`, which calls `kept` first to drop items that name nothing, such as a number, or that only restate the milestone title.
 
 Criteria are extracted from a section by one of three strategies in `sectionDrafts`:
 
-- **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list).
+- **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list). Where the labels name acceptance criteria and no deliverable, `withTitled` reads the lists under the section's other titles as the deliverables.
 - **`Dfreview.Spec.Bare`** — the plain-list fallback, used when `Walk` finds nothing.
 - **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table. The row's description, scope or details join its deliverable.
 
@@ -151,7 +151,7 @@ One important boundary: sentences that describe how the Fund decides ("The commi
 
 A second boundary involves amendments. When a section is flagged as a replacement (`sectionReplacement`), its entries in proposal-wide acceptance sections are excluded — criteria from the superseded section are skipped with a note. What counts as the milestone's requirements is always the currently approved text.
 
-Scope attribution for free-floating sentences in proposal-wide sections is fully automated. `scopeOf` reads the criterion's own words first, then the heading over its line from `Dfreview.Spec.Leads`. A criterion scoped to `Every` becomes a general criterion; one scoped to a named set of milestones joins this milestone's items if its set includes this milestone, or `readingNotJudged` otherwise; one with no scope goes to the grant list at the proposal's last milestone. When the proposal has a single milestone, all shared acceptance criteria are assigned to it directly — the scoping machinery is bypassed.
+Scope attribution for free-floating sentences in proposal-wide sections is fully automated. `scopeOf` reads the criterion's own words first, then the words that lead into its list, the first sentence of its paragraph when that ends in "the following", or the heading over its line, all from `Dfreview.Spec.Leads`. A criterion scoped to `Every` becomes a general criterion; one scoped to a named set of milestones joins this milestone's items if its set includes this milestone, or `readingNotJudged` otherwise; one with no scope goes to the grant list at the proposal's last milestone. When the proposal has a single milestone, all shared acceptance criteria are assigned to it directly — the scoping machinery is bypassed.
 
 Any criterion exceeding `maxCriterion` (8,000 characters) causes the entire milestone to return no criteria. The check cannot safely judge a criterion it cannot fully read, so it refuses to judge any of them rather than partially checking the milestone. `firstOver` detects this case; when it fires, `milestoneReading` returns an empty `readingItems` and records the line of the offending item in a note.
 

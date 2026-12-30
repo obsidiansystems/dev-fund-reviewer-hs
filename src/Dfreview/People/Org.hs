@@ -103,13 +103,23 @@ leads :: [Text] -> [Text] -> Bool
 leads short long =
   length short <= length long && all (uncurry (==)) (zip short long)
 
--- | Whether two names are one organization: the same letters and digits,
--- or one leads the other, whole or by any part. The cases are the names
--- the Fund writes: @Obsidian@ for @Obsidian Systems@, @Freename AG@ for
--- @Freename@, @Bit Dynamics@ for @BitDynamics@.
+-- | The initials of a name of three words or more. Two letters could stand
+-- for too many names.
+initials :: NonEmpty Text -> Maybe Text
+initials name
+  | length name >= 3 = Just (foldMap (T.take 1) name)
+  | otherwise = Nothing
+
+-- | Whether two names are one organization: the same letters and digits, one
+-- leads the other, whole or by any part, or one is the initials of the
+-- other. The cases are the names the Fund writes: @Obsidian@ for @Obsidian
+-- Systems@, @Freename AG@ for @Freename@, @Bit Dynamics@ for @BitDynamics@,
+-- @FCS@ for @Finoa Consensus Services@.
 sameOrg :: Text -> Text -> Bool
 sameOrg a b = any matches (orgNamesOf b)
   where
     matches nameB = any (\nameA -> leadsA nameA nameB || leadsA nameB nameA) (orgNamesOf a)
-    leadsA nameA nameB = leads (NonEmpty.toList nameA) (NonEmpty.toList nameB) || joined nameA == joined nameB
+    leadsA nameA nameB =
+      let letters = joined nameA
+       in leads (NonEmpty.toList nameA) (NonEmpty.toList nameB) || letters == joined nameB || Just letters == initials nameB
     joined = T.concat . NonEmpty.toList

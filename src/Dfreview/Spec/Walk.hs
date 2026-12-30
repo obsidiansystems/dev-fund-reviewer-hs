@@ -16,10 +16,11 @@
 -- (@**Payment:**@) or a rule ends the part and opens none. Any other label
 -- on a line of its own ends the part too, except right under a criteria
 -- label, where it only introduces the list (@We ship these:@). A list item
--- that is a label of work done before the proposal is an item of the open
--- part. It ends the part only when it stands further out than the part's
--- list or, right after a criteria label that is a list item, than the
--- column where that item's text starts.
+-- that is a label of work done before the proposal, or of what is out of
+-- scope or what the work depends on, is an item of the open part, and the
+-- second gives no criterion. It ends the part only when it stands further
+-- out than the part's list or, right after a criteria label that is a list
+-- item, than the column where that item's text starts.
 module Dfreview.Spec.Walk
   ( walk
   , Source
@@ -36,7 +37,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Spec.Draft (Draft (..), append, draft, finish, proseDrafts, wrap)
-import Dfreview.Spec.Labels (Label (..), closes, isLabel, isPrior, kindOf, labelOf)
+import Dfreview.Spec.Labels (Label (..), closes, isLabel, isOutOfScope, isPrior, kindOf, labelOf)
 import Dfreview.Spec.Page (Item (..), Line (..), Page, classify, leadOf, lineAt)
 import Dfreview.Spec.Tables (tableDrafts)
 import Dfreview.Types.Milestone (CriterionKind (..))
@@ -77,9 +78,11 @@ data Walk = Walk
   }
 
 -- | The criteria between two lines, both included. The base kind is that
--- of an item under no label: none in a milestone's section, acceptance in
--- the proposal-wide section. A skipped line gives no item, though a list
--- item there still makes a list.
+-- of an item under no criteria label: none in a milestone's section,
+-- acceptance in the proposal-wide section, and a deliverable for the lists
+-- under other titles in a section that names no deliverable. A skipped line
+-- gives no item, though a list item there still makes a list, and words
+-- there are still prose of the open part.
 walk :: Source -> Int -> Int -> Maybe CriterionKind -> Set Int -> [Draft]
 walk source from to base skip = settled (go from start)
   where
@@ -97,7 +100,9 @@ walk source from to base skip = settled (go from start)
         , walkOwn = Nothing
         , walkText = Nothing
         }
-    settled w = map finish (reverse (mapMaybe (`IntMap.lookup` walkDrafts w) (walkOut w)))
+    settled w = filter (not . leftOut) (map finish (reverse (mapMaybe (`IntMap.lookup` walkDrafts w) (walkOut w))))
+    -- an item of what is out of scope is left out with all that is nested under it
+    leftOut d = maybe False (isOutOfScope . labelName) (labelOf True (draftRaw d))
 
     go n w
       | n > to = endBlock w
@@ -137,8 +142,11 @@ walk source from to base skip = settled (go from start)
       , null (walkProse w)
       , null (walkPara w) =
           w
-      -- "- **Already shipped:** ..." inside a list is an item, as new work can follow it
-      | Just item <- bullet, isPrior name, itemIndent item >= fromMaybe 0 (walkIndent w <|> fmap fst (walkOwn w)) = plainLine n raw bullet w
+      -- "- **Already shipped:** ..." and "- **Out of scope:** ..." inside a list are items, as new work can follow them
+      | Just item <- bullet
+      , isPrior name || isOutOfScope name
+      , itemIndent item >= fromMaybe 0 (walkIndent w <|> fmap fst (walkOwn w)) =
+          plainLine n raw bullet w
       -- "- **Payment:**", or a bold line that is no list item, ends the list
       | closes name || isNothing bullet =
           let mode = if closes name then Nothing else base
@@ -156,13 +164,17 @@ walk source from to base skip = settled (go from start)
         name = labelName label
         rest = labelRest label
 
--- | A skipped line: an empty draft for a list item, which numbering leaves out.
+-- | A skipped line: an empty draft for a list item or a line of words, which
+-- numbering leaves out, so that a title after it ends the part.
 skipped :: Int -> Line -> Walk -> Walk
-skipped n what w0 =
-  let w = endText w0
-   in case (walkMode w, what) of
-        (Just kind, Bullet _) -> (push (draft kind "" n) (endPara w)){walkCont = Nothing}
-        _ -> w{walkCont = Nothing}
+skipped n what w0 = open{walkCont = Nothing}
+  where
+    w = endText w0
+    blank kind = draft kind "" n
+    open = case (walkMode w, what) of
+      (Just kind, Bullet _) -> push (blank kind) (endPara w)
+      (Just kind, Words) -> w{walkProse = blank kind : walkProse w}
+      _ -> w
 
 plainLine :: Int -> Text -> Maybe Item -> Walk -> Walk
 plainLine n raw bullet w = case (walkMode w, bullet) of

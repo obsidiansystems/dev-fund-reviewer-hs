@@ -1,11 +1,13 @@
 module Dfreview.Spec.CriteriaSpec (spec) where
 
 import Control.Exception (evaluate)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Spec.Draft (append, draft, finish, points, wrap)
+import Dfreview.Spec.Draft (append, draft, draftLines, finish, names, points, wrap)
 import Dfreview.Spec.Find (findSection)
-import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), milestoneReading, readingCriteria)
+import Dfreview.Spec.Labels (isField, isOutOfScope)
+import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), bodyReading, milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections (layoutOf)
 import Dfreview.Spec.Title (milestoneOf)
@@ -34,13 +36,21 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     fmap (map criterionId . readingItems) reading `shouldBe` Just ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
     fmap (map criterionId . readingGeneral) reading `shouldBe` Just ["A9"]
 
-  it "reads labelled bullets, joins nested bullets and drops short items" $ do
+  it "reads labelled bullets and joins nested bullets" $ do
     let criteria = criteriaOf headingStyle "1"
     map criterionId criteria `shouldBe` ["D1", "A1"]
     map criterionText criteria
       `shouldBe` [ "A wallet for the Canton Network.; It works on MainNet."
                  , "The wallet signs a transfer to another account.; It does so in under two seconds."
                  ]
+
+  it "takes an item of one short word for a criterion, but no number, no word for nothing and no name of a field" $ do
+    textsFor "### Milestone 1: Alpha\n\n**Deliverables:**\n\n- SDK\n- N/A\n- None\n- TBD\n- TBA\n- TBC\n- TODO\n- Vaults" "1" `shouldBe` Just ["SDK", "Vaults"]
+    let row field = "| " <> field <> " | 2 |\n"
+    textsFor ("### Milestone 1: Alpha\n\n| Deliverable | Month |\n|---|---|\n" <> foldMap row ["1.", "**Estimated Delivery**", "Focus", "Release notes"]) "1"
+      `shouldBe` Just ["Release notes"]
+    textsFor "### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A wallet for every user.\n\n## Acceptance Criteria\n\n- Audit\n- TBD\n- All code is published." "1"
+      `shouldBe` Just ["A wallet for every user.", "Audit", "All code is published."]
 
   it "keeps on a line of its own each point of a criterion that the milestone is not judged by, also one that wraps onto a second line" $ do
     let doc =
@@ -63,6 +73,61 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     let criteria = criteriaOf unlabelled "1"
     map criterionId criteria `shouldBe` ["D1", "D2"]
     map criterionKind criteria `shouldBe` [Deliverable, Deliverable]
+
+  it "reads the lists under other titles as deliverables where no label names any, but no payment, nothing out of scope, no words after a title and no list before the first one" $ do
+    let titled = "### Milestone 1: Alpha\n\nA library for vaults.\n\n- **Scope:** a library for every team\n\n**Team:** Acme and two partners\n\n**Contracts Library:**\n\n- A vault with two owners\n\n**Payment:**\n\n- Half of it on delivery\n\n**Out of scope:**\n\n- A mobile app for the vault\n\n**Security:**\n\n- An audit of the vault\n\n**Acceptance Criteria:**\n\n- The library passes its tests"
+    map criterionId (criteriaOf titled "1") `shouldBe` ["D1", "D2", "A1"]
+    textsFor titled "1" `shouldBe` Just ["A vault with two owners", "An audit of the vault", "The library passes its tests"]
+    textsFor (titled <> "\n\n**Deliverables:**\n\n- A release of the library") "1"
+      `shouldBe` Just ["A release of the library", "The library passes its tests"]
+
+  it "takes a heading and a table for such a title too, and reads no item twice" $ do
+    textsFor "### Milestone 1: Alpha\n\n#### Contracts library\n\n- A vault with two owners\n\n#### Acceptance criteria\n\n- The library passes its tests" "1"
+      `shouldBe` Just ["A vault with two owners", "The library passes its tests"]
+    textsFor "### Milestone 1: Upkeep\n\n| Field | Details |\n|---|---|\n| Team | Acme |\n\nTwo people work on it for a year. This covers:\n\n- Security patches within 7 days\n\n**Acceptance Criteria.** The repository stays green." "1"
+      `shouldBe` Just ["Security patches within 7 days", "The repository stays green."]
+    textsFor "### Milestone 1: Pages\n\n- **Definition of done:** the pull requests are merged.\n\n**Pull requests submitted for:**\n\n- The layout of each page" "1"
+      `shouldBe` Just ["the pull requests are merged.", "The layout of each page"]
+
+  it "takes no item that says what is out of scope for a deliverable" $
+    [textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A vault with two owners\n- **" <> label <> ":** a mobile app for the vault") "1" | label <- ["Out of scope", "Out-of-scope", "Not in scope", "Non-goals", "Non goals", "Explicit non-goals"]]
+      `shouldBe` replicate 6 (Just ["A vault with two owners"])
+
+  it "goes on with a list after an item of what is out of scope, leaves out what is nested under that item, and keeps such words nested under a deliverable as part of it" $
+    [ textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A vault with two owners\n" <> excluded <> "\n- A guide for every user") "1"
+    | excluded <- ["- **Out of scope:** a mobile app", "- **Out of scope:**\n  - a mobile app", "  - **Out of scope:** a mobile app"]
+    ]
+      `shouldBe` [ Just ["A vault with two owners", "A guide for every user"]
+                 , Just ["A vault with two owners", "A guide for every user"]
+                 , Just ["A vault with two owners; Out of scope: a mobile app", "A guide for every user"]
+                 ]
+
+  it "leaves out an item that says what the milestone depends on, and reads the deliverables after it" $ do
+    textsFor "### Milestone 1: Alpha\n\n**Deliverables:**\n\n1. **Depends on:** the audit of the standard\n2. A vault with two owners\n\n**Acceptance criteria:**\n\n- The vault passes its tests" "1"
+      `shouldBe` Just ["A vault with two owners", "The vault passes its tests"]
+    -- also in a list under no label
+    textsFor "### Milestone 1: Alpha\n\n1. **Depends on:** the audit of the standard\n2. A vault with two owners" "1"
+      `shouldBe` Just ["A vault with two owners"]
+
+  it "makes no deliverable of a list under another title in an issue's body, which may hold the evidence of a delivery, and without labels reads the list of its milestone alone" $ do
+    let bodyTexts = map criterionText . readingCriteria . bodyReading . pageOf
+    bodyTexts "Milestone 2 is delivered.\n\n### Acceptance criteria\n\n- The wallet signs a transfer\n\n### Evidence\n\n- Demo: https://acme.example/demo\n\n### How to verify\n\n1. Clone the repository\n2. Run the tests"
+      `shouldBe` ["The wallet signs a transfer"]
+    bodyTexts "### Milestone 1: Alpha\n\n- A vault with two owners\n\n### Background\n\n- An earlier grant paid for the design" `shouldBe` ["A vault with two owners"]
+
+  it "makes no deliverable of a list under a heading of risks or the like, also when the list has a title of its own or follows a table" $
+    [ textsFor ("### Milestone 1: Alpha\n\n#### Contracts library\n\n- A vault with two owners\n\n#### Risks\n\n" <> title <> "\n\n- The standard may change\n\n#### Acceptance criteria\n\n- The library passes its tests") "1"
+    | title <- ["**Technical:**", "| Risk | Owner |\n|---|---|\n| A new standard | The team |"]
+    ]
+      `shouldBe` replicate 2 (Just ["A vault with two owners", "The library passes its tests"])
+
+  it "reads the list under a title after acceptance criteria that are a paragraph" $
+    textsFor "### Milestone 1: Upkeep\n\n**Acceptance Criteria:**\n\nThe repository stays green.\n\n**Maintenance covers:**\n\n- Security patches within 7 days" "1"
+      `shouldBe` Just ["Security patches within 7 days", "The repository stays green."]
+
+  it "takes bold words without a colon for such a title too" $
+    textsFor "### Milestone 1: Alpha\n\n**Contracts Library**\n\n- A vault with two owners\n\n**Acceptance Criteria**\n\n- The library passes its tests" "1"
+      `shouldBe` Just ["A vault with two owners", "The library passes its tests"]
 
   it "joins the description, the scope or the details of a table's row to its deliverable, also two of them, and makes no criterion of one in a table of payments" $ do
     let release header = "| Milestone; Deadline | Deliverable | Requested Funding (CC) | " <> header <> " |\n|---|---|---|---|\n| 1.1; Approval + 3 months | Localnet initial release | 1,000,000 | Command line utility and API |"
@@ -342,6 +407,97 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     map (textsFor doc) ["1", "2"]
       `shouldBe` [Just ["A wallet for every " <> who <> ".", "CI checks pass on the accepted pull requests."] | who <- ["user", "phone"]]
 
+  it "judges each milestone by every item of the list under words on each milestone" $
+    textsFor "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user.\n\n### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone.\n\n## Acceptance Criteria\n\nEach milestone is delivered when:\n\n- All code is published under Apache 2.0.\n- An audit report is published." "1"
+      `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0.", "An audit report is published."]
+
+  it "judges each milestone by the lists with titles that a sentence on each milestone leads into with a colon, but for a list whose title names another milestone" $ do
+    let doc lead =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "## Acceptance Criteria"
+            , lead
+            , "**Code:**\n\n- All code is published under Apache 2.0."
+            , "**Adoption (Milestone 2):**\n\n- Two teams use the wallet."
+            , "**Security:**\n\n- An audit report is published."
+            ]
+        shared = ["All code is published under Apache 2.0.", "An audit report is published."]
+    map (textsFor (doc "The committee will evaluate the completion\nof each milestone\nbased on:")) ["1", "2"]
+      `shouldBe` [Just ("A wallet for every user." : shared), Just (["A wallet for every phone.", "Two teams use the wallet."] <> shared)]
+    textsFor (doc "Each milestone is accepted when:\n\n**Tests:** Every call has a test.") "1"
+      `shouldBe` Just (["A wallet for every user.", "Tests: Every call has a test."] <> shared)
+    -- a sentence without a colon leads into no list, nor does one that goes on after it
+    [textsFor (doc lead) "1" | lead <- ["Each milestone can be evaluated on its own.", "Each milestone is judged on two grounds:\nthe code and the tests."]]
+      `shouldBe` replicate 2 (Just ["A wallet for every user."])
+
+  it "sets a paragraph for every milestone when its first sentence is on each milestone and ends in \"the following\"" $ do
+    let doc paragraph =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "## Acceptance Criteria"
+            , paragraph
+            ]
+        lead = "The committee judges each milestone on the following."
+        sentences = "All code is published under Apache 2.0. An audit report is published."
+        first paragraph = textsFor (doc paragraph) "1"
+    [first (lead <> between <> sentences) | between <- [" ", "\n"]]
+      `shouldBe` replicate 2 (Just ["A wallet for every user.", "All code is published under Apache 2.0.", "An audit report is published."])
+    -- also those far down in a long paragraph
+    fmap length (first (T.unlines (lead : replicate 9 "Every call has a test."))) `shouldBe` Just 10
+    -- what follows a colon is part of that sentence, and the next one is set for every milestone too
+    first ("The committee judges each milestone on the following: " <> sentences)
+      `shouldBe` Just ["A wallet for every user.", "The committee judges each milestone on the following: All code is published under Apache 2.0.", "An audit report is published."]
+    -- a full stop inside the first sentence does not end it
+    first ("The committee judges each milestone of CIP-0127 v1.0 on the following. " <> sentences)
+      `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0.", "An audit report is published."]
+    -- otherwise they stay with the last milestone
+    map first [lead <> "\n\n" <> sentences, "The code is ready. " <> lead <> " " <> sentences, "Each milestone is paid on its own. " <> sentences, "The committee judges the grant on the following. " <> sentences]
+      `shouldBe` replicate 4 (Just ["A wallet for every user."])
+
+  it "lets a sentence on some milestones hold for the lists with titles under it, until the next heading or until the words over a list name another milestone" $ do
+    let doc parts =
+          T.intercalate "\n\n" $
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "### Milestone 3: Gamma\n- **Deliverables:** A guide for every user."
+            , "## Acceptance Criteria"
+            ]
+              <> parts
+        -- what each milestone is judged by beside its own deliverable
+        shared parts = [maybe [] (drop 1) (textsFor (doc parts) number) | number <- ["1", "2", "3"]]
+        published = "All code is published under Apache 2.0."
+        code = "**Code:**\n\n- " <> published
+    shared ["Milestones 1 and 2 are accepted when:", code, "**Adoption (Milestone 2):**\n\n- Two teams use the wallet.", "**Security:**\n\n- An audit report is published."]
+      `shouldBe` [[published, "An audit report is published."], [published, "Two teams use the wallet.", "An audit report is published."], []]
+    [shared ["Milestone 1 is accepted when:", code, others <> " accepted when:\n\n- Every call has a test.", "**Adoption:**\n\n- Two teams use the wallet."] | others <- ["Milestone 2 is", "Milestones 1 and 2 are", "Each milestone is"]]
+      `shouldBe` [ [[published], ["Every call has a test."], ["Two teams use the wallet."]]
+                 , [[published, "Every call has a test."], ["Every call has a test."], ["Two teams use the wallet."]]
+                 , [[published, "Every call has a test."], ["Every call has a test."], ["Every call has a test.", "Two teams use the wallet."]]
+                 ]
+    -- a rule does not end it, and the next heading does
+    shared ["Milestones 1 and 2 are accepted when:", code, "---", "**Security:**\n\n- An audit report is published.", "### Adoption", "**Mainnet:**\n\n- Two teams use the wallet."]
+      `shouldBe` [[published, "An audit report is published."], [published, "An audit report is published."], ["Two teams use the wallet."]]
+    -- a line that goes on with an item is no such sentence, and a paragraph after the list is one
+    [ shared ["Milestone 1 is accepted when:\n\n- Every call has a test" <> more <> "\n- " <> published]
+      | more <- [", to which\n  Milestone 2 adds more.", ".\n\n  Milestone 2 adds more.", ".\n\nMilestone 2 is accepted when"]
+      ]
+      `shouldBe` [ [["Every call has a test, to which Milestone 2 adds more.", published], [], []]
+                 , [[published], ["Every call has a test.; Milestone 2 adds more."], []]
+                 , [["Every call has a test."], [published], []]
+                 ]
+    -- only the paragraph right before a list or a line with a label holds for it
+    shared ["Milestone 1 comes first.\n\nMilestone 2 is accepted when\n- " <> published]
+      `shouldBe` [[], [published], []]
+    shared ["Milestone 1 is accepted on two grounds\n**Tests:** Every call has a test.\n- " <> published]
+      `shouldBe` [["Tests: Every call has a test.", published], [], []]
+    -- after the words on another milestone, those of the heading hold again
+    shared ["### Each milestone", "Milestone 1 is accepted when:", code, "Milestone 2 is accepted when:\n\n- Every call has a test.", "**Adoption:**\n\n- Two teams use the wallet."]
+      `shouldBe` [[published, "Two teams use the wallet."], ["Every call has a test.", "Two teams use the wallet."], ["Two teams use the wallet."]]
+
   it "reads the list under a label Delivery and Acceptance in the milestone's own section as its acceptance criteria" $
     [textsFor ("### Milestone 1: Alpha\n\n**Deliverables:**\n\n- A wallet for every user.\n\n**" <> label <> ":**\n\n- CI checks pass on the accepted pull requests.") "1" | label <- ["Delivery and Acceptance", "Delivery & Acceptance"]]
       `shouldBe` replicate 2 (Just ["A wallet for every user.", "CI checks pass on the accepted pull requests."])
@@ -361,6 +517,26 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , "- **Deliverables:** A web wallet for every user."
             ]
     outsideFor amended "1" `shouldBe` Just "The wallet is a web page now."
+
+  describe "isField" $
+    it "knows the name of a field, also with the word delivery or date after it, and no longer text that starts with one" $
+      filter isField ["Focus", "Estimated Delivery", "Due date", "Notes:", "Release notes", "SDK"]
+        `shouldBe` ["Focus", "Estimated Delivery", "Due date", "Notes:"]
+
+  describe "isOutOfScope" $
+    it "knows a label of what is out of scope or of what the work depends on, also with words after it, and no label of the scope and no name of a field" $
+      filter isOutOfScope ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Depends on", "Scope", "Focus"]
+        `shouldBe` ["Out of scope", "Out-of-scope for this milestone", "Explicit Non-Goals", "Non goals", "Depends on"]
+
+  describe "draftLines" $
+    it "gives each line that a draft takes, with those of the items nested under it" $
+      draftLines [append "; " "Token flows" 4 (draft Acceptance "A demo shows:" 2), draft Deliverable "A web page" 7]
+        `shouldBe` Set.fromList [2, 3, 4, 7]
+
+  describe "names" $
+    it "takes a text with a word of three letters in any script, and no number, no amount, no word for nothing and no field's name" $
+      filter names ["SDK", "Πορτοφόλι", "1.", "N/A", "300,000 CC", "None", "TBD", "", "Estimated Delivery"]
+        `shouldBe` ["SDK", "Πορτοφόλι"]
 
   describe "points" $
     it "gives a draft with nothing under it as its one point, and else its own words and each item nested under it, with the line that the item wraps onto" $ do
@@ -416,7 +592,6 @@ headingStyle =
     , "**Deliverables:**"
     , "- A wallet for the Canton Network."
     , "  - It works on MainNet."
-    , "- Tiny."
     , ""
     , "**Acceptance Criteria:**"
     , "- The wallet signs a transfer to another account."

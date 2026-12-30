@@ -2,9 +2,11 @@
 --
 -- A section is read by its labels ("Dfreview.Spec.Walk"). Where that gives
 -- nothing, its list is read as a plain list of deliverables
--- ("Dfreview.Spec.Bare"). A section that is a row of a table gives the
--- criteria of the row's cells ("Dfreview.Spec.Tables"). The paragraphs
--- that give none are read apart ('outsideLists').
+-- ("Dfreview.Spec.Bare"). Where it gives acceptance criteria and no
+-- deliverable, the lists under other titles are the deliverables
+-- ('withTitled'). A section that is a row of a table gives the criteria of
+-- the row's cells ("Dfreview.Spec.Tables"). The paragraphs that give none
+-- are read apart ('outsideLists').
 module Dfreview.Spec.Criteria
   ( sectionDrafts
   , bodyDrafts
@@ -19,7 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Spec.Bare (bareBullets, labelUnderItem)
-import Dfreview.Spec.Draft (Draft (..), shown)
+import Dfreview.Spec.Draft (Draft (..), draftLines, shown)
 import Dfreview.Spec.Labels (Label (..), closes, closing, isLabel, labelOf)
 import Dfreview.Spec.Page (Line (..), Page (..), classify, leadOf, lineAt, lineCount)
 import Dfreview.Spec.Sections (Layout (..), Section (..), SectionStyle (..), within)
@@ -43,13 +45,16 @@ sectionDrafts page layout section
         Just table -> tableDrafts table (Just (sectionStart section))
         Nothing -> []
       -- a list whose first criteria label is nested under an item is read as a plain list
-      _ -> if null walked then bareBullets source from to True else walked
+      _
+        | null walked -> bareBullets source from to True
+        | otherwise -> withTitled page (from, to) walked
     walked
       | not accept && labelUnderItem source from to = []
       | otherwise = walk source from to (if accept then Just Acceptance else Nothing) Set.empty
 
 -- | The criteria an issue body lists: those of the whole body, read as one
--- section.
+-- section. A list under another title is left out there, since the body may
+-- be the delivery report, with its evidence and the steps to check it.
 bodyDrafts :: Page -> [Draft]
 bodyDrafts page = if null walked then bareBullets source 1 to False else walked
   where
@@ -58,6 +63,47 @@ bodyDrafts page = if null walked then bareBullets source 1 to False else walked
     walked
       | labelUnderItem source 1 to = []
       | otherwise = walk source 1 to Nothing Set.empty
+
+-- | The criteria that the labels between two lines gave. Where they name no
+-- deliverable, the items of the lists under other titles come first, as
+-- the deliverables:
+--
+-- > **Contracts Library:**
+-- >
+-- > - Modular Hooks
+-- >
+-- > **Acceptance Criteria:**
+-- >
+-- > - The library passes its tests.
+--
+-- A list before the first title is none of them. Right under a
+-- milestone's heading it holds the milestone's own parts, as
+-- @- **Scope:** ...@. Neither is a list under a heading of amounts, risks
+-- or the like.
+withTitled :: Page -> (Int, Int) -> [Draft] -> [Draft]
+withTitled page (from, to) labelled
+  | any delivered labelled = labelled
+  | otherwise = titled <> labelled
+  where
+    source = sourceOf page
+    titled = case filter title [from .. to] of
+      first : _ -> filter listed (walk source first to (Just Deliverable) (draftLines labelled))
+      [] -> []
+    listed d@Draft{draftLine = line} = delivered d && item line && not (underClosingHeading page from line)
+    delivered = (== Deliverable) . draftKind
+    title n = case source n of
+      (_, Heading _) -> True
+      -- the list after a table does not stand right under the milestone's heading
+      (_, TableHead _) -> True
+      (raw, Words) -> isTitle raw
+      _ -> False
+    item n = case source n of
+      (_, Bullet _) -> True
+      _ -> False
+
+-- | Whether a line is a label, or bold words alone with no colon.
+isTitle :: Text -> Bool
+isTitle line = maybe False (\label -> isLabel label || T.null (labelRest label)) (labelOf False line)
 
 -- | The paragraphs between two lines that gave no criterion, as a reader
 -- sees them, each with its first line. The set holds the lines that did
@@ -88,15 +134,19 @@ outsideLists page criteria (from, to) =
       Bullet _ -> False
       _ -> True
     plainWords n = case classify page n of
-      Words -> Set.notMember n criteria && not (labelled (lineAt page n))
+      Words -> Set.notMember n criteria && not (isTitle (lineAt page n))
       _ -> False
-    labelled line = maybe False (\label -> isLabel label || T.null (labelRest label)) (labelOf False line)
-    underClosing n = underHeading || underLabel
+    underClosing n = underClosingHeading page from n || underLabel
       where
-        underHeading = case Map.lookupLT n (pageHeadings page) of
-          Just (line, heading) -> line >= from && closes (Md.headingText heading)
-          Nothing -> False
         -- a closing label alone on its line, with a blank line under it
         underLabel = case dropWhile (T.null . T.strip . lineAt page) [n - 1, n - 2 .. from] of
           above : _ -> maybe False (\label -> T.null (labelRest label) && closing label) (labelOf False (lineAt page above))
           [] -> False
+
+-- | Whether the nearest heading over a line is one of dates, amounts,
+-- risks or the like. A heading before the first given line counts for
+-- none.
+underClosingHeading :: Page -> Int -> Int -> Bool
+underClosingHeading page from n = case Map.lookupLT n (pageHeadings page) of
+  Just (line, heading) -> line >= from && closes (Md.headingText heading)
+  Nothing -> False
