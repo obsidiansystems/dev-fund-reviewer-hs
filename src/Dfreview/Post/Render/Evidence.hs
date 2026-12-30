@@ -3,8 +3,8 @@
 -- add, what the report need not add, why the review stopped or went on, and
 -- how to start it again by editing the report, within the daily run limit.
 -- A review that read no report names the accounts not linked to the grant
--- that posted one or, if none did, a comment with a link, and says how each
--- gets linked.
+-- that posted one or, if none did, a comment with a link or a picture, and
+-- says how each gets linked.
 module Dfreview.Post.Render.Evidence
   ( evidenceSection
   , evidenceState
@@ -102,14 +102,15 @@ leftToReview review evidence
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
 -- line, with who can link it and how; else that the issue holds no report,
--- whose comments with a link the review did not read, and how such a
--- comment is read in its place, also one by a listed reviewer or a champion.
+-- whose comments with a link or a picture the review did not read, and how
+-- such a comment is read in its place, also one by a listed reviewer or a
+-- champion.
 noReportLines :: ReviewData -> [Text]
 noReportLines review = case checksUnlinked checks of
   [] ->
     [ noReportFound
         <> commentersWords commenters
-        <> " When a comment with a link is the delivery, a "
+        <> " When a comment with a link or a picture is the delivery, a "
         <> linker
         <> " can link its author to the grant and start the review with `/verify @login`."
         <> reviewersWords reviewers
@@ -124,8 +125,8 @@ noReportLines review = case checksUnlinked checks of
     reviews login = isChampion champions login || login `elem` startReviewers start
 
 -- | That the review did not read what these accounts not linked to the grant
--- posted with a link, as a sentence after another; nothing when there are
--- none. At most five are named, the last that commented.
+-- posted with a link or a picture, as a sentence after another; nothing when
+-- there are none. At most five are named, the last that commented.
 commentersWords :: [Text] -> Text
 commentersWords accounts = case accounts of
   [] -> ""
@@ -139,14 +140,15 @@ commentersWords accounts = case accounts of
         <> who
         <> " not linked to the grant."
 
--- | What these accounts posted with a link, with at most five of them named.
+-- | What these accounts posted with a link or a picture, with at most five
+-- of them named.
 postedWords :: [Text] -> Text
-postedWords accounts = upTo 5 more (map code accounts) <> " posted with a link"
+postedWords accounts = upTo 5 more (map code accounts) <> " posted with a link or a picture"
 
 -- | That @/verify \@login@ links none of these listed reviewers and
--- champions, who posted a comment with a link too, and how the account of
--- one who delivered is linked, as sentences after another; nothing when
--- there are none. At most five are named, the last that commented.
+-- champions, who posted a comment with a link or a picture too, and how the
+-- account of one who delivered is linked, as sentences after another; nothing
+-- when there are none. At most five are named, the last that commented.
 reviewersWords :: [Text] -> Text
 reviewersWords accounts
   | null accounts = ""

@@ -125,9 +125,9 @@ htmlToTextSpec = do
       , "<html><head><title>Docs</title><p>Install with npm.</p>"
       ]
       `shouldBe` replicate 4 "Docs\nInstall with npm."
-  it "puts each list item and each table cell on its own line" $
-    htmlToText "<ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table>"
-      `shouldBe` "one\ntwo\na\nb"
+  it "puts each list item, each table cell and a centered text on its own line" $
+    htmlToText "<ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table><center>three</center>four"
+      `shouldBe` "one\ntwo\na\nb\nthree\nfour"
   it "decodes a non-breaking space and collapses it like a space" $
     htmlToText "<p>a&nbsp;b</p>" `shouldBe` "a b"
   it "has no text for a page that holds none" $

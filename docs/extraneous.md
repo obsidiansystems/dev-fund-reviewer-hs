@@ -18,7 +18,7 @@ The same reasoning recurs, so it is stated once here:
 - **What it did:** `markdown/*` (6,500 lines), the HTML tokenizer in `refs.ts` (about 950 lines), the 2,125-name entity table and generated Unicode range and case-fold tables. Together they re-implemented GitHub's Markdown rendering so the bot could tell which text a person sees, which is hidden, and what a link's target is.
 - **Why extraneous:** GitHub renders Markdown with `cmark-gfm` and publishes it. The Haskell bot calls that library (`Dfreview.Markdown`). A re-implementation can only be as right as the original or worse, and FTP's own triage rates this code as about 10% essential and "the single largest source of delete-able code".
 - **What covers the risk:** the parser GitHub itself uses, plus `Post.Policy.linkProblems`, which parses the finished comment and fails the job on any link it did not expect.
-- **What would change this:** a text that `cmark-gfm` and github.com render differently in a way that hides or shows text. GitHub applies a sanitizer after `cmark-gfm`. The Haskell bot has none, and reads the words of raw HTML without the tags.
+- **What would change this:** a text that `cmark-gfm` and github.com render differently in a way that hides or shows text. GitHub applies a sanitizer after `cmark-gfm`. The Haskell bot has none, and reads the words of raw HTML, and of its tags the links and the pictures. The HTML blocks of a comment it writes in Markdown first, about 430 lines over TagSoup. `zenacy-html`, a parser by the rules of the browsers, was tried in its place and left out, since a comment of 65,000 ampersands used up 4 GB of memory.
 
 ## 2. Holding every text to GitHub's rendered page
 

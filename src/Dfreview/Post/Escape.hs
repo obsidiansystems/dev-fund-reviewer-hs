@@ -17,7 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown (shownChars)
 import Dfreview.Regex qualified as R (Regex, located, regex, regexI, replaceAll)
-import Dfreview.Text (code, cut)
+import Dfreview.Text (code, cut, oneLine)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
 -- links, mentions or HTML, cut to at most @max@ characters. The characters
@@ -88,11 +88,6 @@ entity text = case T.breakOn "&" text of
 -- | The two characters that would open or close an HTML tag.
 htmlEscape :: Text -> Text
 htmlEscape = T.replace "<" "&lt;" . T.replace ">" "&gt;"
-
--- | A run of one blank line in a submission's text, as 'oneLine' leaves
--- it, is no paragraph break: the renderer writes its own.
-oneLine :: Text -> Text
-oneLine = T.unwords . T.words
 
 -- | Text from outside shown as inline code, without the characters a
 -- reader does not see.

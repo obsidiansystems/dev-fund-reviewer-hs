@@ -69,7 +69,7 @@ data CollectedRequirements = CollectedRequirements
   -- grant that posted one, which a listed reviewer can link.
   , reqsUnlinkedCommenters :: [Text]
   -- ^ With nothing read as the delivery, the accounts not linked to the
-  -- grant that posted a comment with a link.
+  -- grant that posted a comment with a link or a picture.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReposPastLimit :: [Text]
@@ -226,7 +226,7 @@ data ChecksData = ChecksData
   { cdReports :: [ReportComment]
   -- ^ What the grantee claims to have delivered — the starting point for all checks.
   , cdGateReports :: [ReportComment]
-  -- ^ The delivery report alone, for the gates: a later comment with a link is no change of the report.
+  -- ^ The delivery report alone, for the gates: a later comment is no change of the report.
   , cdLaterComments :: [ReportComment]
   -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
   , cdEarlierComments :: [ReportComment]
@@ -248,7 +248,7 @@ data ChecksData = ChecksData
   -- grant that posted one.
   , cdUnlinkedCommenters :: [Text]
   -- ^ With nothing read as the delivery, the accounts not linked to the
-  -- grant that posted a comment with a link.
+  -- grant that posted a comment with a link or a picture.
   , cdNotes :: [Text]
   -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
   }

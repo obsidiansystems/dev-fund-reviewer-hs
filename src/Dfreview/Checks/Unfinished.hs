@@ -6,6 +6,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), lineFinding)
 import Dfreview.Markdown (Seen (..), ownText, seen, shownLines)
+import Dfreview.Markdown.Tags (markWords, openingMark)
 import Dfreview.Regex (Regex, matches, regex, replaceAll)
 import Dfreview.Spec.Sentences (sentencesAt)
 import Dfreview.Text (cut)
@@ -36,15 +37,6 @@ openSentences line =
   ]
   where
     shown = seen (replaceAll openingMark "&lt;" (T.strip line))
-
--- | The words that stand after the "<" in a mark of a template.
-markWords :: Text
-markWords = "(?:FILL|TODO|TBD|TBA)\\b"
-
--- | The "<" of a mark that can open an HTML tag: the one before one of these
--- words, with a backslash or without, and the third of "<<<".
-openingMark :: Regex
-openingMark = regex ("\\\\?<(?=" <> markWords <> ")|(?<=<<)<")
 
 -- | One of the words at the start of a sentence, a table cell or a bracket,
 -- or after a colon or a dash. It is no such word as a part of a name or of a

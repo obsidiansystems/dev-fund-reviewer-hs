@@ -128,9 +128,10 @@ spec = do
             , "The [tool](https://github.com/acme/tool) with its ![screen](https://acme.example/badges-page.png)"
             , "![Image](https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f)"
             , "![CI](https://github.com/acme/tool/actions/workflows/ci.yml/badge.svg) ![npm](https://img.shields.io/npm/v/@acme/tool)"
+            , "<img width=\"600\" alt=\"the flow\" src=\"https://acme.example/flow.png\">"
             ]
       map (linkUrl . citedLink) (reportLinks [postedOn 5 (T.unlines report)])
-        `shouldBe` ["https://github.com/acme/tool/raw/v1.0.0/docs/run.gif", "https://github.com/acme/tool", "https://acme.example/badges-page.png"]
+        `shouldBe` ["https://github.com/acme/tool/raw/v1.0.0/docs/run.gif", "https://github.com/acme/tool", "https://acme.example/badges-page.png", "https://acme.example/flow.png"]
 
   describe "amendsProposal" $ do
     let amending proposal report = [linkUrl (citedLink cited) | cited <- reportLinks [postedOn 5 (T.unlines report)], amendsProposal proposal cited]

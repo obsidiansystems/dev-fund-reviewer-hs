@@ -89,6 +89,17 @@ spec = do
     let plain = T.replace "We delivered milestone 2 of the grant." "We worked on the grant." (T.replace "the acceptance criteria" "the points we set" oneLinkReport)
     it "takes a comment long enough to be a report, with a delivery word and one link, also beside one that leads to no web page" $
       map commentLooksLikeReport [oneLinkReport, oneLinkReport <> "See [docs/guide.md](docs/guide.md)."] `shouldBe` [True, True]
+    it "takes a report that is written in HTML, with its one link there" $
+      commentLooksLikeReport ("<p>" <> T.replace "https://github.com/acme/sdk/tree/v1.2.0" "<a href=\"https://github.com/acme/sdk/tree/v1.2.0\">v1.2.0</a>" oneLinkReport <> "</p>") `shouldBe` True
+    it "takes a report that shows a picture and links nothing" $
+      commentLooksLikeReport (T.replace "https://github.com/acme/sdk/tree/v1.2.0" "<img width=\"900\" alt=\"result\" src=\"https://github.com/user-attachments/assets/abc\" />" oneLinkReport) `shouldBe` True
+    it "refuses a short comment with many pictures, in HTML and in Markdown, which add no words to it" $ do
+      let screens picture = "The screens of the release:\n" <> T.replicate 4 (picture <> "\n")
+      map (commentLooksLikeReport . screens) ["<img width=\"1512\" height=\"982\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f\" />", "![Image](https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f)"]
+        `shouldBe` [False, False]
+    it "counts the words of a comment in HTML without the tags, and none that it quotes there" $ do
+      let points = "<ul>" <> T.replicate 12 "<li><strong>Delivered</strong></li>" <> "<li><a href=\"https://github.com/acme/sdk\">SDK</a></li></ul>"
+      map commentLooksLikeReport [points, "<blockquote>" <> oneLinkReport <> "</blockquote><p>Thanks for the work!</p>"] `shouldBe` [False, False]
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
     it "takes a comment from 301 characters on" $ do
@@ -135,6 +146,12 @@ spec = do
           found = pickReport grantees' Nothing (issue "someone" "The milestone's list is here.") [other, first']
       map reportId found `shouldBe` [11]
 
+    it "gives an issue's body and a comment that are written in HTML in Markdown" $ do
+      let inHtml = "<h2>Delivery</h2>\n<p>" <> sampleReport <> "</p>"
+          bodies body comments = map (T.strip . reportBody) (pickReport grantees' Nothing (issue "acme" body) comments)
+      [bodies inHtml [], bodies "Nothing to see." [comment 11 "acme" "2026-01-05T10:00:00Z" inHtml]]
+        `shouldBe` replicate 2 ["## Delivery\n\n" <> T.unwords (T.lines sampleReport)]
+
     it "keeps every report-like comment of the first author, oldest first" $ do
       let one = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
           two = comment 12 "acme" "2026-01-06T10:00:00Z" sampleReport
@@ -154,7 +171,7 @@ spec = do
       found `shouldBe` []
 
   describe "orShortComments" $
-    it "keeps a report, and without one takes the grantee's comments with a link of their own, oldest first" $ do
+    it "keeps a report, and without one takes the grantee's comments with a link or a picture of their own, oldest first" $ do
       let short ident author = comment ident author ("2026-01-0" <> T.pack (show (20 - ident)) <> "T10:00:00Z")
           pulls = "PRs: https://github.com/acme/sdk/pull/7"
           comments =
@@ -165,11 +182,12 @@ spec = do
             , short 15 "acme" ("_Originally posted by @bob in " <> pulls <> "_")
             , short 16 "bob" pulls
             , short 17 "tracker[bot]" pulls
+            , short 18 "acme" "The count:\n\n![result](https://github.com/user-attachments/assets/abc)"
             ]
           taken = map reportId . orShortComments (`elem` ["acme", "alice", "tracker[bot]"]) comments
           report = pickReport (== "acme") Nothing (issue "acme" sampleReport) []
       taken report `shouldBe` [0]
-      taken [] `shouldBe` [12, 11]
+      taken [] `shouldBe` [18, 12, 11]
 
   describe "postedReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]
@@ -313,6 +331,9 @@ spec = do
 
     it "keeps no text that one of them hides in an HTML comment, also in one that is too long to keep whole" $
       map reportBody (othersBefore (== "acme") [] [report] [comment 9 "bob" "2026-01-03T10:00:00Z" ("We run it.<!--" <> T.replicate 120_000 "a" <> "-->")]) `shouldBe` ["We run it."]
+
+    it "gives one that is written in HTML in Markdown, without what it hides" $
+      map (T.strip . reportBody) (othersBefore (== "acme") [] [report] [comment 9 "bob" "2026-01-03T10:00:00Z" "<p>We run <b>it</b>.<!-- so far --></p>"]) `shouldBe` ["We run **it**."]
 
     it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
       let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."

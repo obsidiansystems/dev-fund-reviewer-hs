@@ -39,6 +39,10 @@ spec = do
       problems `shouldSatisfy` any (T.isInfixOf "line 2 links https://evil.example/y")
       problems `shouldSatisfy` any (T.isInfixOf "https://bare.example/z")
 
+    it "names a link in HTML that is not a confirmed source" $
+      linkProblems allowed "see <a href=\"https://evil.example/y\">the docs</a> and <a href=\"https://allowed.example/x\">these</a>"
+        `shouldBe` ["line 1 links https://evil.example/y, which is not a source the final check confirmed"]
+
   describe "chooseTags" $ do
     it "puts a champion first, leaves the grantee out, and skips who was tagged before" $ do
       let plan =

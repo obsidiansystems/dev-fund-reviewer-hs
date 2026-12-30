@@ -83,9 +83,9 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
   -- reads none of it.
   , checksUnlinkedCommenters :: [Text]
   -- ^ With nothing read as the delivery, the accounts not linked to the
-  -- grant that posted a comment with a link, the newest comment first. The
-  -- review reads none of it, and names them only when 'checksUnlinked' is
-  -- empty.
+  -- grant that posted a comment with a link or a picture, the newest comment
+  -- first. The review reads none of it, and names them only when
+  -- 'checksUnlinked' is empty.
   , checksChecklist :: Checklist
   -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   , checksChecks :: [Check]

@@ -143,6 +143,8 @@ data ReportComment = ReportComment
   , reportEditedAt :: Maybe UTCTime
   , reportUrl :: Text
   , reportBody :: Text
+  -- ^ Its text, with its HTML blocks written in Markdown. The lines that the
+  -- review names are those of this text, not those of its source.
   }
   deriving stock (Eq, Show, Generic)
 

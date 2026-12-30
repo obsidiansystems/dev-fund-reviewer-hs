@@ -189,7 +189,9 @@ library
     Dfreview.Markdown
     Dfreview.Markdown.Blocks
     Dfreview.Markdown.Hidden
+    Dfreview.Markdown.Html
     Dfreview.Markdown.Node
+    Dfreview.Markdown.Tags
     Dfreview.Marks
     Dfreview.Marks.Issue
     Dfreview.MonthlyTotals
@@ -460,6 +462,8 @@ test-suite spec
     Dfreview.Job.VerifySpec
     Dfreview.JsonSpec
     Dfreview.KindSpec
+    Dfreview.Markdown.HtmlSpec
+    Dfreview.Markdown.TagsSpec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec

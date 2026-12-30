@@ -78,7 +78,7 @@ The bot is split into three programs because each one is trusted with something 
 
 **Imports.** `Data.Text` is imported as `import Data.Text (Text)` and `import Data.Text qualified as T`. The same pattern is used for `Map`, `Set` and `ByteString`. Other imports list the names they use.
 
-**Regular expressions, Markdown and PDF.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments. The text of a PDF comes from `Dfreview.Pdf`, which wraps `pdf-toolbox-document`.
+**Regular expressions, Markdown and PDF.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments. The HTML blocks of a comment are written in Markdown when it is read (`Markdown.Html`), so every rule reads one language. The text of a PDF comes from `Dfreview.Pdf`, which wraps `pdf-toolbox-document`.
 
 **JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
 

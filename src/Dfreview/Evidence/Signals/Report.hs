@@ -460,11 +460,7 @@ sampleOutput facts
   | otherwise = No "No sample run, output or screenshot is given."
   where
     text = allText facts
-    said =
-      [ "a code block" | matches (regex "```") text
-      ]
-        <> ["a recording" | matches videoPattern text]
-        <> ["a screenshot" | matches picturePattern text]
+    said = ["a code block" | "```" `T.isInfixOf` text] <> recordingsIn text
 
 -- | Where the tests run, a count, or the tests by the path of a file, a
 -- folder or a script, in code, in the words of a link or in its address.

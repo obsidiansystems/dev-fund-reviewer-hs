@@ -596,8 +596,8 @@ attachedNote input =
         ]
 
 -- | The address of a file attached to an issue or a comment on GitHub. It
--- is looked for in the lines, since GitHub embeds a picture as HTML, which
--- 'links' and 'images' leave out.
+-- is looked for in the lines, which also hold one that neither 'links' nor
+-- 'images' gives, such as that of a video in HTML.
 attachedFile :: Regex
 attachedFile = regexI "https://github\\.com/user-attachments/[\\w/.-]+"
 

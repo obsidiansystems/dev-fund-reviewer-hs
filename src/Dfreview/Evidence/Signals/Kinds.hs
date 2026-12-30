@@ -275,9 +275,7 @@ recording facts
   | otherwise = No "No video or screenshot of the flows is given."
   where
     text = T.unlines (filter (not . offersOnRequest) (T.lines (allText facts)))
-    said =
-      ["a recording" | matches videoPattern text]
-        <> ["a screenshot" | matches picturePattern text]
+    said = recordingsIn text
 
 -- | The delivery's docs: a docs site or a docs page of a site that is not
 -- the network's own, or the docs folder or index page of a delivered

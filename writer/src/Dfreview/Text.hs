@@ -4,6 +4,7 @@ module Dfreview.Text
   , joinedLines
   , isFence
   , squashedLines
+  , oneLine
   , firstLine
   , lineRange
   , numberLines
@@ -59,7 +60,11 @@ isFence line =
 -- | A text without the white space that only lays it out: each run of it in
 -- a line is one space, and a line that holds nothing else is left out.
 squashedLines :: Text -> Text
-squashedLines = T.intercalate "\n" . filter (not . T.null) . map (T.unwords . T.words) . T.lines
+squashedLines = T.intercalate "\n" . filter (not . T.null) . map oneLine . T.lines
+
+-- | A text on one line, with one blank between its words.
+oneLine :: Text -> Text
+oneLine = T.unwords . T.words
 
 -- | The first line of a text, up to its first line feed or carriage return.
 firstLine :: Text -> Text

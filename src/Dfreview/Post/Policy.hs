@@ -144,7 +144,8 @@ allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrl
     ownRun = maybeToList (runPage (startRun (reviewStart review)))
 
 -- | One problem for each address the comment would link, as GitHub reads
--- it (Markdown links, autolinks and bare addresses), that is not allowed.
+-- it (Markdown links, autolinks, bare addresses and links in HTML), that is
+-- not allowed.
 --
 -- The renderer writes a link only for a confirmed source, what a gate read,
 -- a page a code check names, a line of the proposal, a comment of the

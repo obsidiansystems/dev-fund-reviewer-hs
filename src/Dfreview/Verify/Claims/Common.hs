@@ -46,7 +46,7 @@ import Dfreview.Http (escapedPath)
 import Dfreview.Markdown (renderedPath, shownChars, shownFile)
 import Dfreview.Pdf (isPdfPath)
 import Dfreview.Regex (Regex, matches, regex, regexI)
-import Dfreview.Text (lineRange)
+import Dfreview.Text (lineRange, oneLine)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
@@ -142,10 +142,6 @@ quotedLines :: Int -> Int -> Text -> Text -> Either Text (Text, Maybe Text)
 quotedLines from to name text = do
   sliced <- lineSlice from to text
   pure (linesWords from to <> " of " <> name, quoteText sliced)
-
--- | One line, with runs of white space made single spaces.
-oneLine :: Text -> Text
-oneLine = T.unwords . T.words
 
 -- | Whose word a cited page is, by the address cited and the one that
 -- answered after redirects. It is 'Independent' only when both are a known
