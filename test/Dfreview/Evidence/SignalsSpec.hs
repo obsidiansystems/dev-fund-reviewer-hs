@@ -551,6 +551,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "The SDK is published.\n\nSecurity review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+    it "credits a paragraph on a penetration test that holds a link, by each of its names" $
+      [answerTo SignalSecurityReview ("The " <> name <> " of the wallet: https://acme.io/report") | name <- ["penetration test", "pen-test", "pentest"]]
+        `shouldBe` replicate 3 (Yes "a paragraph on security, with a link")
+
     it "takes no address inside code for a link to the review" $
       answerTo SignalSecurityReview "Security review: the scanner posts its findings to `https://acme.io/api/findings`."
         `shouldBe` noReview
@@ -725,6 +729,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the conditions on security claims, a wallet flow and a payment in tiers" $
     it "hold for criteria that name one, and not for criteria on something else" $ do
       holds CondSecurityClaims ["The bridge is secure against replay attacks."] `shouldBe` True
+      holds CondSecurityClaims ["Internal audit of the bridge."] `shouldBe` True
       holds CondSecurityClaims ["The dashboard shows each party's holdings."] `shouldBe` False
       holds CondCriteriaNameWallet ["The dApp connects a CIP-0103 wallet and signs transfers."] `shouldBe` True
       holds CondCriteriaNameWallet ["The indexer serves ledger events over a REST API."] `shouldBe` False

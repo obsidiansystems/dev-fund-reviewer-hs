@@ -18,7 +18,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesPackage, negationWords, numeral, ownProduction, ownValidators, saidIn, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesOwnReview, namesPackage, negationWords, numeral, ownProduction, ownValidators, saidIn, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Evidence.Signals.Live (article, openCode, registries, saysLive, takenFrom)
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, regexSource, replaceAll)
@@ -43,7 +43,7 @@ condition = \case
   CondCriteriaSayLive -> anyCriterion (any saysLive . clausesOf . ownProduction)
   CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
   CondCriteriaNamePrs -> anyCriterion (matches prsPattern)
-  CondSecurityClaims -> anyCriterion (matches securityPattern)
+  CondSecurityClaims -> anyCriterion (\text -> matches securityPattern text || namesOwnReview text)
   CondAuditMilestone -> auditMilestone
   CondCriteriaCountAdopters -> anyCriterion (not . null . adopterCounts)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)

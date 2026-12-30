@@ -22,7 +22,7 @@ import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
 import Dfreview.Evidence.Artifacts (offersOnRequest, saysPrivate, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (auditWords, docsWords, notInternal)
+import Dfreview.Evidence.Kinds (auditWords, docsWords, notInternal, penetrationTest)
 import Dfreview.Evidence.Signals.Conditions (condition, criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), links, outline, plain)
@@ -42,7 +42,7 @@ securityReview facts
 -- | The words on security.
 securityWordsPattern :: Regex
 securityWordsPattern =
-  regexI ("\\b(threat model|security review|" <> auditWords <> "|findings?|severity|vulnerabilit\\w*|pen-?test\\w*)\\b")
+  regexI ("\\b(threat model|security review|" <> auditWords <> "|findings?|severity|vulnerabilit\\w*|" <> penetrationTest <> ")\\b")
 
 -- | One paragraph on the audit, with a PDF or the ID of a finding. Another
 -- link or severities alone may be less than the audit report, and a PDF on

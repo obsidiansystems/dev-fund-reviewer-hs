@@ -34,7 +34,7 @@ import Dfreview.Evidence.Checklist
   , scopeHolds
   )
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
-import Dfreview.Evidence.Kinds (milestoneKinds)
+import Dfreview.Evidence.Kinds (milestoneKinds, namesOwnReview)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Facts (allText, checksOf, claimsOf, criteriaOf, criteriaTexts, failureAmong, mappingsOf)
 import Dfreview.Spec.Process (isProcess, restatesDeliverables)
@@ -184,15 +184,17 @@ criterionStates facts = map stateOf criteria
     moreGone n = showText n <> " more " <> isAre n <> " gone"
 
 -- | One checklist item, decided. An item that does not apply to the
--- milestone's kinds, or whose trigger does not hold, is not applicable.
--- Otherwise the first signal that finds the item present decides; failing
--- that, the first that finds it missing; failing that, code cannot tell,
--- and the first that says what is unclear gives the reason. Only a missing
--- or undecided item can block the review. A missing item that would block
--- only for criteria whose evidence went to the committee or is offered on
--- request is Can't verify, and blocks nothing. The item that asks the report
--- to declare such evidence is never missing: with none declared, it does not
--- apply. Nor is one that blocks nothing and that the model's pass dropped.
+-- milestone's kinds, or whose trigger does not hold, is not applicable; the
+-- one on security claims applies to every kind where a criterion names a
+-- review of the team's own. Otherwise the first signal that finds the item
+-- present decides; failing that, the first that finds it missing; failing
+-- that, code cannot tell, and the first that says what is unclear gives the
+-- reason. Only a missing or undecided item can block the review. A missing
+-- item that would block only for criteria whose evidence went to the
+-- committee or is offered on request is Can't verify, and blocks nothing.
+-- The item that asks the report to declare such evidence is never missing:
+-- with none declared, it does not apply. Nor is one that blocks nothing and
+-- that the model's pass dropped.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
@@ -202,7 +204,11 @@ checkedItem facts item
   | why : _ <- [why | No why <- answers] = missing why
   | otherwise = result NotDecided (listToMaybe [why | Unclear why <- answers]) blocks
   where
-    applies = any (scopeHolds (factsKinds facts)) (itemAppliesTo item) && maybe True (`condition` facts) (itemTrigger item)
+    applies = maybe ofItsKinds triggered (itemTrigger item)
+    triggered trigger =
+      condition trigger facts
+        && (ofItsKinds || (trigger == CondSecurityClaims && any namesOwnReview (criteriaTexts facts)))
+    ofItsKinds = any (scopeHolds (factsKinds facts)) (itemAppliesTo item)
     answers = map (`signal` facts) (itemPresentIf item)
     blocks = condition (itemBlocks item) facts
     dropped = map droppedItem (foldMap evidenceMapDropped (factsMap facts))

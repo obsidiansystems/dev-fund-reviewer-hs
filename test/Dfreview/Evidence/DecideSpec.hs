@@ -88,6 +88,10 @@ theContext =
     , contextTargets = [aTarget]
     }
 
+-- | The context of a milestone with this one criterion.
+askingFor :: Text -> Context
+askingFor text = theContext{contextSpec = theSpec{M.specCriteria = [criterion "A1" Acceptance text]}}
+
 anIssue :: IssueRef
 anIssue =
   IssueRef
@@ -419,6 +423,16 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     list <- theChecklist
     -- EC-12 asks for a docs entry, and this milestone delivers no docs.
     stateOfId list "EC-12" >>= (`shouldBe` NotApplicable)
+
+  it "asks how security was reviewed where a criterion names a review of the team's own, though the milestone is neither code nor an audit, and not for another claim on security" $ do
+    list <- theChecklist
+    let statesOf text = [checkedState item | item <- completenessItems (decide list (asking text) [] Nothing), checkedId item == "EC-14"]
+        asking text =
+          theContext
+            { contextSpec = theSpec{M.specCriteria = [criterion "A1" Acceptance text, criterion "A2" Acceptance "The payment flow works"]}
+            , contextDelivery = [aComment{reportBody = "The payment flow is done."}]
+            }
+    map statesOf ["Internal audit of the payment flow", "Internal security review of the payment flow", "The payment flow is secure"] `shouldBe` [[Missing], [Missing], [NotApplicable]]
 
   it "decides EC-19, evidence that went to the committee, as present when the report declares some and as not applicable when it declares none, and blocks nothing for it" $ do
     list <- theChecklist
