@@ -1,6 +1,7 @@
 -- | MS-CI: the project's own CI at each delivered commit, read from GitHub's
 -- check runs. A run that failed fails the check; a commit whose runs were
--- all read and all passed passes. It is the project's CI, not an
+-- all read and all passed passes. A run of Dependabot decides nothing, since
+-- it does not test the delivered code. It is the project's CI, not an
 -- independent run, and the wording says so.
 module Dfreview.Checks.Ci
   ( CheckRun (..)
@@ -11,6 +12,7 @@ module Dfreview.Checks.Ci
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.List (partition)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -83,14 +85,15 @@ runPages = 10
 -- Only a run that succeeded is read as passing; a failed, cancelled or timed
 -- out run is a finding, and a commit with no completed run is unverified.
 -- So is a commit with more runs than were read, when none of those read
--- failed: a run that was not read could have failed. The
--- sentence says how many were not read. It counts checks by name, one as not
--- passing when any of its runs did not pass, since a nightly job has a run
--- for each night, and names those that did not fail too, as many as the
--- comment has room for ('failedDetail').
+-- failed: a run that was not read could have failed. The sentence says how
+-- many were not read. It counts checks by name, one as not passing when any
+-- of its runs did not pass, since a nightly job has a run for each night, and
+-- names those that did not fail too, as many as the comment has room for
+-- ('failedDetail'). The runs of Dependabot are named apart, after what the
+-- others decide.
 decideCi :: Rules -> Target -> CheckRuns -> Check
-decideCi rules target runs =
-  (check rules "MS-CI" status subject (detail <> "."))
+decideCi rules target CheckRuns{ciRuns = runs, ciTotal = total} =
+  (check rules "MS-CI" status subject (detail <> "." <> apart))
     { checkUrl = Just ("https://github.com/" <> repo <> "/commit/" <> sha)
     }
   where
@@ -99,13 +102,14 @@ decideCi rules target runs =
     short = T.take 12 sha
     subject = repo <> " CI at " <> short
     projectCi = "project's own CI at " <> short
-    completed = mapMaybe withConclusion (ciRuns runs)
+    (updates, completed) = partition (isUpdate . fst) (mapMaybe withConclusion runs)
+    apart = foldMap notCounted (checksOf updates)
     checks = checksOf completed
     completedChecks = plural (length checks) "completed check"
     failures = filter ((`notElem` allowed) . snd) completed
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
-    unread = ciTotal runs - length (ciRuns runs)
+    unread = total - length runs
     status
       | not (null failures) = Fail
       | null successes || unread > 0 = Unverified
@@ -113,13 +117,13 @@ decideCi rules target runs =
     detail
       | not (null failures) =
           firstWithin
-            (failedDetail target - 1)
+            (failedDetail target - 1 - T.length apart)
             [ notPassing <> ". These did not fail: " <> upTo n more (map runText others)
             | not (null others)
             , n <- othersNamed
             ]
             notPassing
-      | ciTotal runs == 0 = "GitHub lists no check run at " <> short
+      | total == 0 = "GitHub lists no check run at " <> short
       | null completed =
           "the " <> projectCi <> " has no completed check run" <> notRead
       | null successes =
@@ -166,6 +170,15 @@ withConclusion :: CheckRun -> Maybe (CheckRun, Text)
 withConclusion run = case ciRunConclusion run of
   Just conclusion -> Just (run, conclusion)
   Nothing -> Nothing
+
+-- | Whether a run is one of Dependabot, which GitHub runs to update a
+-- project's dependencies.
+isUpdate :: CheckRun -> Bool
+isUpdate = (== "Dependabot") . ciRunName
+
+-- | The sentence on a check that decides nothing, with a space before it.
+notCounted :: (CheckRun, Text) -> Text
+notCounted run = " " <> runText run <> " is not counted, since it updates dependencies and does not test the delivered code."
 
 -- | These checks as one sentence names them: the first eight, and how many
 -- more.

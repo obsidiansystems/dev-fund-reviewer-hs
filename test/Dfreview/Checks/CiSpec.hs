@@ -85,6 +85,21 @@ decideCiSpec = do
     folded `shouldSatisfy` T.isSuffixOf "a3 (success) and 5 more."
     T.length folded `shouldSatisfy` (<= foldedDetail)
 
+  it "leaves a run of Dependabot out of the decision, whatever its result, and names it apart" $ do
+    let decided runs = outcome (decideCi Map.empty sdk (CheckRuns runs (length runs)))
+    decided [run "Dependabot" "failure", run "build" "success", run "Dependabot" "success", run "deploy" "skipped"]
+      `shouldBe` (Pass, "the project's own CI at 0123456789ab has 2 completed checks: build (success) and deploy (skipped). Dependabot (failure, success) is not counted, since it updates dependencies and does not test the delivered code.")
+    decided [run "Dependabot" "success", run "build" "failure"]
+      `shouldBe` (Fail, "The project's own CI at 0123456789ab has 1 of 1 completed check not passing: build (failure). Dependabot (success) is not counted, since it updates dependencies and does not test the delivered code.")
+    decided [run "Dependabot" "success"]
+      `shouldBe` (Unverified, "the project's own CI at 0123456789ab has no completed check run. Dependabot (success) is not counted, since it updates dependencies and does not test the delivered code.")
+
+  it "leaves room for the sentence on Dependabot beside the names of the checks that did not fail" $ do
+    let long = [run (T.replicate 60 "a" <> T.pack (show n)) "success" | n <- [1 .. 8 :: Int]]
+        detail = checkDetail (decideCi Map.empty sdk{targetGuessed = True} (CheckRuns (run "build" "failure" : run "Dependabot" "failure" : long) 10))
+    detail `shouldSatisfy` T.isInfixOf "a2 (success) and 6 more. Dependabot (failure) is not counted"
+    T.length detail `shouldSatisfy` (<= foldedDetail)
+
   it "names none of the checks that did not fail when there is no room for one beside those that did" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run (T.replicate 900 "a") "failure", run "lint" "success"] 2))
       `shouldSatisfy` T.isSuffixOf "a (failure)."
