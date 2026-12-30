@@ -79,3 +79,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Monthly reports
 
 30. **Monthly maintenance reports.** The proposal says that the bot runs on every new delivery report. Default (`Kind.isMilestoneIssue`): a report starts a review on an issue that has the label `milestone-tracking` or names a milestone in its title. The monthly reports of the maintenance grants have neither, so only a listed reviewer or the champion can start one there. They are 28 of the 109 past deliveries in `eval/labels.json`. Should they start a review too?
+
+## Facts on the chain
+
+31. **A Scan that the jobs can reach.** Delivery reports cite update IDs on MainNet. Default (`DFREVIEW_SCAN_URL`, not set): without the address of a Scan, the bot reports each of these IDs as not verified, and an item that rests on one is Can't verify. The Scan of MainNet that we tried answers only addresses that its operator has let in, and the machines of GitHub Actions share addresses that change. Can the Foundation name a Scan of MainNet that the bot's jobs may call?

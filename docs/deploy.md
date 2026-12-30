@@ -66,7 +66,7 @@ The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The 
 | `DFREVIEW_LABEL` | The name of the label that starts a review. While it is not set, no label does. |
 | `DFREVIEW_AGENT` | Set to `off` to run every review without the model. The comment then contains the gates and the code checks, and says that the AI review did not run. |
 | `DFREVIEW_SANDBOX` | Set to `off` to skip the test host. The review then uses no build or test results, and says so. |
-| `DFREVIEW_SCAN_URL` | The public address of a Scan service that the jobs can reach, which ends with `/api/scan`. The update IDs that a delivery report cites are looked up there. One that this Scan does not have, such as an ID of another network, is reported as not verified. So are all of them when no address is set, or when it does not answer as a Scan does. |
+| `DFREVIEW_SCAN_URL` | The public address of a Scan service that the jobs can reach, which ends with `/api/scan`. The update IDs that a delivery report cites are looked up there. One that this Scan does not have, such as an ID of another network, is reported as not verified. So are all of them when no address is set, or when it does not answer as a Scan does. Question 31 of the [questions for the committee](committee-questions-m1.md) asks for one of MainNet. |
 
 ## The GitHub App
 
