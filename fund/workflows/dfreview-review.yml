@@ -8,9 +8,10 @@
 #   start -> start-write -> checks -> evidence -> investigate -> sandbox -> assess -> verify -> publish
 #
 # If the evidence check finds that evidence is missing, the review skips from
-# "evidence" straight to "verify". The "manifest" job always runs last.
+# "evidence" straight to "verify", unless it is a measurement or someone outside
+# the grantee set asked for it. The "manifest" job always runs last.
 #
-# Each job writes one JSON file and publishes the file's SHA-256 digest as a
+# The jobs write JSON files. The SHA-256 digest of each that a later job uses is a
 # job output. A later job receives that digest in DFREVIEW_DIGEST_<NAME> and
 # reads the file only if the file matches it. This matters because any job
 # can overwrite another job's artifact, but a job can set only its own outputs.

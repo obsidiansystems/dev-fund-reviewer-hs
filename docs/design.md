@@ -14,7 +14,7 @@ This document covers:
 
 ## 1. What the bot does
 
-A review is a sequence of jobs. All the jobs of one review share a folder, called the *run folder*. Each job reads the JSON files that earlier jobs wrote there and writes one file of its own. Before reading a file, a job checks the file's SHA-256 digest against the digest that the writing job published.
+A review is a sequence of jobs. All the jobs of one review share a folder, called the *run folder*. Each job reads the JSON files that earlier jobs wrote there and writes files of its own. Before reading a file, a job checks the file's SHA-256 digest against the digest that the writing job published.
 
 | Job | Output | What it does |
 |---|---|---|
@@ -32,9 +32,9 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 
 The bot is split into three programs because each one is trusted with something different:
 
-- **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
+- **`dfreview`** runs every job above except the two that write to GitHub and, in a review on GitHub, the sandbox job, which runs on the test host. It never holds a write credential.
 - **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again, and it reads the project board for the gates. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a `/verify` by a listed reviewer or the milestone's champion would link the account.
-- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
+- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on. The service runs as root, and so must every command but `check`, `keygen` and `reap --dry-run`.
 
 ### Terms
 
@@ -78,7 +78,7 @@ The bot is split into three programs because each one is trusted with something 
 
 **Imports.** `Data.Text` is imported as `import Data.Text (Text)` and `import Data.Text qualified as T`. The same pattern is used for `Map`, `Set` and `ByteString`. Other imports list the names they use.
 
-**Regular expressions, Markdown and PDF.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments. The HTML blocks of a comment are written in Markdown when it is read (`Markdown.Html`), so every rule reads one language. The text of a PDF comes from `Dfreview.Pdf`, which wraps `pdf-toolbox-document`.
+**Regular expressions, Markdown and PDF.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments. The HTML blocks of a comment are written in Markdown when it is read (`Markdown.Html`), so every rule reads one language. `tagsoup` reads the tags, and only the step from them to Markdown is our own, since no library we found fits. `pandoc` is under the GPL, and it drops videos, hidden comments and marks such as `<TBD>`, or leaves them as HTML. The Haskell binding of `cmark-gfm` cannot write a table. The text of a PDF comes from `Dfreview.Pdf`, which wraps `pdf-toolbox-document`.
 
 **JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
 
@@ -173,7 +173,7 @@ The design is meant to guarantee the following.
 - **A job cannot silently alter another job's output.** A job reads another job's file only if the file matches the digest that the other job published as its output.
 - **The model cannot assert a fact.** It can only name a location. Code opens the location to confirm the fact, and the verify job opens it a second time before anything is posted.
 - **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.
-- **The bot's write to the project board is narrow.** It is a single mutation of a single field. The bot never moves an item into or out of the columns that `config/board.json` forbids, and it never overrides a change that a person made after the bot's last write.
+- **The bot's write to the project board is narrow.** It is a single mutation of a single field. The bot never moves an item into or out of the columns that `config/board.json` forbids, and a change that a person made after the bot's last write stands until the delivery report changes after it.
 - **The test host is never sent a command.** It works out what to run from commits, package versions and template names, and it signs each result for one specific plan.
 
 ## 7. The agent framework, the tolerance and the limits

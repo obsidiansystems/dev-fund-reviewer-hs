@@ -12,14 +12,14 @@ This page explains why each layer exists, what it contributes, and how the layer
 
 | Layer | Question | Source | When |
 |---|---|---|---|
-| Check rules | What named checks does the system know, and what policy backs them? | `criteria/dev-fund.json` | Loaded on demand by the checks step |
+| Check rules | What named checks does the system know, and how severe is a failed one? | `criteria/dev-fund.json` | Loaded on demand by the checks step |
 | Process gates | Has the committee's procedural process been followed? | `config/gates.yml` | Step 1 (`staticAnalysisJob`) |
 | Proposal criteria | What did this grantee specifically promise to deliver? | The approved proposal text | Step 1 (`staticAnalysisJob`) |
 | Evidence checklist | Is the report complete enough to warrant a full review? | `criteria/evidence-checklist.json` | Loaded in step 1, applied in step 2 |
 
 They are not four ways of saying the same thing. Each asks something the others cannot:
 
-- The **check rules** say what the system is capable of checking and what the Fund has authorised it to check for.
+- The **check rules** say what the system is capable of checking and how severe a failed check is, unless the check gives a lesser fault a lower severity.
 - The **process gates** say whether the committee's own process ran correctly on this milestone — independent of what the grantee delivered.
 - The **proposal criteria** say what this specific grantee committed to, in their own words, in their approved proposal.
 - The **evidence checklist** says whether the report is structurally complete enough to run the AI review — a gate on the review's feasibility, not its outcome.
@@ -42,7 +42,7 @@ flowchart LR
     end
 
     RC -->|"issue · comments · spec · reports\n(for gates)"| G
-    RC -->|"repos · links · issueRef · checklist …\n(for checks input)"| C
+    RC -->|"repos · links · issueRef …\n(for checks input)"| C
     G -->|"[GateResult]"| out["checks.json\n(StaticAnalysisArtifact)"]
     C -->|"Context · [Check]"| out
     RC -->|"Checklist"| out
@@ -163,7 +163,7 @@ Any criterion exceeding `maxCriterion` (8,000 characters) causes the entire mile
 
 The proposal criteria say *what* was promised. The evidence checklist asks a prior question: is there enough in the report to even begin verifying it?
 
-The checklist has 25 items, each covering a structural property of the delivery report — not "is the milestone met" but "is there something here to look at": a link to the delivered code, a package version, a test command, an update ID. Items are tagged by milestone type (`appliesTo`) and filtered to the applicable ones by detecting the milestone's type from keywords in the criteria text and the report.
+The checklist has 25 items, each covering a structural property of the delivery report — not "is the milestone met" but "is there something here to look at": a link to the delivered code, a package version, a test command, an update ID. Items are tagged by milestone type (`applies_to`) and filtered to the applicable ones by detecting the milestone's type from keywords in the criteria text, and from a package version or a pull request into another repository in the report.
 
 ### Loading (step 1 — requirements collection)
 
@@ -179,7 +179,7 @@ The parsed `Checklist` is carried in `CollectedRequirements.reqsChecklist`, plac
 
 ### Milestone type detection
 
-Milestone type detection lives in `Dfreview.Evidence.Kinds.milestoneKinds`. It reads each kind's pattern against the criteria texts and the report and returns the set of applicable kinds. Five non-obvious behaviors govern this detection:
+Milestone type detection lives in `Dfreview.Evidence.Kinds.milestoneKinds`. It reads each kind's pattern against the criteria texts, adds the kinds that the report itself gives, and returns the set of applicable kinds. Five non-obvious behaviors govern this detection:
 
 - **Negation handling.** A pattern matched in a phrase a negation stands before ("has not yet been audited") contributes no kind. The negation regex looks up to three words back, plus the `non-` prefix joined directly to the matched word.
 - **The team's own audit.** An internal audit, security review or penetration test adds no `Audit` kind: the item of that kind asks for an auditor's report, and the one on the security review asks about the team's own, whatever kinds the milestone is of.
@@ -193,7 +193,7 @@ The intuition: a full AI review is expensive, and some submissions arrive withou
 
 ## How the layers interact
 
-The check rules underpin everything: every static check in the system calls `check` from `Dfreview.Config.Rules`, which fills in severity from the rule.
+The check rules underpin nearly every static check. A check is made with `check` from `Dfreview.Config.Rules`, which fills in severity from the rule. Only the check that says whether a delivery report was found and the one that says whether the criteria could be read are built in `Dfreview.Job.Checks`, each with its severity written in the code.
 
 The proposal criteria feed the evidence checklist: `milestoneKinds` reads both the criteria text and the report to classify the milestone, and that classification filters which checklist items apply. A milestone's promises shape which evidence is required.
 

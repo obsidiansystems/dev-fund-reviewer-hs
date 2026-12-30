@@ -147,7 +147,7 @@ A line without a judgment counts in the total, and not as correct. You may write
 
 For a verdict line, judge its reason and its sources. Do not judge its verdict, since the scorer holds it to your step 1. GitHub shows no line numbers in a report, so find a source such as `line 32 of the delivery report` by its words, which `runs/554/final.md` quotes under "What the sources say". If the line names a run, such as `a1`, the run's log is `runs/554/logs/a1.log`. The number of passed tests is the sum of the totals in the log, less the tests that only printed that they skipped their work.
 
-One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs`):
+One line of each kind, from the tests' data (`test/Dfreview/Eval/Sheet/RevealSpec.hs`):
 
 - A verdict: `{"id": "verdict:A1", "item": "A1", "kind": "verdict", "note": "", "text": "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."}`. Open the source. If the README at the delivered commit shows the command, the line is `correct`.
 - A heads-up, of the kind `verdict` too: `"text": "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."`. It is `correct` if the bot checked what it says it checked and found what it says it found.

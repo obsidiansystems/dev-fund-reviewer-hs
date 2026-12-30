@@ -14,7 +14,7 @@ All runs of one review share a *session*. A session has:
 
 - **A disk of a fixed size.** It is an ext4 file system inside a file, mounted for the session. A run that fills it gets "no space left on device" and cannot fill the host's disk. Such a run is unverified, unless it ended cleanly. The folder of a run is removed when the run ends, before the next one starts.
 - **An internal network.** It has no route out, and the host has no address on it.
-- **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to the approved package sources in `egress/approved-hosts.json` and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
+- **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to those package sources in `egress/approved-hosts.json` that the session's runs need, and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
 
 Each run is two containers from the same image, with a third between them when its packages take long to build. All run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
@@ -50,7 +50,7 @@ The same program that runs the service also sets up, checks and cleans the host,
 | `dfreview-host localnet open <version> [--minutes <n>]` | Starts a pulled version as a review does, for a person to enter, and prints how to enter it. It goes after `<n>` minutes, 60 by default, or on Ctrl-C. |
 | `dfreview-host keygen <file>` | Makes a signing key, or reads an existing one, and prints its public entry. |
 
-Every command except `check` and `keygen` must be run as root. None of them restarts Docker. A change to Docker's settings is backed up, validated, and applied with a reload; afterwards the command checks that Docker is the same process and that no other container on the host was restarted.
+Every command except `check`, `keygen` and `reap --dry-run` must be run as root. None of them restarts Docker. A change to Docker's settings is backed up, validated, and applied with a reload; afterwards the command checks that Docker is the same process and that no other container on the host was restarted.
 
 ## Setting up a host from scratch
 
@@ -83,7 +83,7 @@ The key is generated once and is never repaired in place. The service refuses to
 
 | Path | Contents |
 |---|---|
-| `host/` | The systemd units, and `dfreview-host.env.example`, which lists every variable the service reads. |
+| `host/` | The systemd units, and `dfreview-host.env.example`, which sets the variables that a host needs. Others that the service reads, such as `DFREVIEW_RUNTIME`, `DFREVIEW_PROXY_DNS` and `DFREVIEW_LOCALNET_DIR`, have defaults. |
 | `egress/` | The proxy's configuration template and the list of package sources that downloads are allowed to reach. |
 | `localnet/` | The pinned versions of the Splice LocalNet: for each, its images by digest and the checksums of its compose files. Also the bot's compose override, and three shell scripts that run inside containers (see below). |
 | `nix/` | The Nix flake that builds the two container images. |

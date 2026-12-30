@@ -34,7 +34,7 @@ Alternatively, `nix build` builds all three programs and runs the tests. The pro
 
 | Program | Purpose |
 |---|---|
-| `dfreview` | Runs every job of a review except the ones that write to GitHub. It can also run a whole review on one machine, and it contains the evaluation tools. It never holds a write credential. |
+| `dfreview` | Runs every job of a review on GitHub except the one on the test host and the ones that write to GitHub. It can also run a whole review on one machine, and it contains the evaluation tools. It never holds a write credential. |
 | `dfreview-write` | The writer. This is the only program that runs with the GitHub App's token. It posts what the other jobs prepared, after checking it again. |
 | `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. The same program has the commands that set up, check and clean the host, and one that starts a LocalNet for a person to enter (`dfreview-host --help`). |
 
@@ -47,7 +47,7 @@ export DFREVIEW_AGENT=off      # or set ANTHROPIC_API_KEY instead, to run the mo
 cabal run dfreview -- review 554 --dry-run
 ```
 
-This runs every job on issue 554 of `canton-foundation/canton-dev-fund` and writes nothing to GitHub. The output goes to `out/review-554-<run id>/`, which contains one JSON file per job and `final.md`, the comment the bot would post. When that comment is cut to fit, the folder also contains `full.md`, the comment whole.
+This runs every job on issue 554 of `canton-foundation/canton-dev-fund` and writes nothing to GitHub. The output goes to `out/review-554-<run id>/`, which contains the JSON files of the jobs and `final.md`, the comment the bot would post. When that comment is cut to fit, the folder also contains `full.md`, the comment whole.
 
 Without a token, GitHub allows only 60 API requests per hour, and a single review uses all of them.
 
@@ -73,7 +73,7 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 
 ## How a review is structured
 
-A review is a sequence of jobs that share one folder, called the run folder. Each job is a single command. It reads the files written by earlier jobs and writes one file of its own. Before a job reads a file, it checks the file's SHA-256 digest against the digest that the writing job published, so that no job can tamper with another job's output unnoticed.
+A review is a sequence of jobs that share one folder, called the run folder. Each job is a single command. It reads the files written by earlier jobs and writes files of its own. Before a job reads a file, it checks the file's SHA-256 digest against the digest that the writing job published, so that no job can tamper with another job's output unnoticed.
 
 | Job | Command | Output | Uses the model? |
 |---|---|---|---|

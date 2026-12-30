@@ -8,7 +8,7 @@ The grant proposal requires the method to be published before the held-out miles
 
 | File | Contents |
 |---|---|
-| `eval/labels.json` | The *frame*: the list of past milestone issues, each labelled as accepted or sent back. |
+| `eval/labels.json` | The *frame*: the list of past milestone issues, most of them labelled as accepted or sent back. |
 | `eval/exclusions.json` | The *exclusion ledger*: issues that may never be held out, with the reason for each. |
 | `eval/heldout.json` | The *draw*: the seed, the sizes, the held-out issues, and the guard list. This file does not exist until the draw is made. |
 | `eval/baseline.json` | The score that later runs are compared against. It is null until the first graded run. |
@@ -173,7 +173,7 @@ Until `eval/heldout.json` exists there is nothing to guard, and the guard succee
 | `dfreview eval pool` | Prints the eligible issues in each stratum, the sizes, and the reason each other issue was left out. |
 | `dfreview eval draw --seed HEX [--out FILE]` | Prints the draw for the given seed. With `--out` it also writes it to the file. |
 | `dfreview eval draw --merged-at TIME [--out FILE]` | Fetches the beacon round one day after `TIME` and prints its draw. With `--out eval/heldout.json` it also writes that file. |
-| `dfreview eval guard [ROOT] [--heldout FILE]` | Exits with status 1 if a held-out issue is referred to, and 0 otherwise. |
+| `dfreview eval guard [ROOT] [--heldout FILE]` | Exits with status 1 if a held-out issue is referred to, 2 if there is a draw and `ROOT` is not the bot repository, and 0 otherwise. |
 | `dfreview eval sheet blind --run DIR --out FILE` | Writes the step 1 sheet from a run folder, without the bot's verdicts. |
 | `dfreview eval sheet reveal --step1 FILE` | Prints the hash of a complete step 1, to post in a comment on GitHub. It refuses if step 1 is incomplete. |
 | `dfreview eval sheet reveal --step1 FILE --published URL --run DIR --out FILE` | Writes the step 2 sheet. It refuses if step 1 is incomplete, or if the comment at `URL` did not hold step 1's hash before the reveal. |

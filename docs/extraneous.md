@@ -31,7 +31,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What they did:** a run over the prototype's global daily cap was stored in the bot's state and started by the next daily pass. When a gate's inputs changed but the report had not, the daily pass re-ran only the gates and rewrote that part of the comment. When a newer event cancelled a queued run, the newer run took over the older one's starters and trigger. About 500 lines across `trigger.ts`, `route.ts` and `start.ts`, plus state fields.
 - **Why extraneous:** P: "A daily pass catches any report the bot missed and skips unchanged ones." The proposal's rule is simple: a changed report is reviewed, an unchanged one is skipped. A deferred run is unnecessary because the daily pass already finds a report that has no review. Merging cancelled runs mostly affects which names the report credits for starting it. One part is back, since without it a request was lost. When a newer run cancels one that waited for a listed reviewer's `/verify`, its start does what that `/verify` asks (`Job.Start`). It reads the `/verify` from the issue's comments, so the state has no field for it. These three features are also why the prototype states its trigger rules three times.
-- **What covers the risk:** a refused run gets a status line that says why. A listed reviewer can rerun at any time with the label or `/verify`, within the bot's limit on the reviews of a day.
+- **What covers the risk:** a run that its start refuses says why in the status line of the bot's comment, when the issue has one. A listed reviewer can rerun at any time with the label or `/verify`, within the bot's limit on the reviews of a day.
 - **Arguable: the gates-only refresh.** Without it, the gate lines of a posted review go stale: if the champion endorses a day after the review, the comment still says the gate is not passed until someone reruns. If reviewers find that misleading in practice, the cheap fix is to have the daily pass rerun the whole review when the gate hash changes, not to bring back a second kind of run.
 
 ## 4. Grantees by commit authorship
@@ -86,14 +86,14 @@ The same reasoning recurs, so it is stated once here:
 
 ## 11. The refused-variable table, the hand-built certificate and the YAML-subset checker
 
-- **The refused-variable table** (about 500 lines of `sandbox/env.ts`) listed environment variables a run may not set, per tool. The prototype let a requested run set a variable to any text a cited line gave it, so it needed the table. Here a run can only give a variable the value of a variable of `localnet.env`, by name (`Sandbox.Templates.localnetExports`): the value is never text from the model or the team. Five names that would break the run's own tools are refused, and so is every name that starts with `LD_`. That is the whole rule.
+- **The refused-variable table** (about 500 lines of `sandbox/env.ts`) listed environment variables a run may not set, per tool. The prototype let a requested run set a variable to any text a cited line gave it, so it needed the table. Here a run can only give a variable the value of a variable of `localnet.env`, by name (`Sandbox.Templates.localnetExports`): the value is never text from the model or the team. Five names that would break the run's own tools are refused, and so is every name that starts with `LD_` or holds anything but capital letters, digits and `_`. A run sets at most 12 variables.
 - **The hand-built X.509 encoder** (about 40 lines) wrote a certificate in DER by hand for the proxy. A standard tool does this.
 - **The YAML-subset checker** (`unreadYaml`, about 250 lines) existed so that the host could read `REVIEWER_SHA` from the Fund's workflow file line by line and be sure no YAML trick hid another value. The need is real (the host should know the pinned commit), but the mechanism is not: C2 of the parity plan puts the commit in the plan, which the OIDC audience already binds.
 
 ## 12. Adversarial log reading in the session
 
 - **What it did:** about 700 lines of `sandbox/session.ts` (`ownBytes`, `ownPieces`, `lineCutter`) worked out which bytes of a log the harness wrote and which the team's code wrote, so a test could not print a line that looked like the harness's.
-- **Why extraneous:** the Haskell bot records whose word each fact is. A line a test prints is the grantee's word (`Harness` against `Grantee`), and exit codes come from Docker, not from the log.
+- **Why extraneous:** the Haskell bot records whose word each fact is. A line a test prints is the grantee's word (`Harness` against `Grantee`), and the exit code of a run comes from Docker, not from the log. The exit code of a Node or Cabal build step is read from a line of the log that the review's own command prints, because the tests run after a failed build (`Sandbox.Output.failedBuild`).
 - **What is still exposed:** test counts are read from the log, so a suite that prints a passing summary looks like a passing run. `docs/threat-model.md` records this under T14. The prototype's byte accounting did not close that either: a test runner's summary is written by the team's process.
 
 ## 13. File-name folding and Git plumbing in the evaluation guard
@@ -106,7 +106,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **Pre-flight checks** (`pipeline/preflight.ts`, 475 lines) told a developer what a one-machine review needed (Node version, Docker, sudo). `dfreview-host check` covers the host; the rest is a README section.
 - **Generated JSON Schemas and `check-step`** (`steps/check.ts`, 1,423 lines) defined a file format for Milestone 2 review steps written outside the bot. That is a Milestone 2 design question, and the Haskell types with their JSON instances are the schema of every file a job writes. A first version of that format is now such a type, `Types.Findings`, and `dfreview check-findings` reads a step's file with it (`docs/steps.md`).
-- **The on-disk HTTP cache** (most of `http.ts`) re-implemented HTTP caching to spare rate limits during development. A review fetches each source at most twice by design, and the second fetch must not come from a cache.
+- **The on-disk HTTP cache** (most of `http.ts`) re-implemented HTTP caching to spare rate limits during development. The three model jobs and the verify job each fetch a source at most once by design, and the fetch of the verify job must not come from a cache.
 
 ## 15. The size of the test suite
 
