@@ -6,7 +6,7 @@
 -- reader does not see but the source holds ('hidden', 'visible'). Every
 -- function here is a small fold over the tree; none keeps state and none
 -- needs a network. 'outline' answers several of these questions from one
--- parse.
+-- parse. A comment that a team pastes as HTML goes through 'inMarkdown' first.
 module Dfreview.Markdown
   ( Link (..)
   , links
@@ -42,13 +42,14 @@ module Dfreview.Markdown
   , markdownPath
   , fields
   , mentions
+  , inMarkdown
   ) where
 
 import CMarkGFM (NodeType (..))
 import Data.Char (isDigit, isLetter)
 import Data.Ix (inRange)
 import Data.List (group, nub, sort, tails)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Blocks
@@ -66,7 +67,9 @@ import Dfreview.Markdown.Blocks
   , tablesIn
   )
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, htmlTextOf, isHiddenChar, markdownPath, renderedPath, shownChars, shownFile, visible)
+import Dfreview.Markdown.Html (inMarkdown)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
+import Dfreview.Markdown.Tags (attributeOf, headingLevels)
 import Dfreview.Regex (Regex, allCaptures, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, oneLine)
 import Text.HTML.TagSoup (ParseOptions (..), Tag (..), canonicalizeTags, innerText, isTagCloseName, isTagOpenName, parseOptions, parseTagsOptions)
@@ -137,10 +140,6 @@ withoutImages = replaceAll imagePattern ""
 imagePattern :: Regex
 imagePattern = regexI "<img\\b[^>]*>|!\\[[^\\]]*\\]\\([^)]*\\)"
 
--- | The value of an attribute, without the blanks around it.
-attributeOf :: Text -> [(Text, Text)] -> Maybe Text
-attributeOf name = fmap T.strip . lookup name
-
 -- | The tags of the HTML of a node, from each of them to the last, with the
 -- line of the whole text on which the first of them starts.
 tagsOnLines :: Node -> [(Int, [Tag Text])]
@@ -201,7 +200,7 @@ htmlNames root = headingTexts <> anchors
     headingTexts =
       [ textUpTo name inside
       | (TagOpen name _ : inside) <- tails tags
-      , name `elem` headingTags
+      , isJust (lookup name headingLevels)
       ]
     anchors =
       [ value
@@ -210,10 +209,6 @@ htmlNames root = headingTexts <> anchors
       , attribute == "id" || attribute == "name"
       ]
     tags = concatMap tagsOf (everyNode root)
-
--- | The tags of a heading in HTML.
-headingTags :: [Text]
-headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"]
 
 -- | Every table, in document order. The first row is the header.
 tables :: Text -> [Table]

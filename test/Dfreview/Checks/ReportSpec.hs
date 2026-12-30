@@ -97,6 +97,9 @@ spec = do
       let screens picture = "The screens of the release:\n" <> T.replicate 4 (picture <> "\n")
       map (commentLooksLikeReport . screens) ["<img width=\"1512\" height=\"982\" alt=\"Image\" src=\"https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f\" />", "![Image](https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f)"]
         `shouldBe` [False, False]
+    it "counts the words of a comment in HTML without the tags, and none that it quotes there" $ do
+      let points = "<ul>" <> T.replicate 12 "<li><strong>Delivered</strong></li>" <> "<li><a href=\"https://github.com/acme/sdk\">SDK</a></li></ul>"
+      map commentLooksLikeReport [points, "<blockquote>" <> oneLinkReport <> "</blockquote><p>Thanks for the work!</p>"] `shouldBe` [False, False]
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
     it "takes a comment from 301 characters on" $ do
@@ -142,6 +145,12 @@ spec = do
           other = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
           found = pickReport grantees' Nothing (issue "someone" "The milestone's list is here.") [other, first']
       map reportId found `shouldBe` [11]
+
+    it "gives an issue's body and a comment that are written in HTML in Markdown" $ do
+      let inHtml = "<h2>Delivery</h2>\n<p>" <> sampleReport <> "</p>"
+          bodies body comments = map (T.strip . reportBody) (pickReport grantees' Nothing (issue "acme" body) comments)
+      [bodies inHtml [], bodies "Nothing to see." [comment 11 "acme" "2026-01-05T10:00:00Z" inHtml]]
+        `shouldBe` replicate 2 ["## Delivery\n\n" <> T.unwords (T.lines sampleReport)]
 
     it "keeps every report-like comment of the first author, oldest first" $ do
       let one = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
@@ -322,6 +331,9 @@ spec = do
 
     it "keeps no text that one of them hides in an HTML comment, also in one that is too long to keep whole" $
       map reportBody (othersBefore (== "acme") [] [report] [comment 9 "bob" "2026-01-03T10:00:00Z" ("We run it.<!--" <> T.replicate 120_000 "a" <> "-->")]) `shouldBe` ["We run it."]
+
+    it "gives one that is written in HTML in Markdown, without what it hides" $
+      map (T.strip . reportBody) (othersBefore (== "acme") [] [report] [comment 9 "bob" "2026-01-03T10:00:00Z" "<p>We run <b>it</b>.<!-- so far --></p>"]) `shouldBe` ["We run **it**."]
 
     it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
       let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."

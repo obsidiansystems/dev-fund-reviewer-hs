@@ -96,6 +96,8 @@ import Dfreview.Job.StartSpec qualified
 import Dfreview.Job.VerifySpec qualified
 import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
+import Dfreview.Markdown.HtmlSpec qualified
+import Dfreview.Markdown.TagsSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
@@ -282,6 +284,8 @@ main = hspec $ do
   Dfreview.Job.VerifySpec.spec
   Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
+  Dfreview.Markdown.HtmlSpec.spec
+  Dfreview.Markdown.TagsSpec.spec
   Dfreview.MarkdownSpec.spec
   Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec

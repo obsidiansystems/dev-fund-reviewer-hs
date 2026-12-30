@@ -33,7 +33,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
-import Dfreview.Markdown (images, linkUrl, links, ownText, visible, withoutImages)
+import Dfreview.Markdown (images, inMarkdown, linkUrl, links, ownText, visible, withoutImages)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Text (code, cut, sentenceList)
 import Dfreview.Types.Milestone (ReportComment (..), reportAuthors)
@@ -81,10 +81,11 @@ looksLikeReport body =
     && deliveryWord body'
     && webLinks body' >= 2
   where
-    body' = ownText body
+    body' = ownText (inMarkdown body)
     webLinks text = length [linkUrl link | link <- links text, isWeb (linkUrl link)]
 
--- | A comment as the review reads it, with the time its text last changed.
+-- | A comment as the review reads it, its HTML blocks in Markdown, with the
+-- time its text last changed.
 toReport :: Comment -> ReportComment
 toReport Comment{commentId, commentAuthor, commentCreatedAt, commentUpdatedAt, commentUrl, commentBody} =
   ReportComment
@@ -93,7 +94,7 @@ toReport Comment{commentId, commentAuthor, commentCreatedAt, commentUpdatedAt, c
     , reportCreatedAt = commentCreatedAt
     , reportEditedAt = editSince commentCreatedAt commentUpdatedAt
     , reportUrl = commentUrl
-    , reportBody = commentBody
+    , reportBody = inMarkdown commentBody
     }
 
 -- | The issue body treated as a delivery report, using id 0 as a sentinel
@@ -106,7 +107,7 @@ issueToReport bodyEdited Issue{issueAuthor, issueCreatedAt, issueUrl, issueBody}
     , reportCreatedAt = issueCreatedAt
     , reportEditedAt = bodyEdited >>= editSince issueCreatedAt
     , reportUrl = issueUrl
-    , reportBody = issueBody
+    , reportBody = inMarkdown issueBody
     }
 
 -- | The time a text last changed, when that was an edit: a timestamp
@@ -131,29 +132,34 @@ ownWords = T.intercalate "\n\n" . map (ownText . reportBody)
 -- enough to be a report, in its own words, about the delivery and with a
 -- link or a picture.
 commentLooksLikeReport :: Text -> Bool
-commentLooksLikeReport = maybe False isReport . ownWithEvidence
+commentLooksLikeReport = readsAsReport . inMarkdown
+
+-- | The same of a comment whose HTML blocks are in Markdown already.
+readsAsReport :: Text -> Bool
+readsAsReport = maybe False isReport . ownWithEvidence
   where
     -- the tag of an attached picture alone has some 130 characters
     isReport own = T.length (withoutImages own) > 300 && deliveryHint own
 
--- | A comment's own words, when they give a link or show a picture and it is
--- not someone else's comment quoted.
+-- | The own words of a comment in Markdown, when they give a link or show a
+-- picture and it is not someone else's comment quoted.
 ownWithEvidence :: Text -> Maybe Text
 ownWithEvidence body = own <$ guard (not (quotesOther body) && any (isWeb . linkUrl) (links own <> images own))
   where
     own = ownText body
 
--- | The grantee's comments whose text passes the test, oldest first, and
--- none of a bot.
+-- | The grantee's comments whose text in Markdown passes the test, oldest
+-- first, and none of a bot.
 granteeComments :: (Text -> Bool) -> (Text -> Bool) -> [Comment] -> [ReportComment]
 granteeComments passes isGrantee comments =
   sortOn
     reportCreatedAt
-    [ toReport comment
-    | comment@Comment{commentAuthor, commentBody} <- comments
+    [ report
+    | comment@Comment{commentAuthor} <- comments
     , not (isBotAuthor commentAuthor)
     , isGrantee (T.toLower commentAuthor)
-    , passes commentBody
+    , let report = toReport comment
+    , passes (reportBody report)
     ]
 
 -- | Whether the issue's body is the delivery report: its author is a
@@ -169,7 +175,7 @@ bodyIsReport isGrantee Issue{issueAuthor, issueBody} = isGrantee (T.toLower issu
 pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportComment]
 pickReport isGrantee bodyEdited issue comments
   | bodyIsReport isGrantee issue = [issueToReport bodyEdited issue]
-  | otherwise = granteeComments commentLooksLikeReport isGrantee comments
+  | otherwise = granteeComments readsAsReport isGrantee comments
 
 -- | The given report of the grantee or, when there is none, the grantee's
 -- comments with a link or a picture, however short. Such a comment starts no
@@ -266,13 +272,14 @@ othersBefore isGrantee reviewers reports comments = case reports of
   [] -> []
   (ReportComment{reportCreatedAt} : _) ->
     cutOthers
-      [ (toReport comment){reportBody = visible commentBody}
-      | comment@Comment{commentId, commentAuthor, commentBody, commentCreatedAt} <- comments
+      [ report{reportBody = visible (reportBody report)}
+      | comment@Comment{commentId, commentAuthor, commentCreatedAt} <- comments
       , commentCreatedAt < reportCreatedAt
       , not (isBotAuthor commentAuthor)
       , let author = T.toLower commentAuthor
       , not (isGrantee author)
       , author `notElem` reviewers || commentId `elem` linked
+      , let report = toReport comment
       ]
   where
     linked = [ident | LinkIssueComment _ ident <- map classifyLink (concatMap linksOfReport reports)]

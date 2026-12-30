@@ -22,6 +22,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TEE
 import Dfreview.Checks.Url (withoutSection)
 import Dfreview.Http (Http, Response (..), addressAt, httpGet, readAddress, textAnswer)
+import Dfreview.Markdown.Tags (blockTags)
 import Dfreview.Page.Document (documentAddress, documentPage, pdfAddress, pdfPage)
 import Dfreview.Page.Post (postAddress, postPage)
 import Dfreview.Page.Video (videoDetails)
@@ -172,9 +173,9 @@ renderTags = go Nothing
     go Nothing (tag : rest) = case tag of
       TagOpen name _
         | lower name `elem` skippedTags -> go (Just (lower name)) rest
-        | lower name `elem` blockTags -> '\n' : go Nothing rest
+        | isBlock name -> '\n' : go Nothing rest
       TagClose name
-        | lower name `elem` blockTags -> '\n' : go Nothing rest
+        | isBlock name -> '\n' : go Nothing rest
       TagText value -> value <> go Nothing rest
       _ -> go Nothing rest
     go Nothing [] = []
@@ -182,59 +183,13 @@ renderTags = go Nothing
       TagClose name | lower name == skipped -> go Nothing rest
       _ -> go (Just skipped) rest
     go (Just _) [] = []
+    isBlock name = T.pack (lower name) `elem` blockTags
 
 -- | Elements whose content a reader does not see. The head is not one of
 -- them, since a page may leave its closing tag out: of what stands in it,
 -- only these and the title hold text.
 skippedTags :: [String]
 skippedTags = ["script", "style", "template"]
-
--- | Elements that start or end a line of the page's text.
-blockTags :: [String]
-blockTags =
-  [ "address"
-  , "article"
-  , "aside"
-  , "blockquote"
-  , "body"
-  , "br"
-  , "dd"
-  , "details"
-  , "div"
-  , "dl"
-  , "dt"
-  , "fieldset"
-  , "figcaption"
-  , "figure"
-  , "footer"
-  , "form"
-  , "h1"
-  , "h2"
-  , "h3"
-  , "h4"
-  , "h5"
-  , "h6"
-  , "header"
-  , "hr"
-  , "html"
-  , "li"
-  , "main"
-  , "nav"
-  , "ol"
-  , "p"
-  , "pre"
-  , "section"
-  , "summary"
-  , "table"
-  , "tbody"
-  , "td"
-  , "tfoot"
-  , "th"
-  , "thead"
-  , "title"
-  , "tr"
-  , "ul"
-  ]
 
 lower :: String -> String
 lower = map toLower
