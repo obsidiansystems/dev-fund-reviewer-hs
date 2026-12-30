@@ -266,9 +266,7 @@ recording facts
   | otherwise = No "No video or screenshot of the flows is given."
   where
     text = T.unlines [line | line <- T.lines (allText facts), not (matches onRequestPattern line)]
-    said =
-      ["a recording" | matches videoPattern text]
-        <> ["a screenshot" | matches picturePattern text]
+    said = recordingsIn text
 
 -- | "Available on request" gives nothing to anyone yet.
 onRequestPattern :: Regex

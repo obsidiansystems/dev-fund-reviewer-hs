@@ -39,7 +39,7 @@ module Dfreview.Evidence.Signals.Facts
   , addressOn
   , docsPathPattern
   , videoPattern
-  , picturePattern
+  , recordingsIn
   , ciRunPattern
   , pullPattern
   , withoutMarks
@@ -60,7 +60,7 @@ import Dfreview.Checks.Report (ownWords)
 import Dfreview.Evidence.Artifacts (citedLines)
 import Dfreview.Evidence.Checklist.Words (Kind)
 import Dfreview.Evidence.Kinds (packageAtVersion)
-import Dfreview.Markdown (codeTexts, visible)
+import Dfreview.Markdown (codeTexts, images, visible)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -340,9 +340,9 @@ videoPattern =
         <> "|github\\.com/user-attachments/assets/|\\.(?:mp4|mov|webm|gif)\\b"
     )
 
--- | An image, which shows a screenshot.
-picturePattern :: Regex
-picturePattern = regex "!\\[[^\\]]*\\]\\([^)\\s]*\\)"
+-- | What a text shows of a run or a flow: a recording, a screenshot or both.
+recordingsIn :: Text -> [Text]
+recordingsIn text = ["a recording" | matches videoPattern text] <> ["a screenshot" | not (null (images text))]
 
 -- | A link to a run of a workflow.
 ciRunPattern :: Regex

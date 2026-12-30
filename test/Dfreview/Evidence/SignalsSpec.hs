@@ -15,7 +15,7 @@ import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
-import Dfreview.Evidence.Signals.Facts (criteriaMarkdown, withoutMarks)
+import Dfreview.Evidence.Signals.Facts (criteriaMarkdown, recordingsIn, withoutMarks)
 import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
@@ -44,6 +44,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes off the marks of bold and of code alone, so that a number reads as one without them and a link keeps its address" $
       map withoutMarks ["Rust **1.88**", "It settled `1.2 million` transactions.", "[1,200 users](https://acme.io/active_users)"]
         `shouldBe` ["Rust 1.88", "It settled 1.2 million transactions.", "[1,200 users](https://acme.io/active_users)"]
+
+  describe "recordingsIn" $
+    it "names a recording, a screenshot in Markdown or in HTML, or both, and nothing for a picture that code shows" $
+      map recordingsIn ["https://youtu.be/abc", "![The flow](https://acme.io/flow.png)", "<img src=\"https://acme.io/flow.png\"> of https://youtu.be/abc", "`![The flow](https://acme.io/flow.png)`"]
+        `shouldBe` [["a recording"], ["a screenshot"], ["a recording", "a screenshot"], []]
 
   describe "the condition that a criterion names what a program prints" $ do
     it "holds when a criterion names an output field" $
@@ -627,9 +632,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answers (\text -> "<!-- " <> text <> " -->") `shouldSatisfy` (not . any isYes)
 
   describe "the signal that the report shows a sample run or its output" $
-    it "takes a screenshot, and no sentence that only says what the program prints" $ do
-      answerTo SignalSampleOutput "Output of `acme balance`: ![The balance and owner](https://acme.io/balance.png)"
-        `shouldBe` Yes "a screenshot"
+    it "takes a screenshot, in Markdown or in HTML, and no sentence that only says what the program prints" $ do
+      map (answerTo SignalSampleOutput) ["Output of `acme balance`: ![The balance and owner](https://acme.io/balance.png)", "<img width=\"600\" alt=\"The balance\" src=\"https://acme.io/balance.png\">"]
+        `shouldBe` replicate 2 (Yes "a screenshot")
       answerTo SignalSampleOutput "The CLI prints the balance and owner of each holding."
         `shouldBe` No "No sample run, output or screenshot is given."
 
@@ -677,7 +682,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "The report does not say which wallet the flow was tested with, or show it."
 
   describe "the signal that the report gives a video or screenshots of the flows" $
-    it "takes a video attached to a GitHub comment, and no sentence that only says what the app does" $ do
+    it "takes a video attached to a GitHub comment, a screenshot in Markdown or in HTML, and no sentence that only says what the app does" $ do
+      map (answerTo SignalRecording) ["![The flow](https://acme.io/flow.png)", "<img width=\"600\" alt=\"The flow\" src=\"https://acme.io/flow.png\">"]
+        `shouldBe` replicate 2 (Yes "a screenshot")
       answerTo SignalRecording "Demo of the install flow: https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f"
         `shouldBe` Yes "a recording"
       answerTo SignalRecording "The app installs on iOS and Android and sends push notifications."
