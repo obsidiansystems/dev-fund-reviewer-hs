@@ -531,6 +531,20 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       classify Offline (phase 1 ("Error: git release asset \"" <> dar <> "\": failed to download release asset \"token-v1-1.0.0.dar\" (release \"token-v1-1.0.0\"): " <> cause)) Nothing
         `shouldBe` (Unverified, "the build needs " <> dar <> remoteWords <> ": Error: git release asset \"git:github.com/example/registry?asset=token-v1-1.0.0.…r\" (release \"token-v1-1.0.0\"): " <> cause)
 
+    it "does not blame the delivery for a package that TypeScript did not find, also when another error stands before that one, but for a file of its own that is not there" $ do
+      let missing =
+            [ "[typedoc] error TS2688: Cannot find type definition file for 'node'."
+            , "../src/yaml.ts:3:36 - error TS2307: Cannot find module 'yaml' or its corresponding type declarations."
+            , "src/a.ts(1,8): error TS2307: Cannot find module '@acme/sdk' or its corresponding type declarations."
+            , "src/a.ts(1,22): error TS2580: Cannot find name 'node:path'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`."
+            ]
+      map (ended 1 . ("src/a.ts(9,3): error TS7006: Parameter 'x' implicitly has an 'any' type.\n" <>)) missing
+        `shouldBe` [(Unverified, "the build needs a package that it did not find: " <> line) | line <- missing]
+      let ownFiles =
+            "error TS2688: Cannot find type definition file for './worker.d.ts'."
+              : ["src/a.ts(1,8): error TS2307: Cannot find module '" <> file <> "' or its corresponding type declarations." | file <- ["./client", "../src/client", "@/client", "~/client", "#client"]]
+      map (ended 1) ownFiles `shouldBe` [(Fail, "the delivered code did not compile: " <> line) | line <- ownFiles]
+
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
         `shouldBe` (Unverified, "the run's command did not end cleanly: the job ended with status 1")

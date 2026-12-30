@@ -8,10 +8,11 @@
 -- the cause cannot be told: a download that failed, a time or a memory
 -- limit, a full disk or @\/tmp@, a tool, a toolchain version or a C library
 -- the image lacks, a DAR the repository does not hold or that was not
--- downloaded, a Canton sandbox of the run's own that did not start or stopped
--- answering, or a node, a fresh ledger, Docker, a browser, credentials, a
--- Python module, the network or another service that the run or each of its
--- failed tests needed ("Dfreview.Sandbox.Output.Needs"). So is a run that ended
+-- downloaded, a package that TypeScript did not find, a Canton sandbox of the
+-- run's own that did not start or stopped answering, or a node, a fresh
+-- ledger, Docker, a browser, credentials, a Python module, the network or
+-- another service that the run or each of its failed tests needed
+-- ("Dfreview.Sandbox.Output.Needs"). So is a run that ended
 -- well when Cargo left a published crate out of its build, or when no script
 -- ran on its sandbox. What the review could not run is never held against the
 -- delivery.
@@ -251,6 +252,20 @@ otherGhc = firstError patterns . linesOf
 -- one that Cabal looks for itself, or by @pkg-config@.
 cLibraryMissing :: Text -> Maybe Text
 cLibraryMissing = firstError [regex "^\\* Missing \\(or bad\\) C librar", regex "\\(conflict: pkg-config package "] . linesOf
+
+-- | A line that says TypeScript did not find a package or its types. The other
+-- errors of the same build can follow from that, and the package can be missing
+-- because the review installs what one folder of the project asks for, and not
+-- what the folder above it does. A file of the project's own that is not there
+-- is no package.
+packageMissing :: Text -> Maybe Text
+packageMissing = firstError patterns . linesOf
+  where
+    patterns =
+      [ regex "\\berror TS2307: Cannot find module '(?![./~#]|@/)"
+      , regex "\\berror TS2688: Cannot find type definition file for '(?![./])"
+      , regex "\\berror TS\\d+: .*Do you need to install type definitions for "
+      ]
 
 -- | The DAR a Daml package is built against that is not there. A project
 -- often fetches such files with a step of its own, which the review does
@@ -515,8 +530,9 @@ notStarted exit startedAt logText = do
 -- the delivered code did not compile, since Maven, Gradle and sbt compile
 -- it while they fetch, and only once they have what it needs: a host the
 -- proxy refused does not excuse a compiler's error, though the words name
--- it too. No other plan compiles the delivered code there, so no other
--- compiler's error is read. A DAR that dpm could not fetch is named before
+-- it too. No other plan compiles the delivered code there, so of the other
+-- compilers' errors only 'packageMissing' is read, before those, and it fails
+-- no run. A DAR that dpm could not fetch is named before
 -- dpm's error, which may name its repository alone and gives the cause at its
 -- end. A refused host is the cause only when the log shows no error, since a
 -- tool can go on without a host that it asked for. The step can also stop for
@@ -648,11 +664,12 @@ tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
 -- | The result of a phase that failed for its memory, for a Daml SDK, a newer
 -- toolchain, another GHC or a C library that the image does not have, for a
--- DAR that the repository does not hold or that was not downloaded, or for
--- delivered code that does not compile, by the line of the compiler's error
--- that the given function finds in the log. Docker's word on the memory comes
--- first and a tool's own comes last: a log can say anything, so its words on
--- memory excuse no compiler's error.
+-- DAR that the repository does not hold or that was not downloaded, for a
+-- package that TypeScript did not find, or for delivered code that does not
+-- compile, by the line of the compiler's error that the given function finds
+-- in the log. Docker's word on the memory comes first and a tool's own comes
+-- last: a log can say anything, so its words on memory excuse no compiler's
+-- error.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
@@ -669,6 +686,8 @@ memoryOrCompiler phase compilerError outcome
       Just (Unverified, withoutDar dar (", which is not in the delivered repository" <> mayFetch dar))
   | Just dar <- capture notInstalled logText =
       Just (Unverified, withoutDar dar remoteWords)
+  | Just line <- packageMissing logText =
+      Just (Unverified, "the build needs a package that it did not find: " <> quoted line)
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
   | Just line <- firstError outOfMemory (linesOf logText) =
