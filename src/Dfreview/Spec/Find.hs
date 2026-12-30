@@ -1,10 +1,11 @@
 -- | Finding the section of the milestone that an issue names.
 --
 -- Sections are tried by kind: the headings that the Fund's tracker cuts
--- issues from, then other headings, then table rows. Within a kind, a
--- section that has the milestone's number and its title wins, then a title
--- that only one heading or row has, then the number. Where an amendment
--- replaced the milestone's section, the replacement is the section.
+-- issues from, then other headings, then table rows, then the items of a
+-- numbered list. Within a kind, a section that has the milestone's number
+-- and its title wins, then a title that only one heading, row or item has,
+-- then the number. Where an amendment replaced the milestone's section, the
+-- replacement is the section.
 module Dfreview.Spec.Find
   ( Matched (..)
   , Found (..)
@@ -81,7 +82,7 @@ sectionOf page layout want = toTie (pickIn primary <|> pickIn fallback)
     -- a milestone that an amendment adds has no original
     added = filter (not . hasOriginal) replacements
 
-    pickIn pool = tryStyle Nothing [TrackerHeading, OtherHeading, TableRow]
+    pickIn pool = tryStyle Nothing [TrackerHeading, OtherHeading, TableRow, ListItem]
       where
         -- the title that the tracker cuts from a heading that names several milestones, which its issue carries
         cut s = case (sectionStyle s, sectionNames s) of

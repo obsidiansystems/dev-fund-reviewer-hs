@@ -1,16 +1,18 @@
 -- | The milestone sections of a proposal file: the headings and bold lines
 -- that name a milestone, and the rows of a table that has a milestone
--- column and a column of criteria. Also the proposal-wide acceptance
--- sections and the amendments.
+-- column and a column of criteria. A proposal with none of these may list
+-- its milestones by number under a sentence that says so. Also the
+-- proposal-wide acceptance sections and the amendments.
 --
--- Three kinds of section are told apart, and tried in this order when an
+-- Four kinds of section are told apart, and tried in this order when an
 -- issue's milestone is looked for ("Dfreview.Spec.Find"):
 --
 -- * a heading that the Fund's milestone tracker cuts an issue from
 --   (@### Milestone 2: SDK@);
 -- * any other heading or bold line that names a milestone
 --   (@## Milestone 2 (Performance Based)@, @### M1: Design@, @## Phase 1: ...@);
--- * a row of a table.
+-- * a row of a table;
+-- * an item of a numbered list, where a proposal has none of the others.
 --
 -- A heading or a row that names several milestones (@### Milestone 1-2: Core@)
 -- gives a section for each of them, on the same lines.
@@ -35,6 +37,7 @@ import Dfreview.Spec.Labels (columnKind)
 import Dfreview.Spec.Page (Page (..), lineAt, lineCount)
 import Dfreview.Spec.Reference (Several (..), titleFrom)
 import Dfreview.Spec.Section
+import Dfreview.Spec.Sections.Listed (listSections)
 import Dfreview.Spec.Sections.Names
   ( Named (..)
   , boldLine
@@ -51,13 +54,14 @@ import Dfreview.Spec.Sections.Tracker (trackerSections)
 data Layout = Layout
   { layoutSections :: [Section]
   -- ^ The milestone sections: tracker headings, then other headings and
-  -- bold lines, then table rows, each in the page's order.
+  -- bold lines, then table rows, each in the page's order. Where there are
+  -- none of these, the items of a numbered list.
   , layoutWide :: [Block]
   -- ^ The proposal-wide acceptance sections: headings that start with
   -- "Acceptance" or "Delivery and Acceptance" outside every milestone
-  -- section.
+  -- section. Titles in bold count as headings where 'headingSpans' says so.
   , layoutAmendments :: [Block]
-  -- ^ The sections whose heading names an amendment.
+  -- ^ The sections whose heading, or such a title, names an amendment.
   }
 
 -- | Read a page's sections.
@@ -66,7 +70,8 @@ layoutOf page = Layout{layoutSections = sections, layoutWide = wide, layoutAmend
   where
     tracker = trackerSections page
     taken = Set.fromList (map sectionStart tracker)
-    found = tracker <> looseSections page taken <> rowSections page
+    named = tracker <> looseSections page taken <> rowSections page
+    found = if null named then listSections page else named
     amendments = blocks page (matches amendHeading)
     inAmendment s = any (`within` sectionStart s) amendments
     markReplacement s = if inAmendment s then s{sectionReplacement = True} else s

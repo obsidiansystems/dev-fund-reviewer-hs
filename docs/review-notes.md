@@ -115,7 +115,7 @@ Before the rewrite, 160 of the 515 recorded cases differed. Adding rules one at 
 
 ### Speed, and two findings about libraries
 
-The first reader took minutes on some texts of the size that GitHub allows for an issue body. The causes were in this code: lines were looked up in a list, the text was parsed again for every paragraph, and a sentence was searched from its start for every character. The reader now parses the text once (`Spec.Page`) and reads it in a time that grows with its length. Two tests in `Spec.CriteriaSpec` hold it to that with a time limit.
+The first reader took minutes on some texts of the size that GitHub allows for an issue body. The causes were in this code: lines were looked up in a list, the text was parsed again for every paragraph, and a sentence was searched from its start for every character. The reader now parses the text once (`Spec.Page`) and reads it in a time that grows with its length. Two tests in `Spec.CriteriaSpec` and one in `Spec.SectionsSpec` hold it to that with a time limit.
 
 Two costs remain that come from libraries. Both were measured in this round, and neither is fixed.
 

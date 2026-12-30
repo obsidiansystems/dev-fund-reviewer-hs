@@ -21,10 +21,10 @@ import Dfreview.Markdown qualified as Md
 import Dfreview.Spec.Bare (bareBullets, labelUnderItem)
 import Dfreview.Spec.Draft (Draft (..), shown)
 import Dfreview.Spec.Labels (Label (..), closes, closing, isLabel, labelOf)
-import Dfreview.Spec.Page (Line (..), Page (..), classify, leadOf, lineAt, lineCount)
+import Dfreview.Spec.Page (Item (..), Line (..), Page (..), classify, leadOf, lineAt, lineCount)
 import Dfreview.Spec.Sections (Layout (..), Section (..), SectionStyle (..), within)
 import Dfreview.Spec.Tables (tableDrafts)
-import Dfreview.Spec.Walk (sourceOf, walk)
+import Dfreview.Spec.Walk (Source, sourceOf, walk)
 import Dfreview.Types.Milestone (CriterionKind (..))
 
 -- | The criteria of a section. Under the proposal-wide acceptance heading
@@ -34,19 +34,34 @@ sectionDrafts page layout section
   | accept = [d{draftKind = Acceptance} | d <- drafts]
   | otherwise = drafts
   where
-    accept = any (`within` sectionStart section) (layoutWide layout)
-    source = sourceOf page
-    from = sectionStart section + 1
+    start = sectionStart section
+    accept = any (`within` start) (layoutWide layout)
+    written = sourceOf page
+    source = case (sectionStyle section, classify page start) of
+      (ListItem, Bullet item) -> outdented (itemColumn item) written
+      _ -> written
+    from = start + 1
     to = sectionEnd section
     drafts = case sectionStyle section of
-      TableRow -> case Map.lookup (sectionStart section) (pageTableLines page) of
-        Just table -> tableDrafts table (Just (sectionStart section))
+      TableRow -> case Map.lookup start (pageTableLines page) of
+        Just table -> tableDrafts table (Just start)
         Nothing -> []
       -- a list whose first criteria label is nested under an item is read as a plain list
       _ -> if null walked then bareBullets source from to True else walked
     walked
       | not accept && labelUnderItem source from to = []
       | otherwise = walk source from to (if accept then Just Acceptance else Nothing) Set.empty
+
+-- | The lines nested under a list item as they would stand outside of it.
+-- The number is how many characters stand before the item's own text.
+outdented :: Int -> Source -> Source
+outdented column source n = (T.drop (min column (leadOf raw)) raw, inner)
+  where
+    (raw, line) = source n
+    inner = case line of
+      Bullet item -> Bullet item{itemIndent = moved (itemIndent item), itemColumn = moved (itemColumn item)}
+      _ -> line
+    moved place = max 0 (place - column)
 
 -- | The criteria an issue body lists: those of the whole body, read as one
 -- section.
