@@ -1,12 +1,15 @@
 -- | Tests of reading the project's own CI at a delivered commit.
 module Dfreview.Checks.CiSpec (spec) where
 
-import Data.Aeson (Value (..), eitherDecode)
+import Data.Aeson (Value (..), eitherDecode, object, (.=))
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (CheckRun (..), CheckRuns (..), ciChecks, decideCi)
+import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.TestInput (checking, outcome, sdk)
-import Dfreview.StandIn (recorded)
+import Dfreview.StandIn (answeringPages, pagesFrom, recorded)
+import Dfreview.Text (showText)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
@@ -14,15 +17,29 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 spec :: Spec
 spec = do
   describe "decideCi" decideCiSpec
-  describe "ciChecks" $
+  describe "ciChecks" $ do
     it "leaves the CI unverified while GitHub lists its check runs as still going, and when GitHub does not have the commit" $ do
       let checked answer = checking (fmap (map outcome) . ciChecks) [] [sdk] (const answer)
-          asked = ["/repos/acme/sdk/commits/0123456789abcdef/check-runs?per_page=100"]
       checked (200, recorded running)
-        `shouldReturn` ([(Unverified, "the project's own CI at 0123456789ab has no completed check run.")], asked)
+        `shouldReturn` ([(Unverified, "the project's own CI at 0123456789ab has no completed check run.")], [firstPage])
       checked (404, Null)
-        `shouldReturn` ([(Unverified, "the check runs could not be read: GitHub does not have it, or does not show it to the bot")], asked)
+        `shouldReturn` ([(Unverified, "the check runs could not be read: GitHub does not have it, or does not show it to the bot")], [firstPage])
+
+    it "decides by the check runs on every page of GitHub's answer, ten at most, and says how many it did not read" $ do
+      -- the check of a commit with this many check runs, one on each page, of which the last one failed
+      let checked count = do
+            (gh, _) <- answeringPages (pagesFrom firstPage (map (page count) [1 .. count]))
+            fst <$> checking (\input -> map outcome <$> ciChecks input{inputGitHub = gh}) [] [sdk] (const (404, Null))
+          page :: Int -> Int -> Value
+          page count number =
+            let conclusion = if number == count then "failure" else "success" :: Text
+             in object ["total_count" .= count, "check_runs" .= [object ["name" .= ("job " <> showText number), "conclusion" .= conclusion]]]
+      checked 2
+        `shouldReturn` [(Fail, "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: job 2 (failure). These did not fail: job 1 (success).")]
+      checked 11
+        `shouldReturn` [(Unverified, "the project's own CI at 0123456789ab has 10 completed checks (1 more run not read): job 1 (success), job 2 (success), job 3 (success), job 4 (success), job 5 (success), job 6 (success), job 7 (success), job 8 (success) and 2 more.")]
   where
+    firstPage = "/repos/acme/sdk/commits/0123456789abcdef/check-runs?per_page=100"
     running =
       "{\"total_count\": 2, \"check_runs\": [{\"name\": \"build\", \"status\": \"in_progress\", \"conclusion\": null}, {\"name\": \"test\", \"status\": \"queued\", \"conclusion\": null}]}"
 
@@ -78,7 +95,7 @@ decideCiSpec = do
     checkDetail (decideCi Map.empty sdk (CheckRuns (run "audit" "success" : [run name "failure" | name <- ["build", "lint", "test", "docs", "deploy"]]) 6))
       `shouldBe` "The project's own CI at 0123456789ab has 5 of 6 completed checks not passing: build (failure), lint (failure), test (failure), docs (failure) and 1 more. These did not fail: audit (success)."
 
-  it "does not pass a commit with more runs than GitHub's answer holds, and says how many were not read" $ do
+  it "does not pass a commit with more runs than were read, and says how many were not read" $ do
     let ci = decideCi Map.empty sdk (CheckRuns (passed 100) 120)
     checkStatus ci `shouldBe` Unverified
     checkDetail ci `shouldSatisfy` T.isInfixOf "has 100 completed checks (20 more runs not read): job 1 (success)"

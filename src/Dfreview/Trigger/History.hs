@@ -40,7 +40,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime, utctDay)
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (GitHub, describeError, ghGet)
+import Dfreview.GitHub (GitHub, describeError, ghGetUntil)
 import Dfreview.Types.Run (Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 
@@ -114,8 +114,9 @@ capRefusal trigger cap counted = case counted of
       | trigger `elem` [ByReport, ByReportEdit, ByDaily] = "The next daily pass looks at this issue again."
       | otherwise = "Ask again " <> askAgain <> "."
 
--- | A page of GitHub's list of a workflow's runs.
+-- | GitHub's list of a workflow's runs, a page of it or several together.
 newtype RunPage = RunPage [WorkflowRun]
+  deriving newtype (Semigroup, Monoid)
 
 instance FromJSON RunPage where
   parseJSON = withObject "a page of workflow runs" $ \o -> RunPage <$> o .: "workflow_runs"
@@ -125,24 +126,20 @@ instance FromJSON RunPage where
 -- is read in pages of 100, ten at most; a longer list is not counted in
 -- part.
 readRunsOfDay :: GitHub -> UTCTime -> IO (Either Text [WorkflowRun])
-readRunsOfDay gh now = pages 1 []
+readRunsOfDay gh now = either (Left . describeError) counted <$> ghGetUntil gh runPages (const False) path
   where
     day = T.pack (formatTime defaultTimeLocale "%F" now)
-    path page =
+    path =
       "repos/"
         <> fundRepo
         <> "/actions/workflows/dfreview-review.yml/runs?event=workflow_dispatch&exclude_pull_requests=true&created=%3E%3D"
         <> day
-        <> "&per_page=100&page="
-        <> T.pack (show page)
+        <> "&per_page=100"
+    counted (RunPage runs)
+      | length runs < most = Right runs
+      | otherwise = Left ("the list has " <> T.pack (show most) <> " runs or more")
+    most = 100 * runPages
 
-    pages :: Int -> [WorkflowRun] -> IO (Either Text [WorkflowRun])
-    pages page soFar
-      | page > 10 = pure (Left "the list has more than 1000 runs")
-      | otherwise = do
-          answer <- ghGet gh (path page)
-          case answer of
-            Left problem -> pure (Left (describeError problem))
-            Right (RunPage runs)
-              | length runs < 100 -> pure (Right (soFar <> runs))
-              | otherwise -> pages (page + 1) (soFar <> runs)
+-- | The most pages of the day's runs that are read, of 100 runs each.
+runPages :: Int
+runPages = 10

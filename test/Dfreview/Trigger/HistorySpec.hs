@@ -3,11 +3,12 @@
 -- rebuilt from, and what the start says at the limit.
 module Dfreview.Trigger.HistorySpec (spec) where
 
-import Data.Aeson (eitherDecode)
+import Data.Aeson (eitherDecode, object, (.=))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Dfreview.StandIn (answeringPages, pagesFrom)
 import Dfreview.Trigger.History
 import Dfreview.Types.Run (Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
@@ -75,6 +76,18 @@ spec = do
     it "reads a run as GitHub's Actions API lists it" $
       eitherDecode "{\"id\": 30433642, \"name\": \"Review #554\", \"display_title\": \"dfreview #554 \\u00b7 manual\", \"event\": \"workflow_dispatch\", \"status\": \"queued\", \"conclusion\": null, \"run_attempt\": 1, \"created_at\": \"2026-11-20T09:00:00Z\", \"updated_at\": \"2026-11-20T09:00:05Z\"}"
         `shouldBe` Right (run 30433642 "2026-11-20T09:00:00Z"){workflowRunTitle = "dfreview #554 · manual"}
+
+  describe "readRunsOfDay" $
+    it "reads the day's runs from every page of GitHub's list, and gives no count of a list that fills ten pages" $ do
+      let firstPage = "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?event=workflow_dispatch&exclude_pull_requests=true&created=%3E%3D2026-11-20&per_page=100"
+          listed count = object ["workflow_runs" .= replicate count (object ["id" .= (10 :: Int), "created_at" .= noon, "display_title" .= ("dfreview #7 · report" :: Text)])]
+          -- the number of runs that were read of a list with this many on each page
+          counted pages = do
+            (gh, _) <- answeringPages (pagesFrom firstPage (map listed pages))
+            fmap length <$> readRunsOfDay gh noon
+      counted [100, 100, 1] `shouldReturn` Right 201
+      counted (replicate 9 100 <> [99]) `shouldReturn` Right 999
+      counted (replicate 10 100) `shouldReturn` Left "the list has 1000 runs or more"
 
 noon :: UTCTime
 noon = at "2026-11-20T12:00:00Z"

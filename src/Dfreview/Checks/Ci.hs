@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), failedDetail)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (describeError, ghGet)
+import Dfreview.GitHub (describeError, ghGetUntil)
 import Dfreview.Text (firstWithin, mentioned, more, plural, upTo)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
@@ -36,15 +36,22 @@ instance FromJSON CheckRun where
     conclusion <- object .:? "conclusion"
     pure (CheckRun{ciRunName = name, ciRunConclusion = conclusion})
 
--- | The check runs GitHub lists for a commit, at most 100, and how many
--- there are in all.
+-- | The check runs GitHub lists for a commit, those that were read, and how
+-- many there are in all.
 data CheckRuns = CheckRuns
   { ciRuns :: [CheckRun]
-  -- ^ The runs in the first page of GitHub's answer.
+  -- ^ The runs in the pages of GitHub's answer that were read.
   , ciTotal :: Int
-  -- ^ How many runs the commit has, those past the first page too.
+  -- ^ How many runs the commit has, those past these pages too.
   }
   deriving stock (Eq, Show)
+
+-- | The runs of two pages of one answer. Each page gives the number of all.
+instance Semigroup CheckRuns where
+  a <> b = CheckRuns{ciRuns = ciRuns a <> ciRuns b, ciTotal = max (ciTotal a) (ciTotal b)}
+
+instance Monoid CheckRuns where
+  mempty = CheckRuns{ciRuns = [], ciTotal = 0}
 
 instance FromJSON CheckRuns where
   parseJSON = withObject "check runs" $ \object ->
@@ -59,18 +66,24 @@ oneTarget input target = do
   let repo = targetRepo target
       sha = targetSha target
   answer <-
-    ghGet
+    ghGetUntil
       (inputGitHub input)
+      runPages
+      (const False)
       ("repos/" <> repo <> "/commits/" <> sha <> "/check-runs?per_page=100")
   pure $ case answer of
     Left err -> unreadCi (inputRules input) target (describeError err)
     Right runs -> decideCi (inputRules input) target runs
 
+-- | The most pages of a commit's check runs that are read, of 100 runs each.
+runPages :: Int
+runPages = 10
+
 -- | What the check runs at a delivered commit say about the project's CI.
 -- Only a run that succeeded is read as passing; a failed, cancelled or timed
 -- out run is a finding, and a commit with no completed run is unverified.
--- So is a commit with more runs than GitHub's answer holds, when none in
--- the answer failed: a run that was not read could have failed. The
+-- So is a commit with more runs than were read, when none of those read
+-- failed: a run that was not read could have failed. The
 -- sentence says how many were not read. It counts checks by name, one as not
 -- passing when any of its runs did not pass, since a nightly job has a run
 -- for each night, and names those that did not fail too, as many as the
